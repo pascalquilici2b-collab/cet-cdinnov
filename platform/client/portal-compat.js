@@ -257,12 +257,7 @@ function portalClear(){
 // This is a presentation preference, never an authentication session. Keep one
 // display identity and a small local portrait; passwords and tokens stay out.
 function authRecentAccount(){
-  try{
-    const value=JSON.parse(localStorage.getItem('cdi-last-account-v1')||'null');
-    if(!value||typeof value.email!=='string'||value.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email))return null;
-    const photo=typeof value.photo==='string'&&value.photo.length<=32768&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value.photo)?value.photo:'';
-    return {email:normEmail(value.email),name:typeof value.name==='string'?value.name.trim().slice(0,180):'',photo};
-  }catch{return null;}
+  return window.CDISession.recentAccount();
 }
 function authRecentInitials(account){return (account.name||account.email.split('@')[0]).split(/[\s._-]+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('fr-FR');}
 async function portalRememberAccount(email){

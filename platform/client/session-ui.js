@@ -3,7 +3,8 @@
   if (typeof window === 'undefined') return;
   if (window.CDISession) return;
   const storageKey = 'cet_auth_session';
-  const message = 'Vous êtes resté inactif trop longtemps. Veuillez vous reconnecter';
+  const reconnectIcon = '<svg class="cdi-session-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M4 12h11m-4-4 4 4-4 4"/></svg>';
+  const reconnectLabel = '<span class="cdi-session-action-label">Se reconnecter</span>';
   let active = null, locked = false, configured = false, timer = 0, revision = 0, attempt = 0;
   let callbacks = {}, dialog = null, previousFocus = null;
   function metadata(value) {
@@ -12,6 +13,30 @@
   }
   function stored() {
     try { const value = JSON.parse(localStorage.getItem(storageKey) || 'null'); return metadata(value?.budgets); } catch { return null; }
+  }
+  // The last account stores only display metadata and a small local raster portrait.
+  function recentAccount() {
+    try {
+      const value = JSON.parse(localStorage.getItem('cdi-last-account-v1') || 'null');
+      if (!value || typeof value.email !== 'string' || value.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) return null;
+      const photo = typeof value.photo === 'string' && value.photo.length <= 32768 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value.photo) ? value.photo : '';
+      return {email: value.email.toLowerCase(), name: typeof value.name === 'string' ? value.name.trim().slice(0, 180) : '', photo};
+    } catch { return null; }
+  }
+  function fillAvatar(avatar, session) {
+    const recent = recentAccount();
+    const account = recent?.email === session.email ? recent : null;
+    const parts = (account?.name || session.email.split('@')[0]).split(/[\s._-]+/).filter(Boolean);
+    avatar.textContent = parts.slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('fr-FR') || '?';
+    if (account?.photo) {
+      const photo = document.createElement('img');
+      photo.alt = '';
+      photo.hidden = true;
+      photo.addEventListener('load', () => { photo.hidden = false; }, {once: true});
+      photo.addEventListener('error', () => photo.remove(), {once: true});
+      photo.src = account.photo;
+      avatar.append(photo);
+    }
   }
   function persist(session) {
     try { localStorage.setItem(storageKey, JSON.stringify({email: session.email, t: Math.min(Date.now(), session.expiresAt - 8 * 3600000), budgets: session})); sessionStorage.removeItem('cdi-budgets-session'); } catch {}
@@ -48,16 +73,37 @@
     previousFocus = document.activeElement;
     dialog = document.createElement('dialog'); dialog.id = 'cdi-session-dialog'; dialog.className = 'cdi-session-dialog';
     dialog.setAttribute('aria-labelledby', 'cdi-session-title'); dialog.setAttribute('aria-describedby', 'cdi-session-description');
-    dialog.innerHTML = '<div class="cdi-session-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m8 40 7-7m18-18 7-7M13 24l11 11-3 3a5 5 0 0 1-7 0l-4-4a5 5 0 0 1 0-7zm11-11 11 11 3-3a5 5 0 0 0 0-7l-4-4a5 5 0 0 0-7 0zm-6 7 4-4m6 16 4-4M9 12l3 3m21 21 3 3M8 22H4m22 22v-4"/></svg></div><h2 id="cdi-session-title">Session expirée</h2><p id="cdi-session-description"></p><button class="cdi-session-primary" type="button" data-reconnect>Se reconnecter</button><form hidden><label for="cdi-session-email">Adresse e-mail</label><input id="cdi-session-email" name="username" type="email" autocomplete="username" required><label for="cdi-session-password">Mot de passe</label><input id="cdi-session-password" name="password" type="password" autocomplete="current-password" required><p class="cdi-session-error" role="alert" hidden></p><button class="cdi-session-primary" type="submit">Se reconnecter</button></form>';
-    dialog.querySelector('#cdi-session-description').textContent = message;
+    dialog.innerHTML = `
+      <div class="cdi-session-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.3 4.6a2 2 0 0 1 3.4 0l7.1 12.3a2 2 0 0 1-1.7 3H4.9a2 2 0 0 1-1.7-3z"/>
+          <path d="M12 9v4m0 3.3h.01"/>
+        </svg>
+      </div>
+      <h2 id="cdi-session-title">Session expirée</h2>
+      <p id="cdi-session-description">Reconnectez-vous pour reprendre votre travail.</p>
+      <button class="cdi-session-primary" type="button" data-reconnect>
+        <span class="cdi-session-avatar" aria-hidden="true"></span>
+        <span class="cdi-session-action">${reconnectIcon}${reconnectLabel}</span>
+      </button>
+      <form hidden>
+        <label for="cdi-session-email">Adresse e-mail</label>
+        <input id="cdi-session-email" name="username" type="email" autocomplete="username" required>
+        <label for="cdi-session-password">Mot de passe</label>
+        <input id="cdi-session-password" name="password" type="password" autocomplete="current-password" required>
+        <p class="cdi-session-error" role="alert" hidden></p>
+        <button class="cdi-session-primary" type="submit"><span class="cdi-session-action">${reconnectIcon}${reconnectLabel}</span></button>
+      </form>`;
+    fillAvatar(dialog.querySelector('.cdi-session-avatar'), active);
     const form = dialog.querySelector('form'), email = dialog.querySelector('#cdi-session-email'), password = dialog.querySelector('#cdi-session-password');
     email.value = active?.email || '';
-    dialog.querySelector('[data-reconnect]').addEventListener('click', e => { e.currentTarget.hidden = true; form.hidden = false; password.focus(); });
+    const reconnect = dialog.querySelector('[data-reconnect]');
+    reconnect.addEventListener('click', () => { reconnect.hidden = true; form.hidden = false; password.focus(); });
     dialog.addEventListener('cancel', e => e.preventDefault());
     form.addEventListener('submit', async e => {
       e.preventDefault(); const currentDialog = dialog, requestAttempt = ++attempt;
-      const error = form.querySelector('[role=alert]'), button = form.querySelector('button');
-      error.hidden = true; button.disabled = true; button.textContent = 'Connexion…'; email.readOnly = true; password.readOnly = true;
+      const error = form.querySelector('[role=alert]'), button = form.querySelector('button'), label = button.querySelector('.cdi-session-action-label');
+      error.hidden = true; button.disabled = true; label.textContent = 'Connexion…'; email.readOnly = true; password.readOnly = true;
       try {
         if (!callbacks.reconnect) throw new Error('Rechargez la page pour vous reconnecter.');
         const session = await callbacks.reconnect(email.value.trim().toLowerCase(), password.value);
@@ -67,10 +113,10 @@
         if (requestAttempt !== attempt || dialog !== currentDialog) return;
         error.textContent = failure?.message || 'Connexion impossible. Réessayez.'; error.hidden = false; password.value = ''; password.focus();
       } finally {
-        if (dialog === currentDialog) { button.disabled = false; button.textContent = 'Se reconnecter'; email.readOnly = false; password.readOnly = false; }
+        if (dialog === currentDialog) { button.disabled = false; label.textContent = 'Se reconnecter'; email.readOnly = false; password.readOnly = false; }
       }
     });
-    document.body.append(dialog); document.body.classList.add('cdi-session-locked'); dialog.showModal(); dialog.querySelector('[data-reconnect]').focus();
+    document.body.append(dialog); document.body.classList.add('cdi-session-locked'); dialog.showModal(); reconnect.focus();
   }
   function expire(options = {}) {
     if (!active || locked || options.sessionId && options.sessionId !== active.sessionId) return false;
@@ -97,7 +143,7 @@
     if (!active) { active = stored(); if (active) { schedule(); check(); } }
     return window.CDISession;
   }
-  window.CDISession = {configure, read: () => {check(); return locked ? null : active || storedValid();}, current: () => active, accept, expire, logout, generation: () => revision, isExpired: () => locked};
+  window.CDISession = {configure, read: () => {check(); return locked ? null : active || storedValid();}, current: () => active, recentAccount, accept, expire, logout, generation: () => revision, isExpired: () => locked};
   function storedValid() { const value = stored(); return value && value.expiresAt > Date.now() ? value : null; }
   window.addEventListener('cdinnov-session-expired', e => { if (e.detail?.source !== 'cdi-session-ui') expire(e.detail || {}); });
   window.addEventListener('focus', check);
