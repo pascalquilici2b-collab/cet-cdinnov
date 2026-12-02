@@ -1,4 +1,5 @@
 type Flight={controller:AbortController;promise:Promise<void>;subscribers:number;timer:ReturnType<typeof setTimeout>};
+type MetadataPath='/api/v1/billing/document-engine'|'/api/v1/stamping/document-engine';
 const pending=new Map<string,Flight>();
 const wakeRetryDelays=[500,1500,3500,6500,10500,16000,20000,10000];
 const pause=(delay:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{const cancel=()=>{clearTimeout(timer);signal.removeEventListener('abort',cancel);reject(abortReason(signal));},timer=setTimeout(()=>{signal.removeEventListener('abort',cancel);resolve();},Math.min(delay,2147483647));signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();});
@@ -15,9 +16,9 @@ async function readJSON(response:Response,signal:AbortSignal):Promise<unknown>{
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
  }finally{signal.removeEventListener('abort',cancel);void reader.cancel().catch(()=>{});}
 }
-async function wake(origin:string,signal:AbortSignal):Promise<void>{
+async function wake(origin:string,path:MetadataPath,signal:AbortSignal):Promise<void>{
  try{
-  const metadata=await fetch(origin+'/api/v1/billing/document-engine',{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal,headers:{'X-CDInnov-Request':'1',Accept:'application/json'}});
+  const metadata=await fetch(origin+path,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal,headers:{'X-CDInnov-Request':'1',Accept:'application/json'}});
   if(!metadata.ok){void metadata.body?.cancel().catch(()=>{});if(metadata.status===401)throw Object.assign(new Error('Reconnectez-vous pour poursuivre. Votre saisie est conservée.'),{status:401});throw Object.assign(unavailable(),{status:metadata.status});}
   if(metadata.status!==200||!isJSON(metadata)){void metadata.body?.cancel().catch(()=>{});throw unavailable();}
   const data=await readJSON(metadata,signal);if(!data||typeof data!=='object'||Array.isArray(data)||!('wakeUrl' in data))throw unavailable();
@@ -44,17 +45,18 @@ async function wake(origin:string,signal:AbortSignal):Promise<void>{
 }
 
 /** Coalesce concurrent startup checks; never cache readiness past this flight. */
-export function ensureDocumentEngine({baseUrl,signal,sessionId}:{baseUrl:string;signal:AbortSignal;sessionId:string}):Promise<void>{
+export function ensureDocumentEngine({baseUrl,signal,sessionId,metadataPath='/api/v1/billing/document-engine'}:{baseUrl:string;signal:AbortSignal;sessionId:string;metadataPath?:MetadataPath}):Promise<void>{
  if(signal.aborted)return Promise.reject(abortReason(signal));
  if(typeof sessionId!=='string'||!sessionId)return Promise.reject(unavailable());
+ if(metadataPath!=='/api/v1/billing/document-engine'&&metadataPath!=='/api/v1/stamping/document-engine')return Promise.reject(unavailable());
  let origin:string;
  try{const url=new URL(baseUrl||location.origin,location.href);if(url.origin!==location.origin||url.username||url.password||url.search||url.hash)throw unavailable();origin=url.origin;}
  catch{return Promise.reject(unavailable());}
- const key=origin+'\0'+sessionId;let flight=pending.get(key);
+ const key=origin+'\0'+metadataPath+'\0'+sessionId;let flight=pending.get(key);
  if(!flight){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(new DOMException('Le réveil du moteur documentaire a dépassé le délai. Votre saisie est conservée ; vous pouvez réessayer.','TimeoutError')),75000);
   flight={controller,subscribers:0,timer,promise:Promise.resolve()};const current=flight;
-  current.promise=wake(origin,controller.signal).finally(()=>{clearTimeout(timer);if(pending.get(key)===current)pending.delete(key);});pending.set(key,current);
+  current.promise=wake(origin,metadataPath,controller.signal).finally(()=>{clearTimeout(timer);if(pending.get(key)===current)pending.delete(key);});pending.set(key,current);
  }
  const current=flight;current.subscribers++;
  return new Promise<void>((resolve,reject)=>{

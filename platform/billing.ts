@@ -1,6 +1,7 @@
 import {followupRoute,followupJSON} from './billing-followup';
 import {clientFilterProjection} from './billing-client-filter-projection';
 import {billingAttentionCounts} from './billing-attention';
+import {documentEngineWakeURL} from './document-engine-config';
 import {selectedLink,syncLinkedDrafts,linkedReferences} from './billing-link-sync';
 import {readAnnualQuotes,consumptionForMarket} from '../marches/annual-consumption.mjs';
 import {invoiceSelection} from './billing-invoice-selection';
@@ -114,20 +115,6 @@ async function settingsRoute(request:Request,db:Database,email:string,reply:Repl
 function documentServiceConfigured(env:Environment):boolean {
  if(typeof env.BILLING_PDF_SERVICE_URL!=='string'||typeof env.BILLING_PDF_SERVICE_KEY!=='string'||env.BILLING_PDF_SERVICE_KEY.length<32)return false;
  try{const u=new URL(env.BILLING_PDF_SERVICE_URL);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&['','/'].includes(u.pathname);}catch{return false;}
-}
-function documentEngineWakeURL(env:Environment):string|null {
- const base=env.BILLING_PDF_SERVICE_URL,key=env.BILLING_PDF_SERVICE_KEY;
- const unavailable=()=>fail(503,'Le moteur documentaire doit être configuré par l’administrateur.');
- if(typeof base!=='string'||typeof key!=='string'||key.length<32||key.trim()!==key||/[\x00-\x1f\x7f]/.test(key))return unavailable();
- try{
-  const url=new URL(base);
-  // Validate the configured root itself, including explicit default ports that
-  // URL.port normalizes away. Client parameters never choose this destination.
-  if(!/^https:\/\/(?:\[[a-f0-9:.]+\]|[a-z0-9.-]+)\/?$/i.test(base)||url.protocol!=='https:'||url.username||url.password||url.port||url.search||url.hash||url.pathname!=='/')return unavailable();
-  if(!url.hostname.startsWith('[')&&!url.hostname.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)))return unavailable();
-  if(!url.hostname.endsWith('.onrender.com'))return null;
-  url.pathname='/api/health';return url.href;
- }catch{return unavailable();}
 }
 async function context(db:Database,env:Environment):Promise<BillingContext> {
  // Read only the allowed business columns. Account verifiers and portal authentication never enter this response.
