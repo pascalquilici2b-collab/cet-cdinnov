@@ -12,6 +12,30 @@ const retryAfterMs=(response:Response)=>{
  const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.now();
  return Number.isFinite(delay)?Math.max(0,Math.min(delay,2147483647)):0;
 };
+
+/** Repeat only the renderer calculation. Uploading and saving the lot happen elsewhere. */
+export async function requestDocumentEngineMultipart(url:URL,key:string,body:FormData,signal:AbortSignal):Promise<Response>{
+ const delays=[1500,4000,9000,18000];
+ for(let attempt=0;;attempt++){
+  signal.throwIfAborted();
+  const delay=delays[attempt];
+  let response:Response;
+  try{
+   response=await fetch(url,{method:'POST',headers:{'X-API-Key':key},body,redirect:'manual',signal});
+  }catch(error){
+   console.warn(JSON.stringify({event:'stamping_pdf_service',phase:'network',attempt:attempt+1,aborted:signal.aborted}));
+   if(signal.aborted||delay===undefined)throw error;
+   await wait(delay,undefined,{signal});
+   continue;
+  }
+  if(!response.ok)console.warn(JSON.stringify({event:'stamping_pdf_service',phase:'response',attempt:attempt+1,status:response.status}));
+  if(delay===undefined||!retryableStatuses.has(response.status))return response;
+  const pause=Math.max(delay,retryAfterMs(response));
+  void response.body?.cancel().catch(()=>{});
+  await wait(pause,undefined,{signal});
+ }
+}
+
 function report(phase:'health'|'post',attempt:number,response?:Response,network=false,aborted=false){
  const raw=(response?.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
  const contentType=/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(raw)&&raw.length<=60?raw:raw?'other':'';

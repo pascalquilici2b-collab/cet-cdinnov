@@ -5,6 +5,8 @@ import {zipSync} from 'fflate';
 import {stampedLotFilename,stampedDocumentNames} from './stamping-filenames';
 import {hasAccess,sessionIdentity} from './identity';
 import {boundedBody} from './portal';
+import {requestDocumentEngineMultipart} from './billing-pdf-service';
+import {documentEngineWakeURL} from './document-engine-config';
 import {stampingSuggestions} from './stamping-ai';
 import {paymentLayoutSuggestions} from './stamping-layout-ai';
 import {collectPDFOCR,pdfVisionEnabled,type PreparedOCRPage,type SuppliedOCRPage} from './document-ocr-pdf';
@@ -29,10 +31,24 @@ async function service(env:Environment,raw:Uint8Array,payload:unknown,signal?:Ab
  if(typeof base!=='string'||typeof key!=='string'||key.length<32)return fail(503,'Le service documentaire doit être activé.');
  let url:URL;try{url=new URL(base);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||!['','/'].includes(url.pathname))throw 0;}catch{return fail(503,'Adresse du service documentaire invalide.');}
  url.pathname='/api/stamping/process';const form=new FormData();form.append('file',new Blob([new Uint8Array(raw)]),'source');form.append('payload',JSON.stringify(payload));
- let response:Response;try{response=await fetch(url,{method:'POST',headers:{'X-API-Key':key},body:form,redirect:'manual',signal:signal||AbortSignal.timeout(105000)});}catch{return fail(503,'Le moteur documentaire ne répond pas. Relancez cette pièce.');}
- if(!response.ok)return fail(response.status===503?503:422,'Le moteur documentaire a refusé le traitement.');
- const result=JSON.parse(new TextDecoder().decode(await boundedBody(response,40*1024*1024)));
- if(!result.ok)throw Object.assign(new Error(result.message||'Document non exploitable.'),{status:422,code:result.code});
+ const unavailable='Le moteur documentaire est temporairement indisponible. Réessayez dans un instant.';
+ let response:Response;
+ try{response=await requestDocumentEngineMultipart(url,key,form,signal||AbortSignal.timeout(105000));}catch{return fail(503,unavailable);}
+ if(!response.ok){
+  void response.body?.cancel().catch(()=>{});
+  if(response.status===413)return fail(413,'Le fichier ou les données à analyser sont trop volumineux.');
+  if(response.status===400||response.status===415||response.status===422)return fail(422,'Le moteur n’a pas pu lire ce fichier. Vérifiez le document source.');
+  if([401,403,404].includes(response.status))return fail(503,'L’accès au moteur documentaire doit être vérifié par l’administrateur.');
+  return fail(503,unavailable);
+ }
+ let result;
+ try{result=JSON.parse(new TextDecoder().decode(await boundedBody(response,40*1024*1024)));}
+ catch(error){
+  if((error as {status?:number})?.status===413)return fail(413,'Le résultat du traitement est trop volumineux. Essayez avec un document plus petit.');
+  return fail(503,unavailable);
+ }
+ if(result?.ok===false)throw Object.assign(new Error(result.message||'Document non exploitable.'),{status:422,code:result.code});
+ if(result?.ok!==true||!result.result||typeof result.result!=='object')return fail(503,unavailable);
  return result.result;
 }
 async function object(env:Environment,key:string){const stored=await bucket(env).get(key);if(!stored)return fail(404,'Fichier introuvable.');return new Uint8Array(await stored.arrayBuffer());}
@@ -147,7 +163,13 @@ function binary(reply:Reply,raw:Uint8Array,type:string,name:string){const header
 
 export async function stampingRoute(request:Request,env:Environment,reply:Reply):Promise<Response>{
  const session=await sessionIdentity(request,env);if(!session)return reply(401,{error:'Connexion requise.'});if(!hasAccess(session,'tamponnage'))return reply(403,{error:'Votre compte n’a pas accès au tamponnage.'});
- const db=dbOf(env),path=new URL(request.url).pathname.slice('/api/v1/stamping'.length),method=request.method;
+ const url=new URL(request.url),path=url.pathname.slice('/api/v1/stamping'.length),method=request.method;
+ if(path==='/document-engine'){
+  if(method!=='GET')return reply(405,{error:'Méthode non autorisée.'});
+  if(url.search)return fail(400,'Paramètres du moteur documentaire invalides.');
+  return reply(200,{wakeUrl:documentEngineWakeURL(env)});
+ }
+ const db=dbOf(env);
  if(path==='/context')return reply(200,{configured:!!env.BILLING_PDF_SERVICE_URL&&!!env.STAMPING_QUEUE,ai:!!env.MARKETS_AI,retentionDays:30});
  if(path==='/profiles'){
   if(method==='GET')return reply(200,{profiles:(await db.prepare('SELECT id,name,data FROM stamp_profiles WHERE owner=? ORDER BY updated_at DESC LIMIT 30').bind(session.email).all<any>()).results.map(r=>({...r,data:JSON.parse(r.data)}))});
@@ -246,9 +268,10 @@ export async function stampingRoute(request:Request,env:Environment,reply:Reply)
   await audit(db,{...b,owner:session.email},next.importConfirmed?'MAPPING_CONFIRMED':'MAPPING_PREVIEW',{mapping:p.mapping,source:imported.source_sha256});return reply(200,{ok:true});
  }
  if(tail==='documents'&&method==='POST'){
-  const docs=await documents(db,b.id);if(docs.length>=100)return fail(413,'Limite du lot : 100 PDF et 200 Mo.');
+  const docs=await documents(db,b.id);
   const file=await upload(request,20*1024*1024);if(!/\.pdf$/i.test(file.name)||new TextDecoder().decode(file.bytes.slice(0,5))!=='%PDF-')return fail(415,'Un PDF valide est requis.');
   const sha=hash(file.bytes),duplicate=docs.find(d=>d.sha256===sha);if(duplicate)return reply(200,{id:duplicate.id,duplicate:true});
+  if(docs.length>=100)return fail(413,'Limite du lot : 100 PDF et 200 Mo.');
   let info=await service(env,file.bytes,{action:'document-info'});
   let ocrPages:SuppliedOCRPage[]|undefined;
   // At most three OCR pages (3 × 25 seconds) per isolated request, within its 95s limit.
