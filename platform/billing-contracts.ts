@@ -111,6 +111,7 @@ export interface BillingFilterOption {value:string;label:string;}
 export interface BillingPage {documents:BillingDocument[]; total:number; limit:number; offset:number; filters?:{clients:BillingFilterOption[];projects:BillingFilterOption[];importedClients?:Record<string,string>};}
 export interface BillingAttentionCounts {overdue:number;finalized:number;prepared:number;}
 export type BillingContextOrder=import('./client/markets-contracts').MarketOrder & {serviceCode?:string;engagement?:string;otherReference?:string};
+export type BillingOrderInput=Pick<BillingContextOrder,'id'|'reference'|'date'|'amountMinor'|'notes'|'serviceCode'|'engagement'|'otherReference'> & {projectId:string};
 export type BillingContextProject=Omit<import('./client/markets-contracts').MarketProject,'orders'> & {orders:BillingContextOrder[]};
 export interface BillingContext {
   interventionReports?:Record<string,number>;
@@ -146,6 +147,7 @@ export interface BillingTransport {
 
   orderBudget(id:string,data:BillingDraft):Promise<{linked:boolean;blocked:boolean;message?:string;reference?:string;maximumMinor?:number|null;usedMinor?:number;availableMinor?:number|null;amountMinor?:number|null}>;
   engagements():Promise<BillingEngagementTracking>;
+  createOrder(marketId:string,order:BillingOrderInput,file:File|null,extractedText:string):Promise<{order:BillingContextOrder;projectId:string}>;
   report(id:string):Promise<BillingInterventionReport>;
   saveReport(id:string,version:number,data:Omit<BillingInterventionReport,'version'>):Promise<BillingInterventionReport>;
   reportPDF(id:string):Promise<Blob>;

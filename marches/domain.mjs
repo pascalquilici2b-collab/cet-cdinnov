@@ -54,6 +54,10 @@ export function validateProjects(input=[],documentIds=new Set()){
   const refs=new Set();
   project.orders=p.orders.map(o=>{
    const order={id:id(o?.id,orderIds),reference:text(o.reference,'Référence du bon de commande',120,true),date:date(o.date,'Date de commande'),amountMinor:amount(o.amountMinor??null,'Montant du bon de commande'),documentId:text(o.documentId,'Pièce du bon de commande',80),notes:text(o.notes,'Notes de la commande',1500),archived:o.archived===true};
+   for(const field of ['serviceCode','engagement','otherReference'])if(o[field]!==undefined){
+    order[field]=text(o[field],'Référence complémentaire',300);
+    if(/[\x00-\x1f\x7f]/.test(order[field]))throw new Error('Référence complémentaire invalide.');
+   }
    if(o.historyPending!==undefined)order.historyPending=o.historyPending===true;
    if(refs.has(key(order.reference)))throw new Error('Deux bons de commande portent la même référence dans ce projet.');
    refs.add(key(order.reference));
