@@ -19,6 +19,8 @@ Depuis le 5 novembre 2026, le frontal de production est le projet Cloudflare Pag
 
 ## Publier
 
+Numérotation des factures (3 décembre 2026) : appliquer explicitement `billingInvoiceChronologySchema` de `billing-invoice-chronology-schema.mjs` en un seul batch D1 avant le Worker. Cette migration remplace les gardes de numérotation et marque la politique active ; elle ne modifie aucun document, numéro émis, compteur ou historique. Sauvegarder les triggers et les empreintes des données avant, puis vérifier leur conservation après. Le Worker refuse les nouvelles finalisations tant que cette politique n'est pas activée. Les factures futures consomment le compteur courant des factures ; le numéro du devis reste une référence indépendante.
+
 Pour les protections de facturation, appliquer explicitement les exports `billingStateSafetySchema` et `billingOrderReferenceSafetySchema` en **un seul batch D1 transactionnel avant le Worker**. Ces huit instructions créent ou remplacent uniquement des triggers ; elles ne réécrivent aucun document, paiement, rattachement ou compteur. Sauvegarder auparavant leurs définitions et les empreintes métier, puis vérifier ces empreintes après publication. Les anciens appels incompatibles sont refusés pendant la transition ; les migrations ne doivent jamais être déclenchées par une requête HTTP de l’application.
 
 1. Publier le Worker si modifié, en préservant bindings, secrets, date de compatibilité et paramètres existants. Sauvegarder la version précédente en privé et contrôler son empreinte avant remplacement. Les anciennes sessions Bearer sont volontairement refusées.

@@ -1,5 +1,5 @@
 import {billingNumberSQL} from './billing-monthly-number-schema.mjs';
-import {invoiceNumberingPolicyReady} from './billing-invoice-finalization-number-schema.mjs';
+import {invoiceChronologyPolicyReady} from './billing-invoice-chronology-schema.mjs';
 import {invoiceLegacyNumberResolvedSQL} from './billing-invoice-regularization-schema.mjs';
 import {invoiceQuoteNumberPlan} from './billing-invoice-quote-number.ts';
 import {ambiguousOrderMessage} from './billing-order-budget.ts';
@@ -84,11 +84,11 @@ export async function reserveIssuance(db:Database,input:{id:string;documentId:st
   return null;
  };
  const existing=await replay();if(existing)return existing;
- if(await db.prepare('SELECT 1 FROM billing_external_number_series x WHERE x.series_id=? AND NOT EXISTS(SELECT 1 FROM billing_invoice_reference_regularizations a WHERE a.document_id=? AND a.invoice_series_id=x.series_id)').bind(seriesId,documentId).first())return fail(409,'Cette série est réservée à la référence historique confirmée de la facture.');
+ if(await db.prepare('SELECT 1 FROM billing_external_number_series x WHERE x.series_id=?').bind(seriesId).first())return fail(409,'Cette série historique ne peut plus attribuer de nouveaux numéros. Utilisez la série courante des factures.');
  const source=await db.prepare('SELECT data_json,version FROM billing_documents WHERE id=?').bind(documentId).first<{data_json:string;version:number}>();
  if(!source)return fail(404,'Document introuvable.');if(source.version!==input.documentVersion)return fail(409,'Le document a changé avant la finalisation.');
  const snapshot=normalizeDraft(JSON.parse(source.data_json)),issues=inspectDocumentReadiness(snapshot);
- if(snapshot.kind==='invoice'&&!await invoiceNumberingPolicyReady(db))return fail(503,'La mise à jour de la numérotation est en cours. Le brouillon est conservé ; réessayez dans quelques instants.');
+ if(snapshot.kind==='invoice'&&!await invoiceChronologyPolicyReady(db))return fail(503,'La mise à jour de la numérotation est en cours. Le brouillon est conservé ; réessayez dans quelques instants.');
  if(snapshot.kind==='invoice'&&await db.prepare(`SELECT 1 FROM billing_draft_numbers n WHERE n.document_id=? AND NOT ${invoiceLegacyNumberResolvedSQL('n.document_id')}`).bind(documentId).first())return fail(409,'Cette facture possède un ancien numéro de brouillon. Rattachez-la à son devis dans la régularisation.');
  // Native v3 rendering is ready; issuance remains closed until the linked allocation ledger is installed.
  if(snapshot.creditNote)return fail(409,'La finalisation des avoirs nécessite le contrôle des montants déjà crédités sur la facture d’origine.');
@@ -102,10 +102,10 @@ export async function reserveIssuance(db:Database,input:{id:string;documentId:st
  try{
   // The SELECT and insert triggers run in one SQLite statement: no read/increment/write gap.
   const row=await db.prepare(`INSERT INTO billing_issuances(id,document_id,document_version,series_id,issuer_siren,sequence_value,number,issue_date,source_json,snapshot_json,totals_json,snapshot_sha256,created_at,created_by)
-   SELECT ?,d.id,d.version,s.id,s.issuer_siren,coalesce(?,n.sequence_value,s.next_value),coalesce(?,n.number,${billingNumberSQL('?')}),?,?,?,?,?,?,?
+   SELECT ?,d.id,d.version,s.id,s.issuer_siren,coalesce(n.sequence_value,s.next_value),coalesce(n.number,${billingNumberSQL('?')}),?,?,?,?,?,?,?
    FROM billing_documents d JOIN billing_number_series s ON s.id=? LEFT JOIN billing_draft_numbers n ON n.document_id=d.id AND d.kind='quote' AND n.series_id=s.id WHERE d.id=? AND d.version=? AND d.data_json=?
    AND NOT EXISTS(SELECT 1 FROM billing_issuances WHERE document_id=d.id) RETURNING *`)
-   .bind(issuanceId,numberPlan?.sequence_value??null,numberPlan?.number??null,snapshot.issueDate,snapshot.issueDate,snapshot.issueDate,source.data_json,snapshotJSON,totalsJSON,snapshotHash,stamp,user,seriesId,documentId,input.documentVersion,source.data_json).first<IssuanceRow>();
+   .bind(issuanceId,snapshot.issueDate,snapshot.issueDate,snapshot.issueDate,source.data_json,snapshotJSON,totalsJSON,snapshotHash,stamp,user,seriesId,documentId,input.documentVersion,source.data_json).first<IssuanceRow>();
   if(row)return unpack(row);
  }catch(error){
   const retried=await replay();if(retried)return retried;
