@@ -6,27 +6,12 @@ import {linkedEngagements} from '../platform/billing-engagement-tracking.ts';
 import {quoteConsumption} from './tracking.mjs';
 import {readClientDirectoryChoices} from '../platform/client-directory-projection.ts';
 import {readLinkedMarketProjects} from '../platform/project-links.ts';
+import {MAX_FILE,MAX_MARKET,bytes,fileType} from './document-storage.mjs';
 
-const MAX_FILE=5*1024*1024;
-const MAX_MARKET=50*1024*1024;
 const documentColumns='id,market_id,name,kind,mime,size,sha256,uploaded_at,uploaded_by,length(extracted_text) AS text_length';
 const unpack=r=>({...JSON.parse(r.payload),id:r.id,version:r.version,updatedAt:r.updated_at,updatedBy:r.updated_by});
 const doc=r=>({id:r.id,name:r.name,kind:r.kind,mime:r.mime,size:r.size,sha256:r.sha256,uploadedAt:r.uploaded_at,uploadedBy:r.uploaded_by,hasText:r.text_length>0});
 const validId=s=>/^[a-zA-Z0-9_-]{1,80}$/.test(s);
-async function bytes(request,max){
-  let n=0;const parts=[];
-  for await(const part of request.body||[]){n+=part.length;if(n>max)throw Object.assign(new Error('Pièce trop volumineuse : maximum 5 Mo par fichier.'),{status:413});parts.push(Buffer.from(part));}
-  return Buffer.concat(parts);
-}
-function fileType(name,b){
-  const ext=name.split('.').pop().toLowerCase();
-  if(ext==='pdf'&&b.subarray(0,5).toString()==='%PDF-')return 'application/pdf';
-  if(['docx','xlsx'].includes(ext)&&b[0]===80&&b[1]===75&&b[2]===3&&b[3]===4)return ext==='docx'?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  if(ext==='png'&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
-  if(['jpg','jpeg'].includes(ext)&&b[0]===255&&b[1]===216&&b[2]===255)return 'image/jpeg';
-  if(['txt','csv'].includes(ext)&&!b.includes(0))return 'text/plain';
-  throw Object.assign(new Error('Format non reconnu. Utilisez PDF, DOCX, XLSX, PNG, JPG, TXT ou CSV.'),{status:415});
-}
 export async function handleMarkets(request,db,email,admin,reply,jsonBody,env={}){
   if(!admin)return reply(403,{error:'Le paramétrage des marchés est réservé à la direction habilitée.'});
   const parts=new URL(request.url).pathname.split('/').filter(Boolean).slice(2);

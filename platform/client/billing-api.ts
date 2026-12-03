@@ -15,7 +15,8 @@ export function createBillingTransport(options:{baseUrl:string;getSession:()=>Pr
       }
       controller.signal.throwIfAborted();
       timer=setTimeout(()=>controller.abort(),(path.endsWith('/engagement-analysis')||path.endsWith('/ai/ocr-page'))?90000:path.endsWith('/finalize')?210000:path.endsWith('/issue')||path.endsWith('.pdf')?90000:30000);
-      const response=await fetch(options.baseUrl.replace(/\/$/,'')+(path.startsWith('/api/v1/')||path.startsWith('/budgets/')?'':'/api/v1/billing')+path,{method,credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'X-CDInnov-Request':'1',...(body===undefined||body instanceof Blob?{}:{'Content-Type':'application/json'}),...extraHeaders,...(version===undefined?{}:{'If-Match':String(version)})},...(body===undefined?{}:{body:body instanceof Blob?body:JSON.stringify(body)})});
+      const rawBody=body instanceof Blob||body instanceof FormData?body:undefined;
+      const response=await fetch(options.baseUrl.replace(/\/$/,'')+(path.startsWith('/api/v1/')||path.startsWith('/budgets/')?'':'/api/v1/billing')+path,{method,credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'X-CDInnov-Request':'1',...(body===undefined||rawBody?{}:{'Content-Type':'application/json'}),...extraHeaders,...(version===undefined?{}:{'If-Match':String(version)})},...(body===undefined?{}:{body:rawBody??JSON.stringify(body)})});
       if(response.status===401){expired=true;window.dispatchEvent(new CustomEvent('cdinnov-session-expired',{detail:{sessionId}}));}
       const data=response.ok&&binary?await response.blob():await response.json();active();
       if(!response.ok)throw Object.assign(new Error(data.error||'La sauvegarde n’a pas abouti. Vos modifications sont conservées.'),{status:response.status});
@@ -41,6 +42,12 @@ export function createBillingTransport(options:{baseUrl:string;getSession:()=>Pr
     clientEmployeeDocument:(id,doc)=>request('/client-employees/'+encodeURIComponent(id)+'/documents/'+encodeURIComponent(doc),'GET',undefined,undefined,true),
     orderBudget:(id,data)=>request('/order-budget','POST',{id,data}),
     engagements:()=>request('/engagements'),
+    createOrder:(marketId,order,file,extractedText)=>{
+      const form=new FormData();
+      form.set('order',JSON.stringify(order));
+      if(file){form.set('file',file);form.set('text',extractedText.slice(0,150000));}
+      return request('/markets/'+encodeURIComponent(marketId)+'/orders','POST',form);
+    },
     report:id=>request(reportPath(id)),
     saveReport:(id,version,data)=>request(reportPath(id),'PUT',data,version),
     reportPDF:id=>request(reportPath(id)+'.pdf','GET',undefined,undefined,true),

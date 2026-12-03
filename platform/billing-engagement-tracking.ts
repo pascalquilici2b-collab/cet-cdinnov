@@ -29,7 +29,7 @@ export async function engagementTracking(db:Database):Promise<BillingEngagementT
  const orders:BillingEngagementTracking['orders']=[];
  for(const m of markets)for(const p of [...(m.projects||[]),{id:'',name:'Engagement global — tous les projets',orders:m.orders||[]}])for(const o of p.orders||[]){
   const source=documents.results.find(d=>d.id===o.documentId&&d.market_id===m.id);
-  orders.push({id:o.id,kind:'order',reference:o.reference,date:o.date,amountMinor:o.amountMinor,marketId:m.id,market:m.reference||m.title,client:m.clientName,projectId:p.id,project:p.name,quoteIds:[],notes:o.notes,historyPending:o.historyPending,files:source?[{documentId:source.id,marketId:m.id,filename:source.name}]:[],invoicedMinor:0,invoices:[]});
+  orders.push({id:o.id,kind:'order',reference:o.reference,date:o.date,amountMinor:o.amountMinor,marketId:m.id,market:m.reference||m.title,client:m.clientName,projectId:p.id,project:p.name,quoteIds:[],notes:o.notes,historyPending:o.historyPending,serviceCode:o.serviceCode,engagement:o.engagement,otherReference:o.otherReference,files:source?[{documentId:source.id,marketId:m.id,filename:source.name}]:[],invoicedMinor:0,invoices:[]});
  }
  for(const original of linked){
   const override=followups.find(f=>f.document_id===original.documentId),link=override?JSON.parse(override.link_json):null,e=link?{...original,...link,market:link.marketReference}:original;

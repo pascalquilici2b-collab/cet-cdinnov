@@ -44,4 +44,14 @@
 
 .bill-engagement-dialog fieldset{border:0;margin:0;padding:0;display:grid;gap:14px;min-width:0}.bill-analyze-button{color:#7543bc;background:#f1eafa;border-color:#dbc9f3}[data-theme=dark] .bill-analyze-button{color:#d4afff;background:#332646;border-color:#62417f}
 
+.bill-app .bill-order-create-dialog.bill-support-dialog{width:min(560px,calc(100vw - 24px))}
+.bill-order-create-dialog>form{display:flex;flex-direction:column;min-height:0}
+.bill-order-create-dialog .bill-support-body{max-height:70dvh}
+.bill-order-create-dialog fieldset{display:grid;gap:14px}
+.bill-order-create-dialog .bill-fields,.bill-order-create-dialog .bill-extra-fields{margin:0}
+.bill-order-create-dialog .bill-support-actions{flex-shrink:0}
+.bill-order-pdf-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bill-order-reading{margin:0;color:var(--bill-muted);font-size:13px}
+.bill-order-create-error{margin:0;padding:10px 20px;color:var(--bill-danger);font-size:13px}
+
 @media(max-width:850px){.bill-report-layout[data-editing=false]{display:grid}.bill-report-layout[data-editing=false] .bill-report-preview-pane{height:auto;min-height:0;border:0}}
