@@ -24,6 +24,9 @@
 .finance-maps-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-bottom:8px}
 .finance-maps-fields .form-row,.finance-maps-fields .inp{min-width:0}
 .finance-maps-error{color:var(--warn);margin-top:7px;font-size:12px}
+.finance-receipt-name{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.finance-receipt-name:not(:empty){margin-bottom:12px}
+.finance-receipt-image{display:block;max-width:100%;max-height:65dvh;object-fit:contain;margin-inline:auto;border-radius:8px}
 @media(max-width:560px){
   .finance-route-order .btn{min-width:34px;min-height:36px}
   .finance-maps-fields{grid-template-columns:1fr}

@@ -23,7 +23,7 @@ function pdfEngine(){
  return engine;
 }
 
-export function PDFPreview({record,transport,draft,onChange,file}:{record:BillingDocument|null;transport?:BillingTransport;draft?:BillingDraft;onChange?:(p:Partial<BillingDraft>)=>void;file?:Blob}){
+export function PDFPreview({record,transport,draft,onChange,file,fitWidth=false}:{record:BillingDocument|null;transport?:BillingTransport;draft?:BillingDraft;onChange?:(p:Partial<BillingDraft>)=>void;file?:Blob;fitWidth?:boolean}){
  const [printing,setPrinting]=useState(false),[printError,setPrintError]=useState('');
  const [pdf,setPDF]=useState<PDFDocument|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);
  const [page,setPage]=useState(1),[zoom,setZoom]=useState(1),[rendering,setRendering]=useState(false),[text,setText]=useState(''),[pending,setPending]=useState(false);
@@ -31,10 +31,17 @@ export function PDFPreview({record,transport,draft,onChange,file}:{record:Billin
  const snapshot=draft?JSON.stringify(draft):'';
  const baseSnapshot=draft?JSON.stringify({...draft,annotations:undefined}):'',lastBase=useRef(''),lastDocument=useRef(record?.id);
  const canvas=useRef<HTMLCanvasElement>(null),viewport=useRef<HTMLDivElement>(null);
+ const [viewportWidth,setViewportWidth]=useState(0);
  const editingAllowed=!!draft&&!!onChange&&!file&&(!record||record.status==='draft');
  const additions=usePDFAnnotations({enabled:editingAllowed,documentId:record?.id||'new',items:draft?.annotations||[],onChange:annotations=>onChange?.({annotations}),page,onPage:n=>{setPage(n);viewport.current?.scrollTo({top:0,left:0});},pages:pdf?.numPages||0,ready:!!pdf&&!pending&&!rendering&&!error});
 
  useEffect(()=>{if(edit)dialog.current?.showModal();else dialog.current?.close();},[!!edit]);
+ useEffect(()=>{
+  if(!fitWidth||!viewport.current)return;
+  const observer=new ResizeObserver(([entry])=>setViewportWidth(Math.floor(entry.contentRect.width)));
+  observer.observe(viewport.current);
+  return ()=>observer.disconnect();
+ },[fitWidth]);
  useEffect(()=>{
   let active=true,task:PDFTask|undefined;const delay=baseSnapshot===lastBase.current?150:800;lastBase.current=baseSnapshot;
   if(lastDocument.current!==record?.id){setPDF(null);lastDocument.current=record?.id;}
@@ -57,7 +64,9 @@ export function PDFPreview({record,transport,draft,onChange,file}:{record:Billin
   if(!pdf||pending||error)return;let active=true,task:RenderTask|undefined;setRendering(true);setText('');
   (async()=>{
    const source=await pdf.getPage(page);if(!active||!canvas.current)return;
-   const scale=96/72*zoom;
+   const pageWidth=fitWidth?source.getViewport({scale:1}).width:0;
+   const baseScale=viewportWidth&&pageWidth>0?Math.min(96/72,Math.max(1,viewportWidth-32)/pageWidth):96/72;
+   const scale=baseScale*zoom;
    const view=source.getViewport({scale}),ratio=Math.min(devicePixelRatio||1,2),element=canvas.current;
    element.width=Math.ceil(view.width*ratio);element.height=Math.ceil(view.height*ratio);element.style.width=view.width+'px';element.style.height=view.height+'px';
    const context=element.getContext('2d');if(!context)throw new Error('L’aperçu ne peut pas être affiché dans ce navigateur.');
@@ -66,7 +75,7 @@ export function PDFPreview({record,transport,draft,onChange,file}:{record:Billin
    if(active){setText(content.items.map(item=>item.str||'').join(' '));setRendering(false);setAreas(annotations.filter(a=>a.url?.startsWith('https://editor.cdinnov.invalid/field/')).map(a=>({path:a.url!.slice('https://editor.cdinnov.invalid/field/'.length),rect:viewportRectangle(view.transform,a.rect)})).filter(a=>editablePath(a.path)));}
   })().catch(e=>{if(active){setRendering(false);setError(e instanceof Error?e.message:'Cette page ne peut pas être affichée.');}});
   return()=>{active=false;task?.cancel();};
- },[pdf,page,zoom,pending,error]);
+ },[pdf,page,zoom,pending,error,fitWidth,viewportWidth]);
  function startEdit(path:string){if(!editingAllowed||!draft||!onChange||pending||!editablePath(path))return;let value:unknown=draft;for(const k of path.split('.'))value=(value as Record<string,unknown>)?.[k];if(typeof value==='string')setEdit({path,value});}
  function applyEdit(){if(!draft||!edit||!onChange)return;const copy=structuredClone(draft),keys=edit.path.split('.');let target:Record<string,unknown>=copy as unknown as Record<string,unknown>;for(const key of keys.slice(0,-1))target=target[key] as Record<string,unknown>;target[keys.at(-1)!]=edit.value;
   if(edit.path==='validUntil')copy.details={...copy.details||blankDocumentDetails(),validityMonths:''};
@@ -79,7 +88,7 @@ export function PDFPreview({record,transport,draft,onChange,file}:{record:Billin
   {additions.toolbar}
   <div className="bill-pdf-controls" role="group" aria-label="Navigation dans le PDF">
    <div><button type="button" aria-label="Page précédente du PDF" disabled={!pdf||pending||page===1} onClick={()=>turn(-1)}>‹</button><span aria-live="polite">Page {page} / {pdf?.numPages||'…'}</span><button type="button" aria-label="Page suivante du PDF" disabled={!pdf||pending||page===pdf.numPages} onClick={()=>turn(1)}>›</button></div>
-   <div><button type="button" aria-label="Réduire le zoom" disabled={!pdf||pending||zoom<=.5} onClick={()=>setZoom(n=>Math.max(.5,n-.25))}>−</button><button type="button" aria-label="Format A4 à 100 %" title="Format A4 à 100 %" disabled={!pdf||pending} onClick={()=>setZoom(1)}>{Math.round(zoom*100)} %</button><button type="button" aria-label="Agrandir le PDF" disabled={!pdf||pending||zoom>=2} onClick={()=>setZoom(n=>Math.min(2,n+.25))}>+</button></div>
+   <div><button type="button" aria-label="Réduire le zoom" disabled={!pdf||pending||zoom<=.5} onClick={()=>setZoom(n=>Math.max(.5,n-.25))}>−</button><button type="button" aria-label={fitWidth?'Adapter à la largeur':'Format A4 à 100 %'} title={fitWidth?'Adapter à la largeur':'Format A4 à 100 %'} disabled={!pdf||pending} onClick={()=>setZoom(1)}>{Math.round(zoom*100)} %</button><button type="button" aria-label="Agrandir le PDF" disabled={!pdf||pending||zoom>=2} onClick={()=>setZoom(n=>Math.min(2,n+.25))}>+</button></div>
    <button type="button" className="bill-print-button" aria-label="Imprimer le document" disabled={!pdf||pending||rendering||printing||!!error} onClick={()=>{if(!pdf)return;setPrinting(true);setPrintError('');void printPDF(pdf).catch(e=>setPrintError(e.message)).finally(()=>setPrinting(false));}}><Printer size={16}/>{printing?'Préparation…':'Imprimer'}</button>
   </div>
   {printError&&<p className="bill-pdf-print-error" role="alert">{printError}</p>}

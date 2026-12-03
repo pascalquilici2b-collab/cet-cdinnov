@@ -2164,9 +2164,9 @@ function openNoteFrais(id){
   nfProjectRequest=null;
   return renderNoteEditor();
 }
-function renderNoteEditor(){
+function renderNoteEditor(restore){
   if(!nfDraft||!financeExpenseAllowed(nfDraft))return;
-  return financeOpenEditor('expense',nfDraft,notesFrais().some(n=>n.id===nfDraft.id));
+  return financeOpenEditor('expense',nfDraft,notesFrais().some(n=>n.id===nfDraft.id),restore);
 }
 
 function nfSync(){
@@ -2277,16 +2277,30 @@ function nfJustif(i,input){
   }).catch(()=>toast('Envoi du justificatif impossible'));
 }
 function nfJustifRemove(i){ nfSync(); const l=nfDraft.lignes[i];if(!l)return;delete l.justificatif;delete l.justName;delete l.justType;renderNoteEditor(); }
-async function nfJustifPreview(i){
+async function nfJustifPreview(i,button){
   nfSync();
-  const l=nfDraft.lignes[i]; if(!l||!l.justificatif) return;
-  const user=AUTH_USER,draft=nfDraft,editor=$('#financeEditorRoot');let fileURL;try{fileURL=await privateFileURL(l.justificatif);}catch(e){toast(e.message);return;}if(AUTH_USER!==user||nfDraft!==draft||!editor?.isConnected)return;
-  nfSync();
-  const isImg=l.justType ? l.justType.indexOf('image/')===0 : /^data:image\//.test(l.justificatif);
-  modal(`<div class="modal-head"><h3>Justificatif — ${esc(l.categorie||'')}</h3><div class="grow"></div><button class="icon-btn" onclick="renderNoteEditor()">${ic('close')}</button></div>
-    <div class="modal-body"><div style="font-size:12px;color:var(--muted);margin-bottom:10px">${esc(l.justName||'')} <a class="link" href="${esc(fileURL)}" download="${esc(l.justName||'justificatif')}">Télécharger</a></div>
-    ${isImg?`<img src="${esc(fileURL)}" style="max-width:100%;border:1px solid var(--line);border-radius:8px">`:`<iframe sandbox src="${esc(fileURL)}" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px"></iframe>`}</div>
-    <div class="modal-foot"><button class="btn btn-ghost" onclick="renderNoteEditor()">Retour à la note</button></div>`,true,true);
+  const draft=nfDraft,line=draft?.lignes[i],source=line?.justificatif;
+  if(!source)return;
+  const editor=$('#financeEditorRoot'),overlay=$('#overlay'),user=AUTH_USER,epoch=portalEpoch;
+  const current=()=>AUTH_USER===user&&portalEpoch===epoch&&nfDraft===draft&&editor?.isConnected&&draft.lignes.includes(line)&&line.justificatif===source;
+  button.disabled=true;
+  try{
+    const blob=await (await privateFileFetch(source)).blob();
+    const module=await financeModule();
+    if(!current())return;
+    const type=await module.expenseReceiptType(blob,line.justType);
+    if(!current())return;
+    nfSync();
+    const scroll={overlay:overlay.scrollTop,panel:editor.parentElement.scrollTop,focus:button.id};
+    if(type==='application/pdf')ensureExpensePDFStyle();
+    modal(`<div class="modal-head"><h3>Justificatif — ${esc(line.categorie||'')}</h3><div class="grow"></div><button type="button" class="icon-btn" id="nfReceiptClose" aria-label="Fermer le justificatif">${ic('close')}</button></div>
+      <div class="modal-body"><div class="finance-receipt-name">${esc(line.justName||'')}</div><div id="nfReceiptPreview"></div></div>
+      <div class="modal-foot"><a class="btn btn-ghost" id="nfReceiptDownload">Télécharger</a><button type="button" class="btn btn-ghost" id="nfReceiptBack">Retour à la note</button></div>`,true,true);
+    overlay.scrollTop=0;
+    $('#nfReceiptClose').onclick=$('#nfReceiptBack').onclick=()=>renderNoteEditor(scroll);
+    financeEditorDispose=module.mountExpenseReceipt($('#nfReceiptPreview'),$('#nfReceiptDownload'),blob,type,line.justName);
+  }catch(e){if(current())toast(e.message||'Le justificatif ne peut pas être chargé.');}
+  finally{button.disabled=false;}
 }
 function saveNoteFrais(thenPdf){
   nfSync(); const n=nfDraft;if(!financeExpenseAllowed(n))return; if(!n.matricule){ toast('Salarié requis'); return; }
@@ -2325,6 +2339,10 @@ function dupNoteFrais(id){
 function loadJsPDF(){
   if(window.jspdf && window.jspdf.jsPDF) return Promise.resolve(window.jspdf);
   return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src='platform/jspdf.umd.min.js?v=4.2.1'; s.onload=()=>res(window.jspdf); s.onerror=()=>rej(new Error('Génération PDF indisponible (connexion internet requise).')); document.head.appendChild(s); });
+}
+function ensureExpensePDFStyle(){
+  if($('#billingStyle'))return;
+  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=access-design-20261025';document.head.append(css);
 }
 async function exportNoteFraisPDF(id,preview=false){
   if(preview&&!id)nfSync();
@@ -2421,7 +2439,7 @@ async function exportNoteFraisPDF(id,preview=false){
     const filename='Note_de_frais_N'+(n.numero||'')+'_'+(s.nom||'').replace(/\s+/g,'')+'.pdf';
     if(!current())return;
     if(preview){
-      const blob=doc.output('blob'),module=await financeModule();if(!current())return;if(!document.getElementById('billingStyle')){const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=access-design-20261025';document.head.append(css);}
+      const blob=doc.output('blob'),module=await financeModule();if(!current())return;ensureExpensePDFStyle();
       if(!id)nfSync();
       modal('<div class="modal-head"><h3>Aperçu — Note de frais N°'+esc(n.numero)+'</h3><div class="grow"></div><button type="button" class="btn btn-ghost" id="nfPreviewDownload">Télécharger PDF</button><button type="button" class="btn btn-ghost" id="nfPreviewClose">'+(id?'Fermer':'Retour')+'</button></div><div class="modal-body bill-app"><div id="nfPreviewRoot"></div></div>',true,!id);
       $('#nfPreviewDownload').onclick=()=>doc.save(filename);
@@ -2659,8 +2677,8 @@ let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=nul
 let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
-  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=expense-itinerary-20261126';document.head.append(link);}
-  return financeModulePromise ||= import('./platform/finance.js?v=expense-itinerary-20261126').catch(error=>{financeModulePromise=null;throw error;});
+  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=expense-receipt-20261203';document.head.append(link);}
+  return financeModulePromise ||= import('./platform/finance.js?v=expense-receipt-20261203').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
 function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
@@ -2700,11 +2718,11 @@ function renderReactFinance(view){
   }
   if(entering&&view==='facturier'&&canAccess('facturier'))setTimeout(()=>{if(AUTH_USER===user&&currentView===view)budgetsSyncClients().catch(budgetsClientsError);},0);
 }
-async function financeOpenEditor(kind,record,existing){
+async function financeOpenEditor(kind,record,existing,restore){
   const user=AUTH_USER;
   if(!user||(kind!=='expense'&&!canAccess('facturier')))return;
   const expense=kind==='expense',previous=expense&&$('#financeEditorRoot'),overlay=$('#overlay');
-  const scroll=previous&&{overlay:overlay.scrollTop,panel:previous.parentElement.scrollTop,focus:document.activeElement?.id};
+  const scroll=restore||(previous&&{overlay:overlay.scrollTop,panel:previous.parentElement.scrollTop,focus:document.activeElement?.id});
   modal('<div id="financeEditorRoot">'+loadingMarkup('Chargement du formulaire…')+'</div>',expense,expense);
   const element=$('#financeEditorRoot'),epoch=++financeEditorEpoch;
   try{

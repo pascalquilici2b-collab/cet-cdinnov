@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {extname, join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {jsPDF} from 'jspdf';
 import {fixture as marketFixture, testEnvironment, users} from '../marches/test.mjs';
 import {migrateBilling} from './billing-schema.mjs';
 import {dashboardFixture} from './dashboard-fixture.mjs';
@@ -141,7 +142,7 @@ try {
   await employee.click();
   const alex = page.getByRole('option', {name: 'Alex Consultant', exact: true});
   assert.equal(await alex.locator('img').getAttribute('src'), portrait);
-  assert.equal(await page.getByRole('option', {name: 'Robin Projet', exact: true}).locator('.finance-person-avatar').innerText(), 'RP');
+  assert.equal(await page.getByRole('option', {name: 'Robin Projet', exact: true}).locator('.finance-person-avatar').textContent(), 'RP');
   await alex.click();
   assert.match(await employee.innerText(), /Alex Consultant/);
   await employee.locator('img').waitFor();
@@ -252,6 +253,27 @@ try {
   assert.equal(await editor.locator('#nfl-stop-2-1').inputValue(), 'Borgo');
   assert.deepEqual(await selected.locator('li span').allTextContents(), ['Projet Boréal', 'Projet Austral']);
 
+  const receipt = new jsPDF();
+  receipt.text('JUSTIFICATIF FICTIF', 15, 20);
+  receipt.addPage();
+  receipt.text('DEUXIEME PAGE DU JUSTIFICATIF', 15, 20);
+  const receiptBytes = Buffer.from(receipt.output('arraybuffer'));
+  await editor.locator('.nf-line').nth(1).locator('input[type="file"]').setInputFiles({
+    name: 'recu-fictif.pdf', mimeType: 'application/pdf', buffer: receiptBytes
+  });
+  const receiptButton = editor.locator('#nfl-view-receipt-1');
+  await receiptButton.click();
+  const receiptPreview = page.locator('#nfReceiptPreview');
+  await receiptPreview.getByText('JUSTIFICATIF FICTIF', {exact: true}).waitFor();
+  await receiptPreview.getByRole('button', {name: 'Page suivante du PDF'}).click();
+  await receiptPreview.getByText('DEUXIEME PAGE DU JUSTIFICATIF', {exact: true}).waitFor();
+  const receiptDownload = page.waitForEvent('download');
+  await page.getByRole('link', {name: 'Télécharger', exact: true}).click();
+  assert.deepEqual(await readFile(await (await receiptDownload).path()), receiptBytes);
+  await page.getByRole('button', {name: 'Retour à la note', exact: true}).click();
+  assert.equal(await editor.locator('#nfObjet').inputValue(), subject);
+  await page.waitForFunction(()=>document.activeElement?.id==='nfl-view-receipt-1');
+
   const synced = page.waitForResponse(response => response.url().endsWith('/api/v1/portal') && response.request().method() === 'PATCH');
   await editor.getByRole('button', {name: 'Enregistrer', exact: true}).click();
   assert.equal((await synced).status(), 200);
@@ -281,6 +303,17 @@ try {
   assert.equal(await mobileEditor.locator('#nfl-stop-2-0').inputValue(), 'Furiani');
   assert.equal(await mobileEditor.locator('#nfl-stop-2-1').inputValue(), 'Borgo');
   assert.equal(await mobileEditor.locator('#nfl-ar-2').isChecked(), true);
+
+  await mobileEditor.locator('#nfl-view-receipt-1').click();
+  const mobileReceipt = mobile.locator('#nfReceiptPreview');
+  await mobileReceipt.getByText('JUSTIFICATIF FICTIF', {exact: true}).waitFor();
+  await mobile.waitForFunction(()=>{
+    const viewport=document.querySelector('#nfReceiptPreview .bill-pdf-viewport');
+    const canvas=viewport?.querySelector('canvas');
+    return canvas&&canvas.getBoundingClientRect().width<=viewport.clientWidth;
+  });
+  await mobile.getByRole('button', {name: 'Retour à la note', exact: true}).click();
+  assert.equal(await mobileEditor.locator('#nfObjet').inputValue(), subject);
 
   await mobileEditor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
   await mobileEditor.locator('#nfl-cat-3').selectOption('Frais kilométriques');
