@@ -29,6 +29,7 @@ export function OrderCreate({target,transport,onCreated,onClose}:{target:OrderTa
   setPending('reading');setError('');setWarnings([]);setProgress('Lecture du PDF…');setExtractedText('');
   try{
    const {fields:found,reading}=await analyzeCommitmentFile(pdf,transport,{
+    allowPartial:true,
     onProgress:message=>{if(alive.current)setProgress(message);},
     onWarnings:messages=>{if(alive.current)setWarnings(messages);},
     cancelled:()=>!alive.current
@@ -46,9 +47,9 @@ export function OrderCreate({target,transport,onCreated,onClose}:{target:OrderTa
     engagement:found.engagement||previous.engagement,
     otherReference:found.otherReference||previous.otherReference
    }));
-   setProgress(reference||found.date||found.amountMinor!=null||found.serviceCode||found.engagement||found.otherReference
-    ?'Analyse terminée. Vérifiez les champs avant de rattacher le bon.'
-    :'Aucun champ reconnu. Vous pouvez renseigner le bon manuellement.');
+   const prefilled=reference||found.date||found.amountMinor!=null||found.serviceCode||found.engagement||found.otherReference;
+   const review=reading.complete?'Analyse terminée. Vérifiez les champs avant de rattacher le bon.':'Lecture partielle. Vérifiez les champs préremplis sur le PDF.';
+   setProgress(prefilled?review:'Aucun champ reconnu. Vous pouvez renseigner le bon manuellement.');
   }catch(e){if(alive.current){setError((e as Error).message);setProgress('Vous pouvez renseigner les champs manuellement.');}}
   finally{if(alive.current)setPending(null);}
  }

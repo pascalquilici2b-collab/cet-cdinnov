@@ -54,7 +54,7 @@ export function createBillingTransport(options:{baseUrl:string;getSession:()=>Pr
     previewReport:(id,data)=>request(reportPath(id)+'.pdf','POST',data,undefined,true),
     updateFollowup:(id,version,input)=>request('/documents/'+encodeURIComponent(id)+'/followup','PATCH',input,version),
     uploadEngagement:(id,version,kind,file,details)=>request('/documents/'+encodeURIComponent(id)+'/engagement?'+new URLSearchParams({kind,...(details?{reference:details.reference,date:details.date,amountMinor:details.amountMinor===null?'':String(details.amountMinor),marketId:details.marketId,projectId:details.projectId,marketReference:details.marketReference,engagement:details.engagement||'',serviceCode:details.serviceCode||'',otherReference:details.otherReference||''}:{})}),'PUT',file,version,false,{'X-Filename':encodeURIComponent(file.name),'Content-Type':file.type||'application/octet-stream'}),
-    analyzeEngagement:text=>request('/engagement-analysis','POST',{text}),
+    analyzeEngagement:(text,partial)=>request('/engagement-analysis','POST',{text,...(partial?{partial:true}:{})}),
     ocrPage:input=>request('/api/v1/ai/ocr-page','POST',input),
     engagementFile:id=>request('/documents/'+encodeURIComponent(id)+'/engagement','GET',undefined,undefined,true),
     marketDocument:(marketId,documentId)=>request('/budgets/markets/'+encodeURIComponent(marketId)+'/documents/'+encodeURIComponent(documentId),'GET',undefined,undefined,true),

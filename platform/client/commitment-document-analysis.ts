@@ -7,6 +7,7 @@ export interface CommitmentAnalysisOptions {
  onProgress?:(message:string)=>void;
  onWarnings?:(warnings:string[])=>void;
  cancelled?:()=>boolean;
+ allowPartial?:boolean;
 }
 export interface CommitmentAnalysis {
  fields:Partial<BillingEngagementDetails>;
@@ -15,9 +16,8 @@ export interface CommitmentAnalysis {
 type AnalysisTransport=Pick<BillingTransport,'analyzeEngagement'|'ocrPage'>;
 type DocumentReader={readDocument:(file:File,progress:(message:string)=>void,cancelled:()=>boolean,ocrOptions?:{ocrPage:NonNullable<BillingTransport['ocrPage']>})=>Promise<CommitmentReading>};
 
-/** Use the same native PDF/office/OCR reader as market attachments. Only a
- * complete reading reaches the existing, evidence-checked engagement extractor.
- * Warnings are published first so manual entry remains available on any failure.
+/** Use the same native PDF/office/OCR reader as market attachments.
+ * Partial readings are opt-in and use only explicit source labels on the server.
  */
 export async function analyzeCommitmentFile(file:File,transport:AnalysisTransport,options:CommitmentAnalysisOptions={}):Promise<CommitmentAnalysis>{
  const cancelled=options.cancelled||(()=>false);
@@ -29,8 +29,9 @@ export async function analyzeCommitmentFile(file:File,transport:AnalysisTranspor
  const raw=await reader.readDocument(file,progress,cancelled,transport.ocrPage?{ocrPage:input=>transport.ocrPage!(input)}:undefined);
  check();
  const reading={...raw,warnings:raw.warnings||[]};options.onWarnings?.([...reading.warnings]);
- if(reading.complete!==true)throw new Error('Lecture incomplète : les références n’ont pas été préremplies. Vérifiez le document ou saisissez-les manuellement.');
+ const partial=reading.complete!==true;
+ if(partial&&(!options.allowPartial||!reading.text.replace(/\[Page \d+\]/g,'').trim()))throw new Error('Lecture incomplète : les références n’ont pas été préremplies. Vérifiez le document ou saisissez-les manuellement.');
  progress('Analyse…');
- const {fields}=await transport.analyzeEngagement(reading.text);
+ const {fields}=await transport.analyzeEngagement(reading.text,partial);
  check();return {fields,reading};
 }

@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
 const {outputFiles}=await build({entryPoints:['platform/billing-engagement-analysis.ts'],bundle:true,format:'esm',platform:'node',write:false});
-const {analyzeEngagement}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const {analyzeEngagement,verifyEngagementFacts}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
 async function analyze(text,facts){
- const db={prepare(){return {bind(){return {async first(){return {reserved:1};}};}};}};
- const env={MARKETS_AI:{async run(){return {response:JSON.stringify({facts})};}}};
- const result=await analyzeEngagement(new Request('https://local/api/v1/billing/engagement-analysis',{method:'POST',body:JSON.stringify({text})}),db,env,(status,body)=>({status,...body}));
- assert.equal(result.status,200);return result.fields;
+ // Keep the original negative model-claim assertions independent from the new
+ // deterministic recovery of other, genuinely labelled source values.
+ return verifyEngagementFacts(text,{facts}).fields;
 }
 const fact=(field,value,quote=value)=>({field,value,quote});
+async function endpoint(text,{facts=[],output,error,missingAI=false,quota=false,partial=false}={}){
+ let calls=0,reservations=0;
+ const db={prepare(){reservations++;return {bind(){return {async first(){return quota?null:{reserved:1};}};}};}};
+ const env=missingAI?{}:{MARKETS_AI:{async run(){calls++;if(error)throw error;return output??{response:JSON.stringify({facts})};}}};
+ const response=await analyzeEngagement(new Request('https://local/api/v1/billing/engagement-analysis',{method:'POST',body:JSON.stringify({text,...(partial?{partial:true}:{})})}),db,env,(status,body)=>({status,...body}));
+ return {...response,calls,reservations};
+}
+const frenchOrder='BON DE COMMANDE\nN° du bon de commande : BC-FR-FICTIF-043\nDate de commande : 04/12/2026\nMarché n° : M-UI-FICTIF\nMontant total hors taxes : 12 345,67 EUR\nService destinataire : Service Démonstration\nN° d\'engagement Chorus : ENG-FR-008\nAutre référence : DOSSIER-FR-003';
+const frenchFields={reference:'BC-FR-FICTIF-043',date:'2026-12-04',marketReference:'M-UI-FICTIF',amountMinor:1234567,serviceCode:'Service Démonstration',engagement:'ENG-FR-008',otherReference:'DOSSIER-FR-003'};
 
 test('exact but misattributed buyer, object and service quotations do not become market or service references',async()=>{
  const text='Bon de commande fictif.\nAcheteur : Commune Fictive de Démonstration\nObjet : Assistance et entretien du site de démonstration\nService Chorus : SVC-FICTIF-A.\n';
@@ -78,4 +86,53 @@ test('order date and Chorus engagement keep their source role with bare-value qu
    assert.deepEqual(await analyze(unrelated,[fact('date','2026-11-07','Date : 07/11/2026')]),{});
   }
  }
+});
+
+test('empty, missing, unavailable, malformed and truncated models retain seven uniquely sourced French fields',async()=>{
+ for(const options of [{},{missingAI:true},{error:Error('Unavailable')},{output:{response:'{broken'}},{output:{finish_reason:'length',response:'{broken'}},{quota:true}]){
+  const result=await endpoint(frenchOrder,options);assert.equal(result.status,200);assert.deepEqual(result.fields,frenchFields);
+  if(options.missingAI||options.quota)assert.equal(result.calls,0);
+ }
+});
+
+test('partial OCR skips whole uncertain rows and never calls or reserves AI',async()=>{
+ const text=frenchOrder.replace('BC-FR-FICTIF-043','BC-FR-FICTIF-043 [incertain : fin du numéro]').replace('12 345,67 EUR','12 345,67 EUR [[illisible]]');
+ const result=await endpoint(text,{partial:true});assert.equal(result.status,200);assert.equal(result.calls,0);assert.equal(result.reservations,0);
+ const expected={...frenchFields};delete expected.reference;delete expected.amountMinor;assert.deepEqual(result.fields,expected);
+ for(const text of ['N° de commande : [illisible]\nBC-FICTIF-01','N° de commande [incertain]\nBC-FICTIF-01','Service Chorus | [incertain] SVC-FICTIF-01'])assert.deepEqual((await endpoint(text,{partial:true})).fields,{});
+});
+
+test('long readings are fully parsed without truncation, model call or budget mutation',async()=>{
+ const result=await endpoint('Texte sans champ.\n'.repeat(1400)+frenchOrder);assert.equal(result.status,200);assert.deepEqual(result.fields,frenchFields);assert.equal(result.calls,0);assert.equal(result.reservations,0);
+});
+
+test('valid model fields are supplemented, while model/source disagreement and raw ambiguity veto the field',async()=>{
+ const result=await endpoint(frenchOrder,{facts:[fact('date','2026-12-04','Date de commande : 04/12/2026')]});assert.deepEqual(result.fields,frenchFields);assert.equal(result.calls,1);
+ const conflict=frenchOrder+'\nN° de commande : BC-AUTRE-044\nTotal HT : 999,00 EUR\nDate de commande : 05/12/2026';
+ const ambiguous=await endpoint(conflict,{facts:[fact('reference','BC-FR-FICTIF-043','N° du bon de commande : BC-FR-FICTIF-043'),fact('amountMinor',1234567,'Montant total hors taxes : 12 345,67 EUR')]});
+ assert.equal(ambiguous.fields.reference,undefined);assert.equal(ambiguous.fields.amountMinor,undefined);assert.equal(ambiguous.fields.date,undefined);assert.equal(ambiguous.fields.engagement,'ENG-FR-008');
+ const unrelated='Acheteur : CLIENT-FICTIF-01\nFacture : F-CLIENT-001';assert.deepEqual(await analyze(unrelated,[fact('reference','CLIENT-FICTIF-01',unrelated),fact('reference','F-CLIENT-001',unrelated)]),{});
+});
+
+test('typical ordinal, date, H.T. and thin-space labels preserve exact source digits',async()=>{
+ for(const label of ['N° de commande','Référence bon de commande','Référence du bon de commande','Commande n°','Bon de commande n°'])assert.equal((await endpoint('BON DE COMMANDE\n'+label+' : BC-FICTIF-123',{partial:true})).fields.reference,'BC-FICTIF-123');
+ for(const label of ['Date d’émission du bon de commande','Date d\'émission','Date de commande'])assert.equal((await endpoint('BON DE COMMANDE\n'+label+' : 4 décembre 2026',{partial:true})).fields.date,'2026-12-04');
+ for(const space of [' ','\u00a0','\u202f','\u2009'])assert.equal((await endpoint('BON DE COMMANDE\nTotal H.T. : 12'+space+'345,67 EUR',{partial:true})).fields.amountMinor,1234567);
+ for(const text of ['Total TTC : 120,00 EUR','Prix unitaire HT : 120,00 EUR','Sous-total HT : 120,00 EUR','Total HT : 120,00 EUR TTC','Total HT : 100 EUR ou 120 EUR','Date de commande : 31/02/2026','Facture F-FICTIVE-01\nDate d’émission : 04/12/2026'])assert.deepEqual((await endpoint(text,{partial:true})).fields,{});
+});
+
+test('immediate vertical labels and aligned columns work without borrowing unrelated cells',async()=>{
+ const vertical='Référence du bon de commande :\nBC-VERTICAL-01\nMontant total HT :\n100,00 EUR';
+ assert.deepEqual((await endpoint(vertical,{partial:true})).fields,{reference:'BC-VERTICAL-01',amountMinor:10000});
+ const table='BON DE COMMANDE\nN° de commande | Date de commande | Total HT\nBC-TABLE-01 | 04/12/2026 | 100,00 EUR';
+ assert.deepEqual((await endpoint(table,{partial:true})).fields,{reference:'BC-TABLE-01',date:'2026-12-04',amountMinor:10000});
+ for(const text of ['Service Chorus | | SVC-LOINTAIN','Service Chorus | Acheteur | COMMUNE-FAUSSE','Service Chorus | Objet : Assistance fictive','Service Chorus : SVC-A. Service Chorus : SVC-B.','N° de commande :\nDate de commande :\nBC-LOINTAIN','N° de commande :\n\nBC-LOINTAIN'])assert.deepEqual((await endpoint(text,{partial:true})).fields,{});
+});
+
+test('normalized model quotations restore exact source role and never match changed digits',async()=>{
+ const text='Montant total HT | 12\u202f345,67 EUR\nDate de commande | 04/12/2026';
+ assert.deepEqual(await analyze(text,[fact('amountMinor',1234567,'Montant total HT : 12 345,67 EUR'),fact('date','2026-12-04','Date de commande : 04/12/2026')]),{amountMinor:1234567,date:'2026-12-04'});
+ assert.deepEqual(await analyze(text,[fact('amountMinor',1234568,'Montant total HT : 12 345,68 EUR')]),{});
+ assert.deepEqual(await analyze('Total HT : 123,00 EUR [incertain]',[fact('amountMinor',12300,'Total HT : 123,00 EUR')]),{});
+ const verified=verifyEngagementFacts(text,{facts:[fact('amountMinor',1234567,'Montant total HT : 12 345,67 EUR')]});assert.equal(verified.quotes.amountMinor,'Montant total HT | 12\u202f345,67 EUR');assert.ok(text.includes(verified.quotes.amountMinor));
 });

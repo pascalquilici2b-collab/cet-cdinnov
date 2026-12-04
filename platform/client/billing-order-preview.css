@@ -1,5 +1,5 @@
 .bill-field-control-action{display:flex;align-items:center;gap:8px;min-width:0}
-.bill-field-control-action>select{flex:1;min-width:0}
+.bill-field-control-action>:is(select,.cdi-activity-select){flex:1;min-width:0}
 .bill-app .bill-order-preview-button{flex:none;width:40px;height:40px;border-radius:12px;color:var(--bill-accent);background:var(--bill-accent-soft);border:1px solid var(--bill-line)}
 .bill-order-preview-button:hover{border-color:var(--bill-accent);filter:brightness(1.05)}
 .bill-app .bill-order-preview-dialog{width:min(1100px,calc(100vw - 32px));height:min(920px,92dvh);max-height:92dvh;margin:auto;padding:0;border:1px solid var(--bill-line);border-radius:20px;background:var(--bill-surface);color:var(--bill-ink);overflow:hidden;box-sizing:border-box}
