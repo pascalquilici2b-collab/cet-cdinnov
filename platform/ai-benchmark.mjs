@@ -28,7 +28,7 @@ const resultsPath=resolve(directory,'ai-benchmark-results.json');
 const summaryPath=resolve(directory,'ai-benchmark-summary.json');
 const profilesPath=resolve(directory,'ai-benchmark-profiles.json');
 async function moduleAt(path){const {outputFiles}=await build({entryPoints:[path],bundle:true,format:'esm',platform:'node',write:false});return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));}
-const {analyzeEngagement}=await moduleAt('platform/billing-engagement-analysis.ts');
+const {analyzeEngagement,decodeEngagementOutput}=await moduleAt('platform/billing-engagement-analysis.ts');
 const {stampingSuggestions}=await moduleAt('platform/stamping-ai.ts');
 const {paymentLayoutSuggestions}=await moduleAt('platform/stamping-layout-ai.ts');
 const db={prepare(){return {bind(){return {async first(){return {reserved:1};}};}};}};
@@ -96,9 +96,11 @@ async function score(){
    if(fixture.task==='markets'){
     if(run.output?.choices?.[0]?.finish_reason==='length'||run.output?.finish_reason==='length')throw Error('truncated');
     result=decode(run.output,{document_id:fixture.id,name:fixture.name,text:fixture.text});
+   }else if(fixture.task==='engagements'){
+    result=decodeEngagementOutput(fixture.text,run.output);
    }else{
     result=await invoke(fixture,async()=>run.output);
-    if(fixture.task==='engagements'?result.status!==200:result.status!=='completed')throw Error('production validator rejected response');
+    if(result.status!=='completed')throw Error('production validator rejected response');
    }
   }catch(e){error=String(e.message||e);}
   const observed=result&&!error?features(fixture,result):[],expected=fixture.expected;
