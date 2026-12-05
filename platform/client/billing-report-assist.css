@@ -2,7 +2,12 @@
 .bill-report-assist-tools{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0}
 .bill-report-assist .bill-button{min-height:34px;padding:5px 9px;font-size:12px}
 .bill-app .bill-report-outlook[data-connected=true]{color:light-dark(#176443,#9be0bc);background:light-dark(#ecf7f0,#203b30)}
-.bill-app .bill-report-ai{color:var(--bill-accent);background:var(--bill-accent-soft)}
+.bill-app .bill-report-assist .bill-report-ai{color:#fff;background:#7043b6;border-color:transparent}
+.bill-app .bill-report-assist .bill-report-ai:hover:not(:disabled){background:#5e329f;border-color:transparent}
+.bill-app .bill-report-assist .bill-report-ai:focus-visible{outline-color:#8858d5}
+[data-theme=dark] .bill-app .bill-report-assist .bill-report-ai{color:#20132f;background:#ae86f0}
+[data-theme=dark] .bill-app .bill-report-assist .bill-report-ai:hover:not(:disabled){background:#bc9af4}
+[data-theme=dark] .bill-app .bill-report-assist .bill-report-ai:focus-visible{outline-color:#c6a9f7}
 .bill-report-mailbox{display:flex;align-items:center;gap:4px;margin-top:4px;color:var(--bill-muted);font-size:12px;overflow-wrap:anywhere}
 .bill-report-mailbox .bill-icon-button{flex:none;min-height:24px;min-width:24px;padding:0}
 .bill-report-assist-perimeter,.bill-report-folder-note{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}

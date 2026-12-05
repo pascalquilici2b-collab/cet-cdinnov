@@ -28,6 +28,24 @@ function cancellable<T>(work:()=>Promise<T>,signal:AbortSignal):Promise<T>{
  });
 }
 
+/** Preserve an existing matching prefix. Otherwise retain a real overlapping
+ * window containing the project identity; never invent or prepend an alias. */
+function scopedExcerpt(source:ReportSuggestionInput['sources'][number],scope:ReportSearchScope){
+ const original=scoreReportSource(scope,source);
+ if(!original.matched)return null;
+ if(source.text.length<=1950)return {source:{...source},match:original,shifted:false};
+ const first={...source,text:source.text.slice(0,1950)},match=scoreReportSource(scope,first);
+ if(match.matched)return {source:first,match,shifted:false};
+ let best:{source:typeof first;match:typeof match;shifted:boolean}|null=null;
+ const last=Math.max(0,source.text.length-1950);
+ for(let start=1550;start<source.text.length;start+=1550){
+  const offset=Math.min(start,last),window={...source,text:source.text.slice(offset,offset+1950)},relevance=scoreReportSource(scope,window);
+  if(relevance.matched&&(!best||relevance.score>best.match.score))best={source:window,match:relevance,shifted:true};
+  if(offset===last)break;
+ }
+ return best;
+}
+
 /** Analyze each labelled intervention independently from the same loaded pool.
  * Successful rows remain published when a later row fails; authentication and
  * quota failures stop the batch after reporting the associated row error. */
@@ -38,7 +56,7 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
  // Snapshot and project once. Private UI-only sender/timestamp data never enters
  // an API request, and edits during the run cannot change later row evidence.
  const pool:ReportSuggestionInput['sources']=[...new Map(sources.map(({id,kind,title,text,date,direction})=>[
-  id,{id,kind,title,text:text.slice(0,1950),date,...(direction?{direction}:{})}
+  id,{id,kind,title,text,date,...(direction?{direction}:{})}
  ])).values()];
  let completed=0;
  const advance=()=>{signal.throwIfAborted();completed++;onProgress(completed,targets.length);signal.throwIfAborted();};
@@ -48,15 +66,17 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
   let suggestions:ReportSuggestion[];
   try{
    const target=validateReportSearchScope({...base,intervention:row.label});
-   const selected=pool.map((source,index)=>({source,index,match:scoreReportSource(target,source)}))
-    .filter(candidate=>candidate.match.matched)
+   const selected=pool.flatMap((source,index)=>{const excerpt=scopedExcerpt(source,target);return excerpt?[{...excerpt,index}]:[];})
     .sort((a,b)=>b.match.score-a.match.score||a.index-b.index)
-    .slice(0,30).map(({source})=>({...source}));
+    .slice(0,30);
    if(selected.length){
-    const response=await cancellable(()=>transport.suggestReportWork({scope:{...target,terms:[...target.terms]},sources:selected}),signal);
+    const response=await cancellable(()=>transport.suggestReportWork({scope:{...target,terms:[...target.terms]},sources:selected.map(({source})=>source)}),signal);
     signal.throwIfAborted();
     if(!Array.isArray(response?.suggestions))throw new Error('La réponse des suggestions est illisible. Vous pouvez réessayer cette intervention.');
-    suggestions=response.suggestions;
+    // A shifted excerpt leaves out the beginning of the source. Keep its
+    // suggestions available for review without selecting them automatically.
+    const shifted=new Set(selected.filter(item=>item.shifted).map(({source})=>source.id));
+    suggestions=response.suggestions.map(item=>item.confirmed&&item.sourceIds.some(id=>shifted.has(id))?{...item,confirmed:false}:item);
    }else suggestions=[];
   }catch(error){
    signal.throwIfAborted();

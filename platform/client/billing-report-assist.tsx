@@ -1,6 +1,6 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {FolderPlus,Info,Mail,Sparkles,X} from 'lucide-react';
+import {FolderPlus,Info,Sparkles,X} from 'lucide-react';
 import type {BillingIntervention,BillingTransport} from '../billing-contracts';
 import type {ReportSearchScope,ReportSource,ReportSuggestion} from '../billing-report-assist';
 import {reportDateValid,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
@@ -10,6 +10,7 @@ import {loadReportFolder,reportFolderSources} from './billing-report-local';
 import type {ReportLocalDocument} from './billing-report-local';
 import {analyzeReportRows} from './billing-report-batch';
 import {Field} from './billing-fields';
+import {OutlookIcon} from './outlook-icon';
 import './billing-report-assist.css';
 
 type Mailbox={email:string}|null;
@@ -167,9 +168,9 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    setPanel(true);setError(message(e,'Vérifiez le projet et les dates de recherche.'));return;
   }
   const controller=new AbortController(),{signal}=controller;
-  operation.current=controller;setRunning(true);setProgress({label:'Recherche des éléments du dossier…'});
+ operation.current=controller;setRunning(true);setProgress({label:mailbox.account?'Préparation de la recherche Outlook…':'Recherche des éléments du dossier…'});
   const issues:string[]=[],failed=new Set<string>();
-  let withSuggestions=0;
+  let analyzed=0,withSuggestions=0;
   try{
    const reads=await Promise.allSettled([
     mailbox.account?searchReportOutlook(transport,target,signal,update=>{
@@ -183,7 +184,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     issues.push(message(read.reason,'Une source n’a pas pu être lue.'));return [];
    });
    if(!matching.length){
-    setNotice('Aucun élément retrouvé pour ce projet et cette période.');
+    if(!issues.length)setNotice('Aucune source trouvée pour '+target.project+' sur cette période.');
     setProgress(null);return;
    }
    setSources(matching);
@@ -191,6 +192,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    await analyzeReportRows({
     rows:labelled,scope:target,sources:matching,transport,signal,onProgress:complete,
     onResult:(id,suggestions)=>{
+     analyzed++;
      if(!suggestions.length)return;
      withSuggestions++;
      setResults(previous=>({...previous,[id]:{suggestions,chosen:suggestions.flatMap((item,i)=>item.confirmed?[i]:[])}}));
@@ -198,10 +200,15 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     onError:(id,issue)=>{failed.add(id);issues.push(issue);}
    });
    if(signal.aborted)return;
+   if(!analyzed){setProgress(null);return;}
    const missing=rows.length-labelled.length;
+   const emails=new Set(matching.filter(source=>source.kind==='mail').map(source=>source.id)).size;
+   const excerpts=new Set(matching.filter(source=>source.kind==='file').map(source=>source.id)).size;
+   const found=[emails&&(emails===1?'1 e-mail trouvé':emails+' e-mails trouvés'),
+    excerpts&&(excerpts===1?'1 extrait du dossier trouvé':excerpts+' extraits du dossier trouvés')].filter(Boolean).join(' · ');
    const summary=withSuggestions
     ?'Propositions prêtes pour '+withSuggestions+(withSuggestions===1?' intervention.':' interventions.')
-    :'Les éléments trouvés ne suffisent pas à proposer des travaux effectués.';
+    :found+'. Aucune proposition retenue pour '+target.project+'. Vous pouvez vérifier la période ou ajouter un compte rendu des travaux.';
    const skipped=missing===1?' 1 intervention sans intitulé ignorée.':missing?' '+missing+' interventions sans intitulé ignorées.':'';
    const errors=failed.size===1?' 1 intervention en erreur.':failed.size?' '+failed.size+' interventions en erreur.':'';
    setNotice(summary+skipped+errors);
@@ -269,7 +276,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
   <section className="bill-report-assist" aria-label="Assistance du relevé">
    <div className="bill-report-assist-tools">
     <button type="button" className="bill-button bill-report-outlook" data-connected={!!mailbox.account} disabled={mailbox.busy||running} title={mailbox.account?'Reconnecter Outlook':undefined} onClick={()=>void changeMailbox()}>
-     <Mail size={15} aria-hidden="true"/>{mailbox.account?'Outlook connecté':'Connecter Outlook'}
+     <OutlookIcon size={20}/>{mailbox.account?'Outlook connecté':'Connecter Outlook'}
     </button>
     <button type="button" className="bill-button bill-button-quiet" disabled={running||folderBusy} onClick={()=>input.current?.click()}>
      <FolderPlus size={15} aria-hidden="true"/>Ajouter un dossier

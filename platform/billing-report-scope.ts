@@ -35,6 +35,22 @@ function identities(values:unknown[]){
   seen.add(key);return true;
  });
 }
+function identityInText(value:string,term:string){
+ const words=normalizeReportIdentity(term).split(' ').filter(Boolean);
+ if(!words.length||typeof value!=='string')return false;
+ // Keep punctuation around a match: stripping it first makes UNIT-MAB-2 look
+ // like the valid UNIT-MAB followed by a separate word. Unicode dashes and the
+ // minus/soft-hyphen forms are code joiners too, only when attached on both sides.
+ const readable=value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
+ const phrase=new RegExp(words.join('[^\\p{L}\\p{N}]+'),'gu');
+ for(const match of readable.matchAll(phrase)){
+  const before=readable.slice(0,match.index),after=readable.slice(match.index+match[0].length);
+  if(/[\p{L}\p{N}]$/u.test(before)||/^[\p{L}\p{N}]/u.test(after))continue;
+  if(/[\p{L}\p{N}][\p{Pd}\u2212\u00ad]+$/u.test(before)||/^[\p{Pd}\u2212\u00ad]+[\p{L}\p{N}]/u.test(after))continue;
+  return true;
+ }
+ return false;
+}
 export function reportDateValid(value:unknown):value is string {
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'1900-01-01'||value>'2199-12-31')return false;
  const date=new Date(value+'T00:00:00Z');
@@ -160,12 +176,10 @@ export function validateReportSearchScope(value:unknown):ReportSearchScope {
 export function scoreReportSource(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'>){
  const empty={matched:false,score:0,matches:[] as string[]};
  if(!rangeValid(scope)||!reportDateValid(source.date)||source.date<scope.start||source.date>scope.end)return empty;
- const title=' '+normalizeReportIdentity(source.title)+' ',text=' '+normalizeReportIdentity(source.text)+' ';
- const matches=identities([scope.project,...scope.terms]).filter(term=>{
-  const phrase=' '+normalizeReportIdentity(term)+' ';return title.includes(phrase)||text.includes(phrase);
- });
+ const matches=identities([scope.project,...scope.terms]).filter(term=>identityInText(source.title,term)||identityInText(source.text,term));
  if(!matches.length)return empty;
- const titleMatch=matches.some(term=>title.includes(' '+normalizeReportIdentity(term)+' '));
+ const titleMatch=matches.some(term=>identityInText(source.title,term));
+ const title=' '+normalizeReportIdentity(source.title)+' ',text=' '+normalizeReportIdentity(source.text)+' ';
  const intervention=normalizeReportIdentity(scope.intervention||'');
  return {matched:true,score:(titleMatch?100:60)+Math.min(20,(matches.length-1)*5)+(intervention&&(title+text).includes(' '+intervention+' ')?10:0),matches};
 }
