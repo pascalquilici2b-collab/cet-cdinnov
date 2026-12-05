@@ -2,8 +2,8 @@ import {PublicClientApplication} from '@azure/msal-browser';
 import type {AccountInfo,AuthenticationResult} from '@azure/msal-browser';
 import type {BillingTransport} from '../billing-contracts';
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
-import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,hasConflictingReportProject} from '../billing-report-scope';
-import {readReportAttachments,createReportAttachmentBudget} from './billing-report-attachments';
+import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,hasConflictingReportProject,reportActivityScore} from '../billing-report-scope';
+import {readReportAttachments,createReportAttachmentBudget,REPORT_ATTACHMENT_LIMITS,REPORT_ATTACHMENT_LIMIT_WARNING} from './billing-report-attachments';
 import type {ReportAttachmentMetadata} from './billing-report-attachments';
 import {outlookConfig,outlookReportScopes} from '../microsoft-outlook-config';
 import {billingToday} from '../billing-quote-domain';
@@ -42,16 +42,16 @@ async function guard(transport:Transport,state:State,revision:number,signal:Abor
  const session=await abortable(transport.session(),signal);
  if(normalize(session.email)!==state.email||states.get(transport)!==state||state.revision!==revision){state.revision++;state.connection=undefined;throw changed();}
 }
-async function bytes(response:Response,signal:AbortSignal,maximum:number):Promise<Uint8Array>{
+async function bytes(response:Response,signal:AbortSignal,maximum:number,binary=false):Promise<Uint8Array>{
  const reader=response.body?.getReader();if(!reader)throw new Error('Réponse Outlook vide.');
  const chunks:Uint8Array[]=[];let size=0;const abort=()=>{void reader.cancel().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});
  try{
-  for(;;){signal.throwIfAborted();const part=await reader.read();signal.throwIfAborted();if(part.done)break;size+=part.value.length;if(size>maximum)throw new Error('Un message ou une pièce jointe Outlook est trop volumineux pour cette recherche.');chunks.push(part.value);}
+  for(;;){signal.throwIfAborted();const part=await reader.read();signal.throwIfAborted();if(part.done)break;size+=part.value.length;if(size>maximum)throw Object.assign(new Error('Un message ou une pièce jointe Outlook est trop volumineux pour cette recherche.'),binary?{code:'REPORT_ATTACHMENT_LIMIT'}:{});chunks.push(part.value);}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   return bytes;
  }finally{signal.removeEventListener('abort',abort);void reader.cancel().catch(()=>{});}
 }
-async function graph<T>(transport:Transport,state:State,revision:number,token:string,path:string,signal:AbortSignal,binary=false):Promise<T>{
+async function graph<T>(transport:Transport,state:State,revision:number,token:string,path:string,signal:AbortSignal,binary=false,maximumBytes=5*1024*1024):Promise<T>{
  if(!/^\/me(?:\/|\?|$)/.test(path))throw new Error('Adresse Outlook non autorisée.');
  const target=new URL('https://graph.microsoft.com/v1.0'+path);
  if(target.origin!=='https://graph.microsoft.com'||target.username||target.password||!/^\/v1\.0\/me(?:\/|$)/.test(target.pathname)||target.pathname!=='/v1.0'+path.split('?')[0])throw new Error('Adresse Outlook non autorisée.');
@@ -59,7 +59,7 @@ async function graph<T>(transport:Transport,state:State,revision:number,token:st
  const timeout=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
  const response=await fetch(target.href,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',signal:timeout,headers:{Authorization:'Bearer '+token,Accept:binary?'application/octet-stream':'application/json',Prefer:'IdType="ImmutableId", outlook.body-content-type="text"'}});
  if(!response.ok){void response.body?.cancel().catch(()=>{});await guard(transport,state,revision,signal);if(response.status===401)state.connection=undefined;throw Object.assign(new Error(response.status===401?'Reconnectez votre compte Outlook pour lire vos messages.':response.status===403?'Microsoft n’a pas autorisé Mail.Read pour ce compte. Votre organisation peut demander une autorisation administrateur.':response.status===429?'Outlook est momentanément occupé. Réessayez dans quelques instants.':'La lecture Outlook n’a pas abouti. Réessayez.'),{status:response.status});}
- const raw=await bytes(response,timeout,binary?5*1024*1024:1_000_000),data=binary?raw:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));await guard(transport,state,revision,signal);return data as T;
+ const raw=await bytes(response,timeout,binary?Math.min(5*1024*1024,maximumBytes):1_000_000,binary),data=binary?raw:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));await guard(transport,state,revision,signal);return data as T;
 }
 function profileAliases(profile:Profile){
  const values=[profile.mail,profile.userPrincipalName,...(Array.isArray(profile.proxyAddresses)?profile.proxyAddresses.filter(value=>typeof value==='string'&&/^smtp:/i.test(value)).map(value=>value.slice(5)):[])];
@@ -134,12 +134,21 @@ async function mailFolders(transport:Transport,state:State,revision:number,token
  }
  return {excluded,sent};
 }
+function folderPriority(name:string,reference?:string){
+ if(reference)return 0;
+ const value=normalizeReportIdentity(name);
+ return /\b(?:projets?|projects?|marches?|contrats?|clients?|dossiers?|archives?|actifs?|annees?|20\d\d)\b/.test(value)?1:3;
+}
+function activityScore(value:string){
+ const text=normalizeReportIdentity(value);
+ return (/\b(?:crf|c1n|rapport|livrable|bilan|releve|compte rendu|dossier|depot|transmission|validation|finalisation)\b/.test(text)?4:0)+(/\b(?:reunion|comite|coordination|planning|suivi|travail|pieces|facture)\b/.test(text)?2:0);
+}
 async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<T>(path:string)=>Promise<T>){
  const identified=new Map<string,string>(),seen=new Set<string>();
- const queue:{endpoint:string;reference?:string}[]=[{endpoint:'/me/mailFolders'}];let pages=0;
+ type Pending={endpoint:string;path?:string;reference?:string;priority:number};
+ const queue:Pending[]=[{endpoint:'/me/mailFolders',priority:2}];let pages=0;
  while(queue.length&&pages<REPORT_OUTLOOK_LIMITS.folderPages&&seen.size<REPORT_OUTLOOK_LIMITS.folders){
-  const item=queue.shift()!;let path=item.endpoint+'?'+new URLSearchParams({includeHiddenFolders:'false','$select':'id,displayName,childFolderCount','$top':'50'});
-  while(path&&pages<REPORT_OUTLOOK_LIMITS.folderPages&&seen.size<REPORT_OUTLOOK_LIMITS.folders){
+  queue.sort((a,b)=>a.priority-b.priority);const item=queue.shift()!,path=item.path||item.endpoint+'?'+new URLSearchParams({includeHiddenFolders:'false','$select':'id,displayName,childFolderCount','$top':'50'});
    const page=await get<{value:Folder[];'@odata.nextLink'?:string}>(path);pages++;
    if(!Array.isArray(page.value)||page.value.length>50)throw new Error('Dossiers Outlook invalides.');
    for(const folder of page.value){
@@ -149,12 +158,11 @@ async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<
     if(hasConflictingReportProject(scope,name))continue;
     const reference=projectReference(scope,name)||item.reference;
     if(reference&&identified.size<REPORT_OUTLOOK_LIMITS.projectFolders)identified.set(folder.id,reference);
-    if(folder.childFolderCount)queue.push({endpoint:'/me/mailFolders/'+encodeURIComponent(folder.id)+'/childFolders',...(reference?{reference}:{})});
+    if(folder.childFolderCount)queue.push({endpoint:'/me/mailFolders/'+encodeURIComponent(folder.id)+'/childFolders',priority:folderPriority(name,reference),...(reference?{reference}:{})});
    }
-   path=page['@odata.nextLink']?nextPage(page['@odata.nextLink'],item.endpoint):'';
-  }
+   if(page['@odata.nextLink'])queue.push({...item,path:nextPage(page['@odata.nextLink'],item.endpoint),priority:item.reference?0:Math.max(2,item.priority)});
  }
- return {identified,limited:queue.length>0||pages>=REPORT_OUTLOOK_LIMITS.folderPages||seen.size>=REPORT_OUTLOOK_LIMITS.folders};
+ return {identified,limited:queue.length>0,projectLimited:queue.some(item=>!!item.reference)};
 }
 function externalAddresses(values:Address[],owner:Connection){
  const domains=new Set([...owner.aliases].map(address=>address.split('@')[1]));
@@ -192,7 +200,8 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  const terms=scope.terms.map(term=>'"'+normalizeReportIdentity(term)+'"').join(' OR '),select='id,subject,parentFolderId,isDraft,receivedDateTime,sentDateTime,from,sender,toRecipients,ccRecipients,conversationId,hasAttachments';
  const direction=(message:Message):'sent'|'received'=>message.parentFolderId===sent||owner.aliases.has(normalize(message.sender?.emailAddress?.address||''))?'sent':'received';
  const eligible=(message:Message)=>typeof message.id==='string'&&message.id.length>0&&message.id.length<=2048&&!!message.parentFolderId&&!excluded.has(message.parentFolderId)&&message.isDraft===false;
- const warn=(message:string)=>{try{onWarning?.(message);}catch{}};
+ const warned=new Set<string>();
+ const warn=(message:string)=>{if(warned.has(message))return;warned.add(message);try{onWarning?.(message);}catch{}};
  const get=<T>(path:string)=>graph<T>(transport,state,revision,token,path,signal);
  const blockedConversations=new Set<string>(),blockedPairs=new Set<string>(),folderReferences=new Map<string,string>(),original=new Set<string>(),readIds=new Set<string>();
  const records:{message:Message;source:ReportSource;reference?:string;ambiguous:boolean;attachments:Awaited<ReturnType<typeof readReportAttachments>>['attachments']}[]=[];
@@ -219,21 +228,27 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   if(ambiguous){markRival(message);if(!direct)return;}
   const from=message.from?.emailAddress,sender=[from?.name?.trim(),from?.address?.trim()].filter(Boolean).join(' · ').slice(0,300);
   const source:ReportSource={id:await sourceId(owner.profileId,message.id),kind:'mail',direction:kind,title,text,date,...(sender?{sender}:{}),...(instant(message.sentDateTime)?{sentAt:instant(message.sentDateTime)}:{})};
-  let attachments:Awaited<ReturnType<typeof readReportAttachments>>['attachments']=[],attachmentReference:string|undefined;
-  if(message.hasAttachments===true&&!ambiguous)await optional('Certaines pièces jointes Outlook n’ont pas pu être lues ; les autres éléments restent disponibles.',async()=>{
+  const folder=!ambiguous&&message.parentFolderId?folderReferences.get(message.parentFolderId):undefined,reference=direct||folder;
+  if(!direct&&reference)source.projectEvidence={kind:'folder',reference};
+  records.push({message,source,reference,ambiguous,attachments:[]});
+ };
+ const readAttachments=async(record:typeof records[number])=>{
+  const {message}=record;
+  if(message.hasAttachments===true&&!record.ambiguous)await optional('Lecture partielle : certaines pièces jointes Outlook n’ont pas pu être lues ; les autres éléments restent disponibles.',async()=>{
    progress('attachments',candidates.size);
    const base='/me/messages/'+encodeURIComponent(message.id)+'/attachments';
    const result=await readReportAttachments(scope,{signal,budget:attachmentBudget,
     list:async()=>{const page=await get<{value:ReportAttachmentMetadata[]}>(base+'?'+new URLSearchParams({'$select':'id,name,contentType,size,isInline','$top':'30'}));if(!Array.isArray(page.value)||page.value.length>30)throw new Error('Pièces jointes Outlook invalides.');return page.value;},
-    download:(id,attachmentSignal)=>graph<Uint8Array>(transport,state,revision,token,base+'/'+encodeURIComponent(id)+'/$value',attachmentSignal,true)
+    download:(id,attachmentSignal,maximumBytes)=>graph<Uint8Array>(transport,state,revision,token,base+'/'+encodeURIComponent(id)+'/$value',attachmentSignal,true,maximumBytes)
    });
-   attachments=result.attachments;attachmentReference=result.reference;if(result.conflicting){ambiguous=true;markRival(message);}for(const warning of result.warnings)warn(warning);
+   record.attachments=result.attachments;
+   if(result.conflicting){record.ambiguous=true;markRival(message);if(!projectReference(scope,record.source.title+'\n'+record.source.text)){record.reference=undefined;delete record.source.projectEvidence;}}
+   else if(!record.reference&&result.reference){record.reference=result.reference;record.source.projectEvidence={kind:'attachment',reference:result.reference};}
+   for(const warning of result.warnings)warn(warning);
   });
-  const folder=!ambiguous&&message.parentFolderId?folderReferences.get(message.parentFolderId):undefined,reference=direct||(!ambiguous?(folder||attachmentReference):undefined);
-  if(!direct&&reference)source.projectEvidence={kind:folder?'folder':'attachment',reference};
-  records.push({message,source,reference,ambiguous,attachments});
  };
  const byDate=(a:Message,b:Message)=>instant(direction(b)==='sent'?b.sentDateTime:b.receivedDateTime).localeCompare(instant(direction(a)==='sent'?a.sentDateTime:a.receivedDateTime));
+ const byActivity=(a:Message,b:Message)=>activityScore(b.subject||'')-activityScore(a.subject||'')||byDate(a,b);
  const readBatch=async(selected:Message[])=>{
   if(!selected.length&&total!==undefined)return;
   total=readCount+selected.length;progress('reading',candidates.size);
@@ -252,34 +267,48 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
    if(!result['@odata.nextLink'])break;path=nextPage(result['@odata.nextLink'],endpoint,search);
   }
  }
- await readBatch([...candidates.values()].sort(byDate).slice(0,24));
- await optional('La découverte des dossiers Outlook est partielle ; les échanges déjà identifiés restent disponibles.',async()=>{
-  const discovered=await projectFolders(scope,excluded,get);for(const [id,reference]of discovered.identified)folderReferences.set(id,reference);if(discovered.limited)warn('La recherche des dossiers Outlook a atteint sa limite ; certains dossiers n’ont pas été parcourus.');
+ await readBatch([...candidates.values()].sort(byActivity).slice(0,12));
+ await optional('Lecture partielle : la découverte des dossiers Outlook a été interrompue ; les échanges déjà identifiés restent disponibles.',async()=>{
+  const discovered=await projectFolders(scope,excluded,get);
+  for(const [id,reference]of discovered.identified)folderReferences.set(id,reference);
+  if(discovered.limited)warn(discovered.projectLimited?'Lecture partielle : certains sous-dossiers identifiés du projet n’ont pas été parcourus (limite de recherche).':'Recherche ciblée : les autres branches Outlook n’ont pas toutes été parcourues ; les dossiers identifiés ont été privilégiés.');
  });
  for(const record of records)if(!record.reference&&!record.ambiguous){const reference=folderReferences.get(record.message.parentFolderId||'');if(reference){record.reference=reference;record.source.projectEvidence={kind:'folder',reference};}}
  let folderPages=0;
- await optional('La lecture des dossiers du projet est partielle ; les autres éléments restent disponibles.',async()=>{
-  for(const id of folderReferences.keys()){
-   const endpoint='/me/mailFolders/'+encodeURIComponent(id)+'/messages';let path=endpoint+'?'+new URLSearchParams({'$filter':dateFilter,'$select':select,'$top':'25'});
-   while(path&&folderPages<REPORT_OUTLOOK_LIMITS.folderMessagePages&&pages<REPORT_OUTLOOK_LIMITS.metadataPages-REPORT_OUTLOOK_LIMITS.periodPages){
-    const result=await get<{value:Message[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');for(const message of result.value)collect(message);pages++;folderPages++;progress('search',candidates.size);path=result['@odata.nextLink']?nextPage(result['@odata.nextLink'],endpoint,undefined,dateFilter):'';
-   }
-   if(folderPages>=REPORT_OUTLOOK_LIMITS.folderMessagePages){warn('La recherche dans les dossiers du projet a atteint sa limite.');break;}
+ await optional('Lecture partielle : certains dossiers du projet n’ont pas pu être lus ; les autres éléments restent disponibles.',async()=>{
+  const queue=[...folderReferences.keys()].map(id=>{const endpoint='/me/mailFolders/'+encodeURIComponent(id)+'/messages';return {endpoint,path:endpoint+'?'+new URLSearchParams({'$filter':dateFilter,'$select':select,'$top':'25'})};});
+  while(queue.length&&folderPages<REPORT_OUTLOOK_LIMITS.folderMessagePages&&pages<REPORT_OUTLOOK_LIMITS.metadataPages-REPORT_OUTLOOK_LIMITS.periodPages){
+   const {endpoint,path}=queue.shift()!;
+    const result=await get<{value:Message[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');for(const message of result.value)collect(message);pages++;folderPages++;progress('search',candidates.size);
+    if(result['@odata.nextLink'])queue.push({endpoint,path:nextPage(result['@odata.nextLink'],endpoint,undefined,dateFilter)});
   }
+  if(queue.length)warn('Recherche ciblée : les échanges des dossiers du projet ont été répartis entre dossiers avant lecture de pages supplémentaires.');
  });
  await optional('Le complément Outlook est partiel ; les échanges déjà identifiés restent disponibles.',async()=>{
-  const endpoint='/me/messages';let path=endpoint+'?'+new URLSearchParams({'$filter':dateFilter,'$select':select,'$top':'25'});
-  for(let page=0;path&&page<REPORT_OUTLOOK_LIMITS.periodPages&&pages<REPORT_OUTLOOK_LIMITS.metadataPages;page++){
-   const result=await get<{value:Message[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');for(const message of result.value)collect(message);pages++;progress('search',candidates.size);path=result['@odata.nextLink']?nextPage(result['@odata.nextLink'],endpoint,undefined,dateFilter):'';
+  const pairCounts=new Map<string,number>();
+  for(const record of records)if(record.reference&&!record.ambiguous)for(const pair of addressPairs(addresses(record.message)))pairCounts.set(pair,(pairCounts.get(pair)||0)+1);
+  const indirectPossible=records.some(record=>record.reference&&!record.ambiguous&&!!record.message.conversationId)||[...pairCounts.values()].some(count=>count>=2);
+  const filters=['('+dateFilter+') and hasAttachments eq true',...(indirectPossible?[dateFilter]:[])];
+  for(const filter of filters){
+   const endpoint='/me/messages';let path=endpoint+'?'+new URLSearchParams({'$filter':filter,'$select':select,'$top':'25'});
+   for(let page=0;path&&page<2&&pages<REPORT_OUTLOOK_LIMITS.metadataPages;page++){
+    const result=await get<{value:Message[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');for(const message of result.value)collect(message);pages++;progress('search',candidates.size);path=result['@odata.nextLink']?nextPage(result['@odata.nextLink'],endpoint,undefined,filter):'';
+   }
+   if(path)warn('Recherche ciblée : le complément de période est borné ; les échanges les plus pertinents et les pièces jointes ont été privilégiés.');
   }
-  if(path)warn('Le complément Outlook a atteint sa limite ; certains échanges de la période n’ont pas été lus.');
  });
- const remaining=[...candidates.values()].filter(message=>!readIds.has(message.id)).sort((a,b)=>Number(!!folderReferences.get(b.parentFolderId||''))-Number(!!folderReferences.get(a.parentFolderId||''))||byDate(a,b));
- const qualified=(message:Message)=>folderReferences.has(message.parentFolderId||'')||original.has(message.id)||!!projectReference(scope,message.subject||'');
- const strong=remaining.filter(qualified),broad=remaining.filter(message=>!qualified(message)).sort((a,b)=>Number(b.hasAttachments===true)-Number(a.hasAttachments===true)||byDate(a,b)),slots=REPORT_OUTLOOK_LIMITS.bodies-readCount;
- const reserved=Math.min(16,broad.length,strong.length?Math.ceil(slots/2):slots),head=strong.slice(0,slots-reserved),selected=[...head,...broad.slice(0,slots-head.length)];
- if(selected.length<slots)selected.push(...strong.slice(head.length,head.length+slots-selected.length));
+ const remaining=[...candidates.values()].filter(message=>!readIds.has(message.id)),slots=REPORT_OUTLOOK_LIMITS.bodies-readCount;
+ const folders=remaining.filter(message=>folderReferences.has(message.parentFolderId||'')).sort(byActivity);
+ const direct=remaining.filter(message=>!folderReferences.has(message.parentFolderId||'')&&(original.has(message.id)||!!projectReference(scope,message.subject||''))).sort(byActivity);
+ const broad=remaining.filter(message=>!folderReferences.has(message.parentFolderId||'')&&!original.has(message.id)&&!projectReference(scope,message.subject||'')).sort((a,b)=>Number(b.hasAttachments===true)-Number(a.hasAttachments===true)||byActivity(a,b));
+ const selected=[...folders.slice(0,Math.min(16,slots)),...broad.slice(0,Math.min(8,Math.max(0,slots-Math.min(16,folders.length))))];
+ for(const message of [...direct,...folders.slice(16),...broad.slice(8)])if(selected.length<slots)selected.push(message);
  await readBatch(selected.slice(0,slots));
+ const attachmentCandidates=records.filter(record=>record.message.hasAttachments===true&&!record.ambiguous).sort((a,b)=>Number(folderReferences.has(b.message.parentFolderId||''))-Number(folderReferences.has(a.message.parentFolderId||''))||reportActivityScore(b.source.title+'\n'+b.source.text)-reportActivityScore(a.source.title+'\n'+a.source.text)||Number(!!b.reference)-Number(!!a.reference)||byActivity(a.message,b.message));
+ for(const record of attachmentCandidates){
+  if(attachmentBudget.downloaded>=REPORT_ATTACHMENT_LIMITS.files||attachmentBudget.listed>=REPORT_ATTACHMENT_LIMITS.listings||attachmentBudget.bytes>=REPORT_ATTACHMENT_LIMITS.bytes||attachmentBudget.text>=REPORT_ATTACHMENT_LIMITS.text){warn(REPORT_ATTACHMENT_LIMIT_WARNING);break;}
+  await readAttachments(record);
+ }
  }catch(error){
   if(callerSignal?.aborted||fatal(error)||!deadline.aborted||!records.some(record=>record.reference))throw error;
   warn('La durée maximale de recherche Outlook est atteinte ; seuls les éléments déjà lus sont proposés.');

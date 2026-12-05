@@ -2,16 +2,18 @@ import type {ReportSearchScope} from '../billing-report-assist';
 import {hasConflictingReportProject,projectReference,validateReportSearchScope} from '../billing-report-scope';
 
 export const REPORT_ATTACHMENT_LIMITS={listings:10,metadata:30,perMessage:3,files:8,fileBytes:5*1024*1024,bytes:20*1024*1024,text:40000,documentText:100000,excerpt:4000,addresses:20} as const;
+export const REPORT_ATTACHMENT_LIMIT_WARNING='La lecture des pièces jointes est partielle : limite de cette recherche atteinte.';
 export interface ReportAttachmentMetadata {
  id:string;name:string;contentType?:string;size:number;isInline?:boolean;'@odata.type'?:string;
 }
-/** Shared across a single bounded Outlook search; reserve before each await. */
+/** Includes actual downloaded bytes and worst-case reservations in flight. */
 export interface ReportAttachmentBudget {listed:number;downloaded:number;bytes:number;text:number;}
 export const createReportAttachmentBudget=():ReportAttachmentBudget=>({listed:0,downloaded:0,bytes:0,text:0});
 export interface ReportReadAttachment {id:string;name:string;text:string;reference?:string;addresses:string[];}
 export interface ReportAttachmentOptions {
  list:()=>Promise<ReportAttachmentMetadata[]>;
- download:(id:string,signal:AbortSignal)=>Promise<Uint8Array>;
+ /** The connector must enforce maximumBytes while streaming, before buffering. */
+ download:(id:string,signal:AbortSignal,maximumBytes:number)=>Promise<Uint8Array>;
  signal:AbortSignal;
  budget:ReportAttachmentBudget;
 }
@@ -47,19 +49,26 @@ function localRead<T>(budget:ReportAttachmentBudget,signal:AbortSignal,work:()=>
  void tail.then(()=>{if(readingTails.get(budget)===tail)readingTails.delete(budget);});
  return cancellable(()=>job,signal);
 }
-const mimes:Record<string,string[]>={pdf:['application/pdf'],docx:['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],xlsx:['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],txt:['text/plain'],csv:['text/csv','text/plain','application/csv','application/vnd.ms-excel']};
+const mimes:Record<string,string[]>={pdf:['application/pdf'],docx:['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/zip','application/x-zip-compressed'],xlsx:['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/zip','application/x-zip-compressed'],txt:['text/plain'],csv:['text/csv','text/plain','application/csv','application/vnd.ms-excel']};
 function eligible(value:unknown):value is ReportAttachmentMetadata{
  if(!value||typeof value!=='object')return false;
  const a=value as ReportAttachmentMetadata;
- if(typeof a.id!=='string'||!a.id||a.id.length>2048||/[\x00-\x1f\x7f]/.test(a.id)||typeof a.name!=='string'||!a.name||a.name.length>300||/[\\/\x00-\x1f\x7f]/.test(a.name)||typeof a['@odata.type']!=='string'||a['@odata.type'].replace(/^#/,'').toLowerCase()!=='microsoft.graph.fileattachment'||a.isInline!==false||!Number.isSafeInteger(a.size)||a.size<1||a.size>REPORT_ATTACHMENT_LIMITS.fileBytes)return false;
+ if(typeof a.id!=='string'||!a.id||a.id.length>2048||/[\x00-\x1f\x7f]/.test(a.id)||typeof a.name!=='string'||!a.name||a.name.length>300||/[\\/\x00-\x1f\x7f]/.test(a.name)||typeof a['@odata.type']!=='string'||a['@odata.type'].replace(/^#/,'').toLowerCase()!=='microsoft.graph.fileattachment'||a.isInline!==false||!Number.isSafeInteger(a.size)||a.size<1)return false;
  const extension=a.name.split('.').at(-1)!.toLowerCase(),mime=typeof a.contentType==='string'?a.contentType.split(';')[0].trim().toLowerCase():'';
  return !!mimes[extension]&&(!mime||mime==='application/octet-stream'||mimes[extension].includes(mime));
 }
-function validBytes(name:string,bytes:Uint8Array){
+function readerContent(name:string,bytes:Uint8Array):string|Uint8Array|null{
  const extension=name.split('.').at(-1)!.toLowerCase();
- if(extension==='pdf')return new TextDecoder('latin1').decode(bytes.subarray(0,5))==='%PDF-';
- if(extension==='docx'||extension==='xlsx')return bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4;
- return !bytes.includes(0)&&!/^\s*(?:<!doctype\s+html|<html\b|<svg\b|<script\b)/i.test(new TextDecoder().decode(bytes.subarray(0,256)));
+ // Match PDF.js's bounded header search; an exporter may prepend a BOM or
+ // transport preamble. The PDF parser still validates the entire document.
+ if(extension==='pdf')return new TextDecoder('latin1').decode(bytes.subarray(0,1024)).includes('%PDF-')?bytes:null;
+ if(extension==='docx'||extension==='xlsx')return bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4?bytes:null;
+ // Excel and Windows text exports can explicitly declare UTF-16 with a BOM.
+ // Decode only those signatures or UTF-8, never guess an unknown encoding;
+ // pass decoded text as a UTF-8 File to the existing shared document reader.
+ const encoding=bytes[0]===255&&bytes[1]===254?'utf-16le':bytes[0]===254&&bytes[1]===255?'utf-16be':'utf-8';
+ let text:string;try{text=new TextDecoder(encoding,{fatal:true}).decode(bytes);}catch{return null;}
+ return text.includes('\x00')||/^\s*(?:<!doctype\s+html|<html\b|<svg\b|<script\b)/i.test(text)?null:text;
 }
 function excerpt(text:string,scope:ReportSearchScope,maximum:number){
  if(maximum<400)return text.slice(0,maximum);
@@ -80,12 +89,12 @@ function excerpt(text:string,scope:ReportSearchScope,maximum:number){
 export async function readReportAttachments(input:ReportSearchScope,{list,download,signal,budget}:ReportAttachmentOptions):Promise<{reference?:string;attachments:ReportReadAttachment[];warnings:string[];conflicting:boolean}>{
  signal.throwIfAborted();const scope=validateReportSearchScope(input),attachments:ReportReadAttachment[]=[],warnings:string[]=[];let conflicting=false;
  for(const key of ['listed','downloaded','bytes','text'] as const)if(!Number.isSafeInteger(budget[key])||budget[key]<0)throw new Error('Limites de lecture des pièces jointes invalides.');
- if(budget.listed>=REPORT_ATTACHMENT_LIMITS.listings||budget.downloaded>=REPORT_ATTACHMENT_LIMITS.files||budget.bytes>=REPORT_ATTACHMENT_LIMITS.bytes||budget.text>=REPORT_ATTACHMENT_LIMITS.text)return {attachments,warnings:['Limite de lecture des pièces jointes atteinte pour cette recherche.'],conflicting};
+ if(budget.listed>=REPORT_ATTACHMENT_LIMITS.listings||budget.downloaded>=REPORT_ATTACHMENT_LIMITS.files||budget.bytes>=REPORT_ATTACHMENT_LIMITS.bytes||budget.text>=REPORT_ATTACHMENT_LIMITS.text)return {attachments,warnings:[REPORT_ATTACHMENT_LIMIT_WARNING],conflicting};
  budget.listed++;
  let listed:ReportAttachmentMetadata[];
  try{listed=await cancellable(list,signal);}catch(error){fatal(error,signal);return {attachments,warnings:['Les pièces jointes de ce message n’ont pas pu être lues.'],conflicting};}
  if(!Array.isArray(listed))return {attachments,warnings:['La liste des pièces jointes est invalide.'],conflicting};
- if(listed.length>REPORT_ATTACHMENT_LIMITS.metadata)warnings.push('Seules les 30 premières pièces jointes du message ont été examinées.');
+ if(listed.length>REPORT_ATTACHMENT_LIMITS.metadata)warnings.push(REPORT_ATTACHMENT_LIMIT_WARNING);
  const seen=new Set<string>(),candidates=listed.slice(0,REPORT_ATTACHMENT_LIMITS.metadata).filter(a=>{
   if(!eligible(a)||seen.has(a.id))return false;
   if(hasConflictingReportProject(scope,masked(a.name))){conflicting=true;return false;}
@@ -94,26 +103,34 @@ export async function readReportAttachments(input:ReportSearchScope,{list,downlo
  let attempts=0,reader:LocalReader|undefined;
  for(const a of candidates){
   signal.throwIfAborted();
-  if(attempts===REPORT_ATTACHMENT_LIMITS.perMessage||budget.downloaded>=REPORT_ATTACHMENT_LIMITS.files||budget.bytes+a.size>REPORT_ATTACHMENT_LIMITS.bytes||budget.text>=REPORT_ATTACHMENT_LIMITS.text){warnings.push('Certaines pièces jointes n’ont pas été lues : limite de cette recherche atteinte.');break;}
-  attempts++;budget.downloaded++;budget.bytes+=a.size;
+  if(attempts===REPORT_ATTACHMENT_LIMITS.perMessage||budget.downloaded>=REPORT_ATTACHMENT_LIMITS.files||budget.bytes>=REPORT_ATTACHMENT_LIMITS.bytes||budget.text>=REPORT_ATTACHMENT_LIMITS.text){warnings.push(REPORT_ATTACHMENT_LIMIT_WARNING);break;}
+  // Exchange's metadata size is advisory, not the $value byte length. Reserve
+  // an actual streaming allowance before await, even across concurrent mails.
+  // A failed stream keeps its reservation because consumed bytes are unknown.
+  const maximumBytes=Math.min(REPORT_ATTACHMENT_LIMITS.fileBytes,REPORT_ATTACHMENT_LIMITS.bytes-budget.bytes);
+  attempts++;budget.downloaded++;budget.bytes+=maximumBytes;
   const name=masked(a.name);
   let bytes:Uint8Array;
-  try{bytes=await cancellable(()=>download(a.id,signal),signal);}catch(error){fatal(error,signal);warnings.push('Une pièce jointe n’a pas pu être téléchargée.');continue;}
+  try{bytes=await cancellable(()=>download(a.id,signal,maximumBytes),signal);}catch(error){fatal(error,signal);warnings.push(error&&typeof error==='object'&&'code' in error&&error.code==='REPORT_ATTACHMENT_LIMIT'?REPORT_ATTACHMENT_LIMIT_WARNING:'Une pièce jointe n’a pas pu être téléchargée.');continue;}
   signal.throwIfAborted();
-  if(bytes instanceof Uint8Array&&bytes.byteLength>a.size)budget.bytes+=bytes.byteLength-a.size;
-  if(!(bytes instanceof Uint8Array)||bytes.byteLength!==a.size||bytes.byteLength>REPORT_ATTACHMENT_LIMITS.fileBytes||!validBytes(a.name,bytes)){warnings.push('Une pièce jointe invalide a été ignorée.');continue;}
+  if(!(bytes instanceof Uint8Array)){warnings.push('Une pièce jointe invalide a été ignorée.');continue;}
+  if(bytes.byteLength>maximumBytes){warnings.push(REPORT_ATTACHMENT_LIMIT_WARNING);continue;}
+  budget.bytes-=maximumBytes-bytes.byteLength;
+  const content=bytes.byteLength?readerContent(a.name,bytes):null;
+  if(content===null){warnings.push('Une pièce jointe au format ou à l’encodage non reconnu a été ignorée.');continue;}
+  if(typeof content==='string'&&content.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe incomplète ou trop longue a été ignorée.');continue;}
   let reading:Awaited<ReturnType<LocalReader['readDocument']>>;
   try{
    if(!reader){const readerURL='/marches/reader.mjs';reader=await cancellable(()=>import(/* @vite-ignore */ readerURL) as Promise<LocalReader>,signal);}
-   reading=await localRead(budget,signal,()=>reader!.readDocument(new File([new Uint8Array(bytes)],a.name,{type:a.contentType||''}),()=>signal.throwIfAborted(),()=>signal.aborted));
+   reading=await localRead(budget,signal,()=>reader!.readDocument(new File([typeof content==='string'?content:new Uint8Array(content)],a.name,{type:a.contentType||''}),()=>signal.throwIfAborted(),()=>signal.aborted));
   }catch(error){fatal(error,signal);warnings.push('Une pièce jointe n’a pas pu être lue localement.');continue;}
   signal.throwIfAborted();
   if(reading.complete!==true||typeof reading.text!=='string'||reading.text.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe incomplète ou trop longue a été ignorée.');continue;}
   const text=masked(reading.text),reference=projectReference(scope,name+'\n'+text);
   if(hasConflictingReportProject(scope,name+'\n'+text)){conflicting=true;warnings.push('Une pièce jointe d’un autre projet a été exclue.');continue;}
-  const maximum=Math.min(REPORT_ATTACHMENT_LIMITS.excerpt,REPORT_ATTACHMENT_LIMITS.text-budget.text),content=excerpt(text,scope,maximum);
-  budget.text+=content.length;
-  attachments.push({id:a.id,name,text:content,...(reference?{reference}:{}),addresses:contacts(reading.text)});
+  const maximum=Math.min(REPORT_ATTACHMENT_LIMITS.excerpt,REPORT_ATTACHMENT_LIMITS.text-budget.text),summary=excerpt(text,scope,maximum);
+  budget.text+=summary.length;
+  attachments.push({id:a.id,name,text:summary,...(reference?{reference}:{}),addresses:contacts(reading.text)});
  }
  signal.throwIfAborted();
  const reference=attachments.find(a=>a.reference)?.reference;

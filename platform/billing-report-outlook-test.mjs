@@ -210,3 +210,54 @@ test('optional expansion failures retain direct results while cancellation and s
   await g.connect();await assert.rejects(g.api.searchReportOutlook(g.transport,scope,controller.signal),error=>change==='session'?error.code==='REPORT_SESSION_CHANGED':error===controller.signal.reason);
  }
 });
+
+test('31 original mails in a large hierarchy cannot spend the attachment budget before deep project activity files',async t=>{
+ const originals=Array.from({length:31},(_,i)=>message('ORIGINAL-'+i,{subject:'Projet ALFA-26 — suivi administratif',hasAttachments:true,uniqueBody:{contentType:'text',content:'Projet ALFA-26. Merci pour votre message. Suivi administratif fictif.'}}));
+ const useful=Array.from({length:8},(_,i)=>anonymous('ACTIVITY-'+i,{parentFolderId:'ACTIVITY',subject:'Rapport et compte rendu du comité '+i,hasAttachments:true,uniqueBody:{contentType:'text',content:'Le compte rendu du comité et le livrable ont été finalisés et transmis.'}}));
+ const all=new Map([...originals,...useful].map(value=>[value.id,value])),listed=[],downloaded=[],warnings=[];
+ const h=await fixture(t,{page:url=>{
+  if(JSON.parse(url.searchParams.get('$search')).startsWith('sent'))return Response.json({value:[]});
+  const offset=Number(url.searchParams.get('$skiptoken')||0),next=new URL(url);next.searchParams.set('$skiptoken','25');
+  return Response.json({value:originals.slice(offset,offset+25),...(offset===0?{'@odata.nextLink':next.href}:{})});
+ },folders:url=>{
+  const path=url.pathname;
+  if(path.endsWith('/PROJECTS/childFolders'))return Response.json({value:[{id:'YEAR',displayName:'2026',childFolderCount:1}]});
+  if(path.endsWith('/YEAR/childFolders'))return Response.json({value:[{id:'ALFA-FOLDER',displayName:'ALFA‑26',childFolderCount:1}]});
+  if(path.endsWith('/ALFA-FOLDER/childFolders'))return Response.json({value:[{id:'ACTIVITY',displayName:'Comptes rendus',childFolderCount:0}]});
+  if(path==='/v1.0/me/mailFolders'){
+   const offset=Number(url.searchParams.get('$skiptoken')||0),next=new URL(url);next.searchParams.set('$skiptoken',String(offset+50));
+   return Response.json({value:[...Array.from({length:48},(_,i)=>({id:'OTHER-'+(offset+i),displayName:'Divers '+(offset+i),childFolderCount:1})),{id:'PROJECTS',displayName:'Projets',childFolderCount:1},{id:'RIVAL',displayName:'BETA-99',childFolderCount:1}],'@odata.nextLink':next.href});
+  }
+  assert.ok(!path.includes('/RIVAL/'));return Response.json({value:[]});
+ },folderMessages:url=>{
+  if(!url.pathname.includes('/ACTIVITY/'))return inPeriod(url,[]);
+  const next=new URL(url);next.searchParams.set('$skiptoken','more');return Response.json({value:useful,'@odata.nextLink':next.href});
+ },complement:url=>{
+  assert.match(url.searchParams.get('$filter'),/hasAttachments eq true/,'An unanchored general mailbox scan is unnecessary');
+  const next=new URL(url);next.searchParams.set('$skiptoken','more');return Response.json({value:Array.from({length:25},(_,i)=>message('OTHER-PROJECT-'+i,{subject:'Projet BETA-99',hasAttachments:true})),'@odata.nextLink':next.href});
+ },body:id=>Response.json(all.get(id)),attachments:(id,attachment)=>{
+  const bytes=new TextEncoder().encode(id.startsWith('ACTIVITY-')?'Projet ALFA-26 : le rapport de travail a été rédigé et transmis.':'Projet ALFA-26 : document administratif de signature.');
+  if(attachment){downloaded.push(id);return new Response(bytes);}
+  listed.push(id);return Response.json({value:[{id:'document',name:'ALFA-26 compte rendu.txt',contentType:'text/plain',size:bytes.length+123,isInline:false,'@odata.type':'#microsoft.graph.fileAttachment'}]});
+ }});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,{...scope,otherTerms:['BETA-99']},undefined,undefined,message=>warnings.push(message));
+ assert.equal(sources.filter(source=>source.kind==='mail'&&source.title.includes('suivi administratif')).length,31);
+ assert.equal(sources.filter(source=>source.kind==='file').length,8);assert.equal(downloaded.length,8);assert.ok(downloaded.every(id=>id.startsWith('ACTIVITY-')));assert.ok(listed.every(id=>id.startsWith('ACTIVITY-')));
+ assert.equal(h.bodies.length,39);assert.ok(!h.bodies.some(id=>id.startsWith('OTHER-PROJECT-')));
+ const discovery=h.calls.filter(call=>call.url.pathname==='/v1.0/me/mailFolders'||call.url.pathname.endsWith('/childFolders')&&!call.url.pathname.includes('/TRASH/'));
+ const targetIndex=discovery.findIndex(call=>call.url.pathname.includes('/ALFA-FOLDER/')),unrelatedIndex=discovery.findIndex(call=>call.url.pathname.includes('/OTHER-'));
+ assert.ok(discovery.length<=12);assert.ok(targetIndex>=0&&(unrelatedIndex<0||targetIndex<unrelatedIndex));
+ assert.equal(new Set(warnings).size,warnings.length);assert.ok(warnings.length<=4);assert.ok(warnings.every(value=>value.startsWith('Recherche ciblée :')||value.includes('limite de cette recherche atteinte')));assert.ok(!warnings.some(value=>/interrompue|n’ont pas pu/.test(value)));
+});
+
+test('folder message pages rotate fairly and activity subjects precede a dense low-value folder',async t=>{
+ const metadata=[],useful=anonymous('USEFUL',{parentFolderId:'SECOND',subject:'Rapport final et compte rendu transmis',hasAttachments:false});
+ const h=await fixture(t,{folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?[{id:'FIRST',displayName:'ALFA-26 — Divers'},{id:'SECOND',displayName:'ALFA-26 — Rapports'}]:[]}),folderMessages:url=>{
+  metadata.push(url.pathname);
+  if(url.pathname.includes('/SECOND/'))return inPeriod(url,[useful]);
+  const offset=Number(url.searchParams.get('$skiptoken')||0),next=new URL(url);next.searchParams.set('$skiptoken',String(offset+25));return Response.json({value:Array.from({length:25},(_,i)=>anonymous('NOISE-'+(offset+i),{parentFolderId:'FIRST',subject:'Information administrative'})),'@odata.nextLink':next.href});
+ },body:id=>Response.json(id==='USEFUL'?useful:anonymous(id,{parentFolderId:'FIRST',subject:'Information administrative'}))});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope);
+ assert.ok(metadata[0].includes('/FIRST/'));assert.ok(metadata[1].includes('/SECOND/'));assert.ok(metadata.length<=8);
+ assert.ok(h.bodies.includes('USEFUL'));assert.equal(h.bodies[0],'USEFUL');assert.equal(h.bodies.length,40);assert.ok(sources.some(source=>source.title==='Rapport final et compte rendu transmis'));
+});

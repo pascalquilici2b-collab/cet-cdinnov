@@ -149,7 +149,7 @@ export interface BillingTransport {
   engagements():Promise<BillingEngagementTracking>;
   createOrder(marketId:string,order:BillingOrderInput,file:File|null,extractedText:string):Promise<{order:BillingContextOrder;projectId:string}>;
   report(id:string):Promise<BillingInterventionReport>;
-  suggestReportWork(input:import('./billing-report-assist').ReportSuggestionInput):Promise<{suggestions:import('./billing-report-assist').ReportSuggestion[]}>;
+  suggestReportWork(input:import('./billing-report-assist').ReportSuggestionInput):Promise<import('./billing-report-assist').ReportSuggestionResult>;
   saveReport(id:string,version:number,data:Omit<BillingInterventionReport,'version'>):Promise<BillingInterventionReport>;
   reportPDF(id:string):Promise<Blob>;
   previewReport(id:string,data:Omit<BillingInterventionReport,'version'>):Promise<Blob>;
