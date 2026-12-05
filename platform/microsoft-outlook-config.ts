@@ -3,3 +3,6 @@ export const outlookConfig={clientId:'57d5820b-fc30-4be3-8ca8-07ed6b274ce3',tena
 export const outlookScopes=['User.Read','Mail.ReadWrite'];
 // Requested only after the user chooses to enable direct sending in the pilot.
 export const outlookSendScopes=[...outlookScopes,'Mail.Send'];
+// Separate delegated request for the intervention assistant. Organization
+// consent policies can require administrator approval; never fall back to write scopes.
+export const outlookReportScopes=['User.Read','Mail.Read'];

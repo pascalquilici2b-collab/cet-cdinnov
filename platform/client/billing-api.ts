@@ -14,7 +14,7 @@ export function createBillingTransport(options:{baseUrl:string;getSession:()=>Pr
         if(await options.getSession()!==sessionId)throw new Error('Votre session ou la page a changé.');active();
       }
       controller.signal.throwIfAborted();
-      timer=setTimeout(()=>controller.abort(),(path.endsWith('/engagement-analysis')||path.endsWith('/ai/ocr-page'))?90000:path.endsWith('/finalize')?210000:path.endsWith('/issue')||path.endsWith('.pdf')?90000:30000);
+      timer=setTimeout(()=>controller.abort(),(path.endsWith('/engagement-analysis')||path.endsWith('/ai/ocr-page')||path.endsWith('/intervention-suggestions'))?90000:path.endsWith('/finalize')?210000:path.endsWith('/issue')||path.endsWith('.pdf')?90000:30000);
       const rawBody=body instanceof Blob||body instanceof FormData?body:undefined;
       const response=await fetch(options.baseUrl.replace(/\/$/,'')+(path.startsWith('/api/v1/')||path.startsWith('/budgets/')?'':'/api/v1/billing')+path,{method,credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'X-CDInnov-Request':'1',...(body===undefined||rawBody?{}:{'Content-Type':'application/json'}),...extraHeaders,...(version===undefined?{}:{'If-Match':String(version)})},...(body===undefined?{}:{body:rawBody??JSON.stringify(body)})});
       if(response.status===401){expired=true;window.dispatchEvent(new CustomEvent('cdinnov-session-expired',{detail:{sessionId}}));}
@@ -49,6 +49,7 @@ export function createBillingTransport(options:{baseUrl:string;getSession:()=>Pr
       return request('/markets/'+encodeURIComponent(marketId)+'/orders','POST',form);
     },
     report:id=>request(reportPath(id)),
+    suggestReportWork:input=>request('/intervention-suggestions','POST',input),
     saveReport:(id,version,data)=>request(reportPath(id),'PUT',data,version),
     reportPDF:id=>request(reportPath(id)+'.pdf','GET',undefined,undefined,true),
     previewReport:(id,data)=>request(reportPath(id)+'.pdf','POST',data,undefined,true),

@@ -1,0 +1,91 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {blankDraft,blankDocumentDetails} from './billing-domain.ts';
+import {explicitReportDateRanges,reportDatesInText,scoreReportSource,sourceInReportScope,suggestReportScope,validateReportSearchScope} from './billing-report-scope.ts';
+
+const project={id:'project-fict',name:'Projet Éole des îles',code:'EOLE-26',startDate:'2024-03-15',endDate:'2027-06-30',orders:[],archived:false,notes:''};
+const context={markets:[{id:'market-fict',projects:[project]}]};
+function draft(periods=[]){const value=blankDraft('invoice','2026-12-05');value.references={...value.references,marketId:'market-fict',projectId:project.id,project:project.name};value.title='Accompagnement fictif';value.details={...blankDocumentDetails(),periods};return value;}
+const scope={project:project.name,terms:[project.code,'coordination','CRF','dossier','C1N'],start:'2026-01-01',end:'2026-12-31',intervention:'Réunion technique'};
+
+test('semesters are anchored to the linked project, inclusive and bounded by its end',()=>{
+ assert.deepEqual(suggestReportScope(draft(['S1']),context).ranges,[{start:'2024-03-15',end:'2024-09-14'}]);
+ const value=suggestReportScope(draft(['S7']),context);assert.equal(value.scope.start,'2027-03-15');assert.equal(value.scope.end,'2027-06-30');
+ const outside=suggestReportScope(draft(['S8']),context);assert.equal(outside.requiresDates,true);assert.match(outside.warnings.join(' '),/dépasse/);
+ const leap={markets:[{id:'market-fict',projects:[{...project,startDate:'2024-02-29',endDate:''}]}]};
+ assert.deepEqual(suggestReportScope(draft(['S2']),leap).ranges,[{start:'2024-08-29',end:'2025-02-27'}]);
+});
+
+test('no calendar year is inferred from invoice date, S-label, title year or an unrelated project',()=>{
+ const noDate={markets:[{id:'market-fict',projects:[{...project,startDate:''}]}]};
+ assert.equal(suggestReportScope(draft(['S1']),noDate).scope.start,'');
+ const value=draft(['S6']);value.title='SVIARE — Semestre 6 (01/09/2026 – …)';
+ assert.equal(suggestReportScope(value,noDate).requiresDates,true);
+ value.references.projectId='missing';assert.equal(suggestReportScope(value,context).scope.start,'');
+ value.details.periods=[];value.title='EOLE année 2026';assert.equal(suggestReportScope(value,context).scope.start,'');
+});
+
+test('adjacent semesters can merge; disjoint selections retain gaps and require explicit dates',()=>{
+ assert.deepEqual(suggestReportScope(draft(['S1','S2']),context).ranges,[{start:'2024-03-15',end:'2025-03-14'}]);
+ const separated=suggestReportScope(draft(['S1','S3']),context);
+ assert.equal(separated.ranges.length,2);assert.equal(separated.scope.start,'');assert.equal(separated.scope.end,'');assert.equal(separated.requiresDates,true);
+ assert.match(separated.warnings.join(' '),/disjointes/);
+ const emptyReport=suggestReportScope(draft(['S1']),context,{periods:[],title:'Relevé',customPeriod:''});assert.equal(emptyReport.requiresDates,true,'An explicit empty report selection is authoritative');
+});
+
+test('full explicit dates in titles or custom details are recognized without supplying missing years',()=>{
+ for(const title of ['du 01/01/2026 au 30/06/2026','2026-01-01 – 2026-06-30','du 1er janvier 2026 au 30 juin 2026','01.01.2026 à 30.06.2026']){
+  assert.deepEqual(explicitReportDateRanges([title]).ranges,[{start:'2026-01-01',end:'2026-06-30'}],title);
+ }
+ assert.deepEqual(explicitReportDateRanges(['01/01 au 30/06/2026']).ranges,[]);
+ assert.equal(explicitReportDateRanges(['31/02/2026 au 30/06/2026']).warnings.length,1);
+ assert.equal(explicitReportDateRanges(['30/06/2026 au 01/01/2026']).warnings.length,1);
+ const value=draft();value.details.customPeriod='du 01/01/2026 au 30/06/2026';assert.equal(suggestReportScope(value,context).scope.start,'2026-01-01');
+ value.details.customPeriod='';value.title='du 01/01/2026 au 30/06/2026';assert.equal(suggestReportScope(value,context).scope.end,'2026-06-30');
+ assert.deepEqual(reportDatesInText('CR Éole 2026-03-02 ; réunion du 2 mars 2026 ; 31/02/2026'),['2026-03-02']);
+});
+
+test('contradictory written dates or project bounds are flagged rather than silently trimmed',()=>{
+ const value=draft(['S1']);value.title='du 01/01/2026 au 30/06/2026';
+ assert.equal(suggestReportScope(value,context).scope.start,'');assert.match(suggestReportScope(value,context).warnings.join(' '),/diffèrent/);
+ value.details.periods=[];value.title='du 01/01/2028 au 30/06/2028';assert.equal(suggestReportScope(value,context).requiresDates,true);
+ value.title='du 01/01/2026 au 31/01/2026 et du 01/03/2026 au 31/03/2026';assert.equal(suggestReportScope(value,context).ranges.length,2);assert.equal(suggestReportScope(value,context).scope.end,'');
+});
+
+test('scope canonicalization rejects guessed labels, invalid bounds and accidental extra data',()=>{
+ const normalized=validateReportSearchScope({...scope,project:'  Projet Éole des îles ',terms:['EOLE-26','éole 26','coordination']});
+ assert.deepEqual(normalized.terms,['Projet Éole des îles','EOLE-26']);
+ for(const patch of [{project:'Projet'},{project:'coordination du projet'},{project:'2026'},{start:'2026-02-30'},{start:'2027-01-01'},{end:''},{start:'2026-1-01'},{privateText:'secret'},{terms:Array(21).fill('EOLE')}])assert.throws(()=>validateReportSearchScope({...scope,...patch}));
+ assert.throws(()=>validateReportSearchScope({...scope,project:'00000000-0000-4000-8000-000000000001'}));
+});
+
+test('project aliases are drawn only from the linked context and retain accent/code identity',()=>{
+ const selected=suggestReportScope(draft(),context);assert.deepEqual(selected.scope.terms,[project.name,project.code]);
+ const value=draft();value.references.projectId='';value.references.project='eole 26';assert.deepEqual(suggestReportScope(value,context).scope.terms,[project.name,project.code]);
+ const wrongMarket=draft(['S1']);wrongMarket.references.marketId='other';assert.equal(suggestReportScope(wrongMarket,context).scope.start,'');
+ const collision={markets:[...context.markets,{id:'other-market',projects:[{...project,id:'other-project',name:'Projet Boréal',code:project.code}]}]};
+ assert.deepEqual(suggestReportScope(draft(),collision).scope.terms,[project.name],'A code shared by two project identities is not a justified mail alias');
+});
+
+test('historical project contexts may omit or corrupt display aliases without crashing; explicit requests remain strict',()=>{
+ for(const code of [undefined,null,42,{invalid:true}]){
+  const legacy={markets:[{id:'market-fict',projects:[{...project,code}]}]};
+  assert.deepEqual(suggestReportScope(draft(['S1']),legacy).scope.terms,[project.name]);
+  const free=draft();free.references.projectId='';assert.deepEqual(suggestReportScope(free,legacy).scope.terms,[project.name]);
+ }
+ const nameMissing={markets:[{id:'market-fict',projects:[{...project,name:null}]}]};
+ assert.deepEqual(suggestReportScope(draft(),nameMissing).scope.terms,[project.code]);
+ const bothMissing={markets:[{id:'market-fict',projects:[{...project,name:null,code:undefined}]}]};
+ assert.equal(suggestReportScope(draft(),bothMissing).scope.project,'');
+ assert.throws(()=>validateReportSearchScope({...scope,project:null}));assert.throws(()=>validateReportSearchScope({...scope,terms:[undefined]}));
+});
+
+test('matching requires an exact project name/code in title or text plus inclusive valid source date',()=>{
+ const source={title:'CR EOLE 26 — réunion technique',text:'Réunion tenue et compte rendu diffusé.',date:'2026-01-01'};
+ assert.equal(sourceInReportScope(scope,source),true);
+ assert.equal(sourceInReportScope(scope,{...source,title:'Compte rendu',text:'Suivi du Projet Eole des iles.'}),true);
+ assert.equal(sourceInReportScope(scope,{...source,date:'2026-12-31'}),true);
+ for(const patch of [{title:'EOLE-260',text:''},{title:'préEOLE-26suffixe',text:''},{title:'CRF coordination dossier C1N',text:'Suivi administratif.'},{date:'2025-12-31'},{date:'2027-01-01'},{date:'2026-02-30'},{date:'2026-01-01T10:00:00Z'}])assert.equal(sourceInReportScope(scope,{...source,...patch}),false,JSON.stringify(patch));
+ assert.equal(scoreReportSource(scope,source).score>scoreReportSource(scope,{...source,title:'CR',text:'EOLE-26 : réunion tenue.'}).score,true);
+ assert.equal(sourceInReportScope(scope,{...source,title:'Message quelconque',text:'',sender:'EOLE-26'}),false,'Sender metadata never establishes project membership');
+});

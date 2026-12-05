@@ -20,6 +20,7 @@ import {engagementTracking,linkedEngagements} from './billing-engagement-trackin
 import {analyzeEngagement} from './billing-engagement-analysis';
 import {engagementRoute} from './billing-engagement';
 import {reportRoute} from './billing-report';
+import {interventionSuggestions} from './billing-report-assist-ai';
 import {blankDraft} from './billing-domain';
 import {draftPDF} from './billing-pdf';
 import {reserveDraftNumber} from './billing-draft-number';
@@ -222,6 +223,7 @@ export async function billingRoute(request:Request,env:Environment,reply:Reply):
  if(path.startsWith('/api/v1/billing/client-employees/'))return clientEmployeesRoute(request,db,env,session.email,reply);
  if(/^\/api\/v1\/billing\/(clients|services)(?:\/|$)/.test(path))return billingDirectoryRoute(request,db,session.email,reply);
  if(path==='/api/v1/billing/engagement-analysis')return analyzeEngagement(request,db,env,reply);
+ if(path==='/api/v1/billing/intervention-suggestions')return interventionSuggestions(request,db,env,reply);
  if(path==='/api/v1/billing/engagements'&&request.method==='GET')return reply(200,await engagementTracking(db));
  const legacyReport=path.match(/^\/api\/v1\/billing\/imported-invoices\/([^/]+)\/intervention-report(\.pdf)?$/);
  if(legacyReport){
