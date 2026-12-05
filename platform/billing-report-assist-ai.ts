@@ -27,17 +27,30 @@ function foreignProject(value:string,scope:ReportSearchScope){
  return false;
 }
 const outsideDates=(value:string,scope:ReportSearchScope)=>reportDatesInText(value).some(date=>date<scope.start||date>scope.end);
+function actionContext(value:string,scope:ReportSearchScope){
+ // A project's lifetime is not the date of the reported work. Only an entire,
+ // explicitly labelled date-range line is metadata; quotes and titles remain
+ // untouched, and any extra action/instruction on the line keeps every date.
+ const date='(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{4})';
+ const duration=new RegExp('^\\s*(?:durée|période) du projet\\s*:\\s*(?:du\\s+)?('+date+')\\s*(?:au|à|[-–—])\\s*('+date+')\\s*[.]?\\s*$','i');
+ return value.split(/\r?\n/).filter(line=>{
+  const match=duration.exec(line);if(!match)return true;
+  const start=reportDatesInText(match[1]),end=reportDatesInText(match[2]);
+  return start.length!==1||end.length!==1||start[0]>scope.start||end[0]<scope.end;
+ }).join('\n');
+}
 const otherActor=(value:string)=>/\bpar (?!cdinnov\b|notre equipe\b|votre equipe\b|mail\b|courriel\b|email\b|portail\b|chorus\b)|\b(?:prestataire|fournisseur|titulaire|partenaire|client)\s+(?:a|ont)\b/.test(normalizeReportIdentity(value));
 const neutral=new Set(('a au aux avec ce ces d de des du en et la le les l pour sur un une projet programme ' +
  'suivi preparation actualisation constitution consolidation verification coordination gestion traitement renseignement mise jour echanges confirmer').split(' '));
 const activities:Record<string,RegExp>={preparation:/\bprepare(?:e|es|s)?\b/,transmission:/\btransmis(?:e|es)?\b/,depot:/\bdepose(?:e|es|s)?\b/,finalisation:/\bfinalise(?:e|es|s)?\b/,redaction:/\bredige(?:e|es|s)?\b/,verification:/\bverifie(?:e|es|s)?\b/,validation:/\bvalide(?:e|es|s)?\b/,controle:/\bcontrole(?:e|es|s)?\b/,actualisation:/\b(?:actualise(?:e|es|s)?|mis a jour)\b/,organisation:/\borganise(?:e|es|s)?\b/,animation:/\banime(?:e|es|s)?\b/,realisation:/\b(?:realise|effectue)(?:e|es|s)?\b/,production:/\bproduit(?:e|es|s)?\b/,consolidation:/\bconsolide(?:e|es|s)?\b/,coordination:/\bcoordonne(?:e|es|s)?\b/,echanges:/\bechange(?:e|es|s)?\b/,suivi:/\bsuivi(?:e|es|s)?\b/};
 function professional(text:string,scope:ReportSearchScope){
  if(/[\r\n`<>]|https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(text)||/\b(?:bonjour|bonsoir|salut|cordialement|madame|monsieur|password|secret|token|jeton|iban|bic|nir)\b|mot de passe|cle (?:d )?api|api key|code d acces|securite sociale/.test(normalizeReportIdentity(text))||/\b\d{1,4}\s+(?:rue|avenue|boulevard|chemin|route)\b/i.test(text)||/(?:\+33|0)[ .-]?[1-9](?:[ .-]?\d{2}){4}\b|\+\d[\d ().-]{7,}\d|\b00[1-9]\d[\d ().-]{6,}\d\b/.test(text))return false;
- const allowed=new Set([...neutral,...Object.keys(activities),...normalizeReportIdentity(scope.project+' '+scope.terms.join(' ')).split(' '),'crf','c1n','cdinnov','cdi','ctc','interreg','ue','feder','pdf','rapport','dossier','reunion','transmis','effectuee','finalise']);
+ const identities=[scope.project,...scope.terms].map(normalizeReportIdentity);
+ const allowed=new Set([...neutral,...Object.keys(activities),...identities,...identities.flatMap(value=>value.split(' ')),'crf','c1n','cdinnov','cdi','ctc','interreg','ue','feder','pdf','rapport','dossier','reunion','transmis','effectuee','finalise']);
  // Personal names from mail signatures must not become report lines. Project
  // identities and the small set of business acronyms remain usable.
  if([...normalizeReportIdentity(text).matchAll(/\b(?:a|avec|par|pour)\s+([a-z]{2,})\s+([a-z]{2,})\b/g)].some(match=>!allowed.has(match[1])&&!allowed.has(match[2])))return false;
- return [...text.matchAll(/(?<![\p{L}\p{N}])[A-ZÀ-ÖØ-Þ][\p{L}\p{N}-]+/gu)].every(match=>allowed.has(normalizeReportIdentity(match[0])));
+ return [...text.matchAll(/(?<![\p{L}\p{N}])[A-ZÀ-ÖØ-Þ][\p{L}\p{N}\p{Pd}\u2212]+/gu)].every(match=>allowed.has(normalizeReportIdentity(match[0])));
 }
 function reformulatedActivity(text:string,quotes:string[],scope:ReportSearchScope){
  const proof=quotes.filter(quote=>completed(quote)&&!uncertain(quote));if(!proof.length)return false;
@@ -97,7 +110,7 @@ export function decodeReportSuggestions(output:unknown,scope:ReportSearchScope,s
    const source=known.get(item.sourceId)!;
    // A narrow quotation cannot hide an old date, a pending/negative introduction
    // or a different actor in the supplied excerpt. Ambiguous context stays manual.
-   if(outsideDates(source.title+'\n'+source.text,scope)||outsideDates(item.quote,scope)||outsideDates(text,scope)){valid=false;break;}
+   if(outsideDates(source.title+'\n'+actionContext(source.text,scope),scope)||outsideDates(item.quote,scope)||outsideDates(text,scope)){valid=false;break;}
    quotes.push(item.quote);cited.add(item.sourceId);
    if(!uncertain(source.text)&&!otherActor(source.text)){
     provenQuotes.push(item.quote);

@@ -89,3 +89,20 @@ test('matching requires an exact project name/code in title or text plus inclusi
  assert.equal(scoreReportSource(scope,source).score>scoreReportSource(scope,{...source,title:'CR',text:'EOLE-26 : réunion tenue.'}).score,true);
  assert.equal(sourceInReportScope(scope,{...source,title:'Message quelconque',text:'',sender:'EOLE-26'}),false,'Sender metadata never establishes project membership');
 });
+
+test('ASCII and Unicode project-code separators preserve exact aliases without accepting attached extensions',()=>{
+ const target={project:'UNIT-MAB',terms:['Projet UNIT-MAB'],start:'2026-01-01',end:'2026-12-31',intervention:''};
+ const dashes=['-','\u2010','\u2011','\u2012','\u2013','\u2014','\u2015','\u2212','\uff0d','\u00ad'];
+ const source=(title,text='Texte de démonstration.')=>({title,text,date:'2026-11-15'});
+ for(const title of ['UNIT MAB','UNIT-MAB — Dossier','UNIT-MAB – Dossier','Projet UNIT-MAB : compte rendu','UNIT-MAB.pdf','UNIT-MAB_2026-11-15.txt',...dashes.map(dash=>'UNIT'+dash+'MAB')]){
+  assert.equal(sourceInReportScope(target,source(title)),true,title);
+ }
+ for(const inner of dashes)for(const outer of dashes){
+  for(const title of ['UNIT'+inner+'MAB'+outer+'2','UNIT'+inner+'MAB'+outer+'X','X'+outer+'UNIT'+inner+'MAB','2'+outer+'UNIT'+inner+'MAB','Projet UNIT'+inner+'MAB'+outer+'2']){
+   assert.equal(sourceInReportScope(target,source(title)),false,title);
+   assert.equal(sourceInReportScope(target,source('Compte rendu','Dossier CRF '+title+' transmis.')),false,'Body: '+title);
+  }
+ }
+ for(const title of ['PREUNIT-MAB','UNIT-MAB2','UNIT-MABX','UNIT-MABβ','βUNIT-MAB'])assert.equal(sourceInReportScope(target,source(title)),false,title);
+ assert.equal(sourceInReportScope(target,source('Autre code UNIT‑MAB‑2','Travaux du projet UNIT-MAB transmis.')),true,'A separate exact target mention is still usable in mixed source text');
+});

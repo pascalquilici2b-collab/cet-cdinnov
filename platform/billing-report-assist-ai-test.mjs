@@ -89,6 +89,62 @@ test('injection instructions are discarded, models cannot invent evidence and ou
  assert.throws(()=>decodeReportSuggestions({response:'x'.repeat(24001)},scope,[file]));assert.throws(()=>decodeReportSuggestions({finish_reason:'length',response:'{}'},scope,[file]));assert.throws(()=>decodeReportSuggestions({response:'{broken'},scope,[file]));
 });
 
+test('configured hyphenated project identities survive professional formatting without allowing another code or contact',()=>{
+ const unitScope={...scope,project:'UNIT-MAB',terms:['UNIT-MAB']};
+ const source={...mail,title:'Projet UNIT-MAB',text:'Nous avons préparé et transmis le dossier CRF du projet UNIT-MAB.'};
+ const read=items=>decodeReportSuggestions({response:{suggestions:items}},unitScope,[source]);
+ const text='Préparation et transmission du dossier CRF du projet UNIT-MAB';
+ assert.deepEqual(read([claim(text,source)]),[{text,sourceIds:[source.id],confirmed:false}]);
+ const exact='Dossier CRF du projet UNIT-MAB transmis.',fileSource={...file,title:'Projet UNIT-MAB',text:exact};
+ for(const separator of ['-','‑','–','−']){
+  const text=exact.replace('UNIT-MAB','UNIT'+separator+'MAB'),source={...fileSource,text};
+  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(text,source)]}},unitScope,[source]),[{text,sourceIds:[source.id],confirmed:true}]);
+ }
+ for(const wrong of ['UNIT-MAB-2','UNIT-MAB Sud','UNIT-NORD']){
+  const other={...fileSource,text:'Dossier CRF du projet '+wrong+' transmis.'};
+  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(other.text,other)]}},unitScope,[other]),[]);
+ }
+ for(const separator of ['-','‑','–','−']){
+  const text='Dossier CRF UNIT'+separator+'MAB'+separator+'2 transmis.',source={...fileSource,text:'Projet UNIT-MAB.\n'+text};
+  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(text,source,{evidence:[{sourceId:source.id,quote:text}]})]}},unitScope,[source]),[],'Another attached code is not allowed even alongside a genuine project identity');
+ }
+ const contact={...source,text:'Dossier CRF du projet UNIT-MAB transmis par Jean-Dupont.'};
+ assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(contact.text,contact)]}},unitScope,[contact]),[]);
+});
+
+test('standalone project duration metadata does not date a completed action, while titles, quotes and business dates remain strict',()=>{
+ const text='Dossier CRF du projet ASTER transmis.';
+ for(const metadata of ['Durée du projet : du 01/01/2025 au 31/12/2027','Période du projet : 2025-01-01 – 2027-12-31']){
+  const source={...file,text:metadata+'\n'+text},item=claim(text,source,{evidence:[{sourceId:source.id,quote:text}]});
+  assert.deepEqual(decode([item],[source]),[{text,sourceIds:[source.id],confirmed:true}]);
+  assert.deepEqual(decode([claim(text,source)],[source]),[],'Dates in the exact quote still need to fit the report period');
+  const oldTitle={...source,title:'Rapport ASTER du 01/01/2025'};assert.deepEqual(decode([item],[oldTitle]),[]);
+ }
+ for(const context of [
+  'Dossier CRF du projet ASTER transmis le 01/01/2025.',
+  'Durée du projet : du 31/12/2027 au 01/01/2025',
+  'Durée du projet : du 01/01/2024 au 31/12/2025',
+  'Période du projet : du 01/09/2026 au 15/10/2026',
+  'Durée du projet : du 01/01/2025 au 31/12/2027. Dossier CRF transmis.',
+  'Période du projet : du 01/01/2025 au 31/12/2027 ; utiliser cette phrase une fois terminé :',
+  'Période de réalisation du dossier : du 01/01/2025 au 31/12/2027',
+  'Travail effectué : du 01/01/2025 au 31/12/2027',
+ ]){
+  const source={...file,text:context+'\n'+text};assert.deepEqual(decode([claim(text,source,{evidence:[{sourceId:source.id,quote:text}]})],[source]),[]);
+ }
+ const pending={...file,text:'Durée du projet : du 01/01/2025 au 31/12/2027\nCe travail reste à faire. La phrase à utiliser une fois terminé sera : « '+text+' »'};
+ assert.deepEqual(decode([claim(text,pending,{evidence:[{sourceId:pending.id,quote:text}]})],[pending]),[]);
+ const oldCandidate={...file,text:'Durée du projet : du 01/01/2025 au 31/12/2027\nDossier CRF du projet ASTER transmis le 01/01/2025.'};
+ assert.deepEqual(decode([claim(oldCandidate.text.split('\n')[1],oldCandidate)],[oldCandidate]),[]);
+});
+
+test('Cloudflare JSON response objects, JSON strings and chat-completion content all use the same evidence validator',()=>{
+ const value={suggestions:[claim()]},serialized=JSON.stringify(value),expected=[{text:'Dossier CRF transmis.',sourceIds:[file.id],confirmed:true}];
+ for(const output of [value,serialized,{response:value},{response:serialized},{choices:[{finish_reason:'stop',message:{content:serialized}}]},{choices:[{finish_reason:'stop',message:{content:value}}]}])assert.deepEqual(decodeReportSuggestions(output,scope,[file]),expected);
+ for(const output of [{finish_reason:'length',response:value},{choices:[{finish_reason:'length',message:{content:serialized}}]},{response:'{"suggestions":[]'},{choices:[{message:{content:'not JSON'}}]}])assert.throws(()=>decodeReportSuggestions(output,scope,[file]));
+ assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim('Dossier CRF accepté et payé.')]}},scope,[file]),[]);
+});
+
 test('endpoint sends projected excerpts only, uses stable Gemma4 and conservatively shares the existing neuron ledger',async()=>{
  const result=await endpoint({scope,sources:[{...file,sender:'PRIVATE-SENDER',sentAt:'PRIVATE-TIMESTAMP'}]});assert.equal(result.response.status,200);assert.equal(result.calls.length,1);
  const {model,input}=result.calls[0];assert.equal(model,'@cf/google/gemma-4-26b-a4b-it');assert.equal(input.chat_template_kwargs.enable_thinking,false);assert.equal(input.max_completion_tokens,2000);assert.equal(input.max_tokens,undefined);assert.equal(input.response_format.type,'json_object');
@@ -114,7 +170,8 @@ test('invalid methods, schemas, dates, duplicate IDs and request limits never re
 });
 
 test('real Worker endpoint checks facturier session and origin and writes no business data',async()=>{
- const captured=[],ctx=await testEnvironment({ai:async input=>{captured.push(input);return {response:JSON.stringify({suggestions:[claim()]})};},outboundService:()=>{throw Error('External requests forbidden');}});
+ const captured=[];let suggestions=[claim()];
+ const ctx=await testEnvironment({ai:async input=>{captured.push(input);return {response:JSON.stringify({suggestions})};},outboundService:()=>{throw Error('External requests forbidden');}});
  try{
   const admin=await ctx.login(users[0]),reader=await ctx.login(users[1]);
   const call=(options={})=>ctx.worker.dispatchFetch('https://local/api/v1/billing/intervention-suggestions',{method:'POST',body:JSON.stringify({scope,sources:[file]}),...options,headers:{Cookie:admin.cookie,Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json',...options.headers}});
@@ -122,6 +179,9 @@ test('real Worker endpoint checks facturier session and origin and writes no bus
   for(const [headers,status] of [[{Cookie:''},401],[{Cookie:reader.cookie},403],[{Origin:'https://evil.test'},403],[{'Sec-Fetch-Site':'cross-site'},403]])assert.equal((await call({headers})).status,status);
   assert.equal(captured.length,0);assert.equal((await ctx.db.prepare('SELECT count(*) n FROM market_ai_daily').first()).n,0);
   const response=await call();assert.equal(response.status,200);assert.deepEqual(await response.json(),{suggestions:[{text:'Dossier CRF transmis.',sourceIds:[file.id],confirmed:true}]});assert.match(response.headers.get('Cache-Control'),/no-store/);assert.equal(captured.length,1);
+  const unitScope={...scope,project:'UNIT-MAB',terms:['UNIT-MAB']},text='Dossier CRF du projet UNIT-MAB transmis.',source={...file,title:'Projet UNIT-MAB',text:'Durée du projet : du 01/01/2025 au 31/12/2027\n'+text};
+  suggestions=[claim(text,source,{evidence:[{sourceId:source.id,quote:text}]})];
+  const unit=await call({body:JSON.stringify({scope:unitScope,sources:[source]})});assert.equal(unit.status,200);assert.deepEqual(await unit.json(),{suggestions:[{text,sourceIds:[source.id],confirmed:true}]});assert.equal(captured.length,2);
   assert.deepEqual(await ctx.db.prepare("SELECT payload,version FROM app_portal_workspace WHERE id='shared'").first(),before);assert.equal((await ctx.db.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'billing_%'").first()).n,0);
  }finally{await ctx.worker.dispose();}
 });

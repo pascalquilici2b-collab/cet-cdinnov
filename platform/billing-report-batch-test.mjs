@@ -41,6 +41,48 @@ test('source project/date guard, per-intervention ranking,30×1950 limit and pri
  const mail=fixture({sources:[source('mail',{kind:'mail',direction:'received'})]});await analyzeReportRows(mail.config);assert.equal(mail.calls[0].sources[0].direction,'received');
 });
 
+test('a project identity after or across the1950character prefix is retained in an original overlapping excerpt',async()=>{
+ const target={project:'UNIT-MAB',terms:['UNIT-MAB'],start:'2026-10-01',end:'2026-10-31',intervention:''};
+ const tail='Texte fictif sans nom de projet. '.repeat(80)+'Nous avons transmis le dossier CRF du projet UNIT-MAB.';
+ const boundary='x'.repeat(1945)+' UNIT-MAB : dossier CRF transmis. '+ 'y'.repeat(250);
+ const lookalike='x'.repeat(1941)+' UNIT-MAB-2 : autre projet.';
+ const original=[source('tail',{title:'Compte rendu',text:tail}),source('boundary',{title:'Compte rendu',text:boundary}),source('lookalike',{title:'Compte rendu',text:lookalike}),source('outside',{title:'Compte rendu',text:tail,date:'2026-11-01'})];
+ const snapshot=structuredClone(original),f=fixture({scope:target,sources:original});
+ await analyzeReportRows(f.config);
+ assert.equal(f.calls.length,2,'Each labelled row receives the late-identity sources instead of an empty result without an API call');
+ for(const call of f.calls){
+  assert.deepEqual(call.sources.map(item=>item.id),['tail','boundary']);
+  for(const item of call.sources){const full=original.find(value=>value.id===item.id);assert.ok(item.text.length<=1950);assert.ok(full.text.includes(item.text),'Excerpt is contiguous original text, with no synthetic project identity');assert.match(item.text,/UNIT-MAB/);assert.equal(item.title,full.title);assert.equal(item.date,full.date);}
+ }
+ assert.deepEqual(original,snapshot,'Window selection never changes the loaded source pool');
+});
+
+test('matching original prefixes remain unchanged while fallback windows are ranked for each current intervention',async()=>{
+ const target={project:'UNIT-MAB',terms:['UNIT-MAB'],start:'2026-10-01',end:'2026-10-31',intervention:''};
+ const first='x'.repeat(1980)+' UNIT-MAB : Transmission CRF. ';
+ const second=first+'x'.repeat(3650-first.length)+' UNIT-MAB : Vérification C1N. ';
+ const text=second+'x'.repeat(4000-second.length);
+ const prefix='UNIT-MAB : texte fictif. '+'x'.repeat(3900),f=fixture({scope:target,rows:[{id:'one',label:'Transmission CRF'},{id:'two',label:'Vérification C1N'}],sources:[source('late',{title:'Compte rendu',text}),source('prefix',{title:'Compte rendu',text:prefix})]});
+ await analyzeReportRows(f.config);
+ const firstWindow=f.calls[0].sources.find(item=>item.id==='late').text,secondWindow=f.calls[1].sources.find(item=>item.id==='late').text;
+ assert.match(firstWindow,/Transmission CRF/);assert.doesNotMatch(firstWindow,/Vérification C1N/);
+ assert.match(secondWindow,/Vérification C1N/);assert.doesNotMatch(secondWindow,/Transmission CRF/);
+ for(const call of f.calls)assert.equal(call.sources.find(item=>item.id==='prefix').text,prefix.slice(0,1950));
+});
+
+test('proposals citing a shifted excerpt require manual confirmation',async()=>{
+ const target={...scope,project:'UNIT-MAB',terms:['UNIT-MAB']};
+ const tail='Travaux envisagés pour la prochaine réunion.\n'+'Document fictif sans référence. '.repeat(79)+'Dossier CRF du projet UNIT-MAB transmis.';
+ const moved=source('tail',{title:'Réunion',text:tail}),complete=source('complete',{title:'UNIT-MAB',text:'Dossier administratif transmis.'});
+ const full={text:'Dossier administratif transmis.',sourceIds:[complete.id],confirmed:true};
+ const partial={text:'Dossier CRF transmis.',sourceIds:[moved.id,complete.id],confirmed:true};
+ const f=fixture({scope:target,sources:[moved,complete],rows:[{id:'one',label:'Contrôle documentaire'}]});
+ f.config.transport.suggestReportWork=async()=>({suggestions:[full,partial]});
+ await analyzeReportRows(f.config);
+ assert.deepEqual(f.results,[['one',[full,{...partial,confirmed:false}]]]);
+ assert.equal(partial.confirmed,true);
+});
+
 test('snapshots rows and sources before waiting so mid-run edits cannot redirect later requests',async()=>{
  const first=pending(),f=fixture();f.config.transport.suggestReportWork=input=>{f.calls.push(input);return f.calls.length===1?first.promise:Promise.resolve({suggestions:[]});};
  const work=analyzeReportRows(f.config);await turn();
