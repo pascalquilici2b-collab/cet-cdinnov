@@ -83,6 +83,32 @@ test('proposals citing a shifted excerpt require manual confirmation',async()=>{
  assert.equal(partial.confirmed,true);
 });
 
+test('a late source with a concrete activity makes the thirty-source batch ahead of routine emails',async()=>{
+ const target={...scope,project:'UNIT-MAB',terms:['UNIT-MAB']};
+ const routine=Array.from({length:30},(_,index)=>source('mail-'+index,{
+  kind:'mail',title:'Projet UNIT-MAB · Contact '+index,text:'Bonjour, merci pour votre message. Référence du contact '+index+'.',direction:'sent'
+ }));
+ const action='Nous avons transmis le compte rendu financier à l’équipe.';
+ const useful=source('completed',{kind:'mail',title:'Suivi administratif',direction:'sent',text:'Historique de l’échange sans action. '.repeat(60)+'\n\n'+action,projectEvidence:{kind:'folder',reference:'UNIT-MAB'}});
+ const diagnostics={mode:'evidence',reason:'model_rejected',sources:30,modelAccepted:0,evidenceAccepted:1};
+ const analyses=[],f=fixture({scope:target,sources:[...routine,useful],rows:[{id:'one',label:'Comptes rendus financiers'}],onAnalysis:value=>analyses.push(value)});
+ f.config.transport.suggestReportWork=async input=>{f.calls.push(input);return {diagnostics,suggestions:[{text:'Transmission du compte rendu financier.',confirmed:true,sourceIds:['completed']}]};};
+ await analyzeReportRows(f.config);
+ const selected=f.calls[0].sources;
+ assert.equal(selected.length,30);
+ assert.equal(selected[0].id,'completed');
+ assert.ok(selected[0].text.includes(action)&&selected[0].text.length<=1950&&useful.text.includes(selected[0].text));
+ assert.deepEqual(analyses,[{sourceIds:selected.map(item=>item.id),diagnostics}]);
+ assert.equal(f.results[0][1][0].confirmed,false,'A contextual or shifted excerpt stays manual');
+});
+
+test('duplicate messages and empty replies leave room for distinct dated activity',async()=>{
+ const duplicate={title:'ASTER suivi',text:'Nous avons transmis le dossier administratif.',direction:'sent'};
+ const f=fixture({sources:[source('original',duplicate),source('copy',duplicate),source('later',{...duplicate,date:'2026-10-12'}),source('empty',{text:'OK'})]});
+ await analyzeReportRows(f.config);
+ for(const {sources} of f.calls)assert.deepEqual(sources.map(item=>item.id),['original','later']);
+});
+
 test('indirect project references are preserved without private metadata and prevent preselection even from an older response',async()=>{
  const indirect=source('indirect',{title:'Suivi administratif',text:'Dossier CRF transmis.',kind:'mail',direction:'sent',projectEvidence:{kind:'folder',reference:'ASTER',graphId:'PRIVATE-GRAPH-ID'}}),direct=source('direct');
  const full={text:'Dossier CRF transmis.',sourceIds:[direct.id],confirmed:true},contextual={...full,sourceIds:[indirect.id]},mixed={...full,sourceIds:[direct.id,indirect.id]};

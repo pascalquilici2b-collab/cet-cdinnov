@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {testEnvironment,users} from '../marches/test.mjs';
+import {evidenceScope,evidenceMails31,completedEvidenceIds} from './billing-report-evidence-fixtures.mjs';
 
 const code=await readFile('platform/billing-report-assist-ai.ts','utf8');assert.match(code,/const DEADLINE_MS=45000;/);
 const compiled=await build({entryPoints:['platform/billing-report-assist-ai.ts'],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'test-deadline-only',setup(b){b.onLoad({filter:/billing-report-assist-ai\.ts$/},async()=>({contents:code.replace('const DEADLINE_MS=45000;','const DEADLINE_MS=20;'),loader:'ts'}));}}]});
@@ -196,16 +197,35 @@ test('endpoint sends projected excerpts only, uses stable Gemma4 and conservativ
  const {model,input}=result.calls[0];assert.equal(model,'@cf/google/gemma-4-26b-a4b-it');assert.equal(input.chat_template_kwargs.enable_thinking,false);assert.equal(input.max_completion_tokens,2000);assert.equal(input.max_tokens,undefined);assert.equal(input.response_format.type,'json_object');
  const sent=JSON.parse(input.messages[1].content);assert.deepEqual(sent.sources,[file]);assert.doesNotMatch(JSON.stringify(input),/PRIVATE-SENDER|PRIVATE-TIMESTAMP/);
  assert.ok(result.records[0].sql.includes('market_ai_daily'));const [day,reserve,duplicate,limit,updateLimit]=result.records[0].values;assert.match(day,/^\d{4}-\d{2}-\d{2}$/);assert.equal(reserve,duplicate);assert.equal(limit,9000);assert.equal(updateLimit,9000);assert.ok(reserve>0&&reserve<9000);assert.equal(result.records.length,1);
- assert.deepEqual(Object.keys(result.response).sort(),['status','suggestions']);assert.ok(result.response.suggestions.every(s=>Object.keys(s).sort().join() === 'confirmed,sourceIds,text'));
+ assert.deepEqual(Object.keys(result.response).sort(),['diagnostics','status','suggestions']);assert.deepEqual(result.response.diagnostics,{mode:'model',sources:1,modelAccepted:1,evidenceAccepted:0});assert.ok(result.response.suggestions.every(s=>Object.keys(s).sort().join() === 'confirmed,sourceIds,text'));
 });
 
 test('no scoped source, unavailable AI, quota, timeout and malformed output preserve a manual path',async()=>{
- const empty=await endpoint({scope,sources:[{...file,text:'Autre dossier.',title:'Autre'}]},{noAI:true});assert.deepEqual(empty.response,{status:200,suggestions:[]});assert.equal(empty.calls.length,0);assert.equal(empty.records.length,0);
+ const empty=await endpoint({scope,sources:[{...file,text:'Autre dossier.',title:'Autre'}]},{noAI:true});assert.deepEqual(empty.response,{status:200,suggestions:[],diagnostics:{mode:'empty',reason:'no_eligible_sources',sources:0,modelAccepted:0,evidenceAccepted:0}});assert.equal(empty.calls.length,0);assert.equal(empty.records.length,0);
+ const noProof={scope,sources:[{...file,text:'Merci de préparer le dossier CRF.',kind:'mail',direction:'received'}]};
  for(const options of [{noAI:true},{quota:true},{error:true},{timeout:true},{output:{response:'{broken'}},{output:{finish_reason:'length',response:'{}'}}]){
-  const result=await endpoint(undefined,options);assert.equal(result.response.status,options.quota?429:503);assert.doesNotMatch(JSON.stringify(result.response),/PRIVATE-PROVIDER|Projet ASTER|CRF/);if(options.noAI||options.quota)assert.equal(result.calls.length,0);
+  const result=await endpoint(noProof,options);assert.equal(result.response.status,options.quota?429:503);assert.doesNotMatch(JSON.stringify(result.response),/PRIVATE-PROVIDER|Projet ASTER|CRF/);if(options.noAI||options.quota)assert.equal(result.calls.length,0);
  }
  const refunded=await endpoint(undefined,{usage:10});assert.equal(refunded.records.length,2);assert.equal(refunded.records[1].values[0],12-refunded.records[0].values[1]);
  const failed=await endpoint(undefined,{error:true});assert.equal(failed.records.length,1,'Unknown charged failures keep the reservation');
+});
+
+test('31-found-mail corpus recovers exact sourced work after empty, rejected or unreadable model output without another inference',async()=>{
+ const input={scope:evidenceScope,sources:evidenceMails31.slice(0,30)};
+ for(const [output,reason] of [[{response:{suggestions:[]}},'model_empty'],[{response:{suggestions:[claim('Accompagnement à la saisie et au suivi administratif',input.sources[0])]}},'model_rejected'],[{response:'{broken'},'invalid_output'],[{finish_reason:'length',response:'{}'},'invalid_output']]){
+  const result=await endpoint(input,{output});assert.equal(result.response.status,200);assert.equal(result.calls.length,1);assert.equal(result.response.suggestions.length,6);assert.ok(result.response.suggestions.every(item=>item.confirmed===false&&item.sourceIds.every(id=>completedEvidenceIds.includes(id))));
+  assert.deepEqual(result.response.diagnostics,{mode:'evidence',reason,sources:reportSuggestionInput(input).sources.length,modelAccepted:0,evidenceAccepted:6});
+  assert.doesNotMatch(JSON.stringify(result.response.diagnostics),/UNIT-MAB|CRF|mail:|TOKEN|@/);
+ }
+ const requests={scope:evidenceScope,sources:Array.from({length:30},(_,i)=>({...evidenceMails31[0],id:'request:'+i,direction:'received',text:'Merci de préparer le CRF et de formaliser le dossier.'}))};
+ const empty=await endpoint(requests,{output:{response:{suggestions:[]}}});assert.deepEqual(empty.response,{status:200,suggestions:[],diagnostics:{mode:'empty',reason:'model_empty',sources:30,modelAccepted:0,evidenceAccepted:0}});
+});
+
+test('proof-only recovery remains available without AI or quota, with no second call and unchanged charge accounting',async()=>{
+ const input={scope:evidenceScope,sources:[evidenceMails31[0]]};
+ for(const [options,reason] of [[{noAI:true},'unavailable'],[{quota:true},'quota'],[{error:true},'unavailable'],[{timeout:true},'unavailable']]){
+  const result=await endpoint(input,options);assert.equal(result.response.status,200);assert.deepEqual(result.response.suggestions,[{text:'Saisie du CRF',sourceIds:[input.sources[0].id],confirmed:false}]);assert.equal(result.response.diagnostics.reason,reason);assert.equal(result.response.diagnostics.mode,'evidence');assert.equal(result.calls.length,options.noAI||options.quota?0:1);assert.equal(result.records.length,options.noAI?0:1,'Unknown charged failures retain the existing reservation');
+ }
 });
 
 test('invalid methods, schemas, dates, duplicate IDs and request limits never reach AI',async()=>{
@@ -224,13 +244,14 @@ test('real Worker endpoint checks facturier session and origin and writes no bus
   const before=await ctx.db.prepare("SELECT payload,version FROM app_portal_workspace WHERE id='shared'").first();
   for(const [headers,status] of [[{Cookie:''},401],[{Cookie:reader.cookie},403],[{Origin:'https://evil.test'},403],[{'Sec-Fetch-Site':'cross-site'},403]])assert.equal((await call({headers})).status,status);
   assert.equal(captured.length,0);assert.equal((await ctx.db.prepare('SELECT count(*) n FROM market_ai_daily').first()).n,0);
-  const response=await call();assert.equal(response.status,200);assert.deepEqual(await response.json(),{suggestions:[{text:'Dossier CRF transmis.',sourceIds:[file.id],confirmed:true}]});assert.match(response.headers.get('Cache-Control'),/no-store/);assert.equal(captured.length,1);
+  const response=await call();assert.equal(response.status,200);assert.deepEqual(await response.json(),{suggestions:[{text:'Dossier CRF transmis.',sourceIds:[file.id],confirmed:true}],diagnostics:{mode:'model',sources:1,modelAccepted:1,evidenceAccepted:0}});assert.match(response.headers.get('Cache-Control'),/no-store/);assert.equal(captured.length,1);
   const unitScope={...scope,project:'UNIT-MAB',terms:['UNIT-MAB']},text='Dossier CRF du projet UNIT-MAB transmis.',source={...file,title:'Projet UNIT-MAB',text:'Durée du projet : du 01/01/2025 au 31/12/2027\n'+text};
   suggestions=[claim(text,source,{evidence:[{sourceId:source.id,quote:text}]})];
-  const unit=await call({body:JSON.stringify({scope:unitScope,sources:[source]})});assert.equal(unit.status,200);assert.deepEqual(await unit.json(),{suggestions:[{text,sourceIds:[source.id],confirmed:true}]});assert.equal(captured.length,2);
+  const unit=await call({body:JSON.stringify({scope:unitScope,sources:[source]})});assert.equal(unit.status,200);assert.deepEqual(await unit.json(),{suggestions:[{text,sourceIds:[source.id],confirmed:true}],diagnostics:{mode:'model',sources:1,modelAccepted:1,evidenceAccepted:0}});assert.equal(captured.length,2);
   const indirect={...file,title:'Suivi administratif',text:'Dossier CRF transmis.',projectEvidence:{kind:'folder',reference:'ASTER'}},indirectScope={...scope,otherTerms:['PRIVATE-RIVAL-PROJECT']};suggestions=[claim(undefined,indirect)];
-  const contextual=await call({body:JSON.stringify({scope:indirectScope,sources:[indirect]})});assert.equal(contextual.status,200);assert.deepEqual(await contextual.json(),{suggestions:[{text:'Dossier CRF transmis.',sourceIds:[file.id],confirmed:false}]});assert.equal(captured.length,3);assert.doesNotMatch(JSON.stringify(captured[2]),/PRIVATE-RIVAL-PROJECT|otherTerms/);
-  const conflicting=await call({body:JSON.stringify({scope:indirectScope,sources:[{...indirect,title:'Projet BETA'}]})});assert.equal(conflicting.status,200);assert.deepEqual(await conflicting.json(),{suggestions:[]});assert.equal(captured.length,3);
+  const contextual=await call({body:JSON.stringify({scope:indirectScope,sources:[indirect]})});assert.equal(contextual.status,200);assert.deepEqual(await contextual.json(),{suggestions:[{text:'Dossier CRF transmis.',sourceIds:[file.id],confirmed:false}],diagnostics:{mode:'model',sources:1,modelAccepted:1,evidenceAccepted:0}});assert.equal(captured.length,3);assert.doesNotMatch(JSON.stringify(captured[2]),/PRIVATE-RIVAL-PROJECT|otherTerms/);
+  const conflicting=await call({body:JSON.stringify({scope:indirectScope,sources:[{...indirect,title:'Projet BETA'}]})});assert.equal(conflicting.status,200);assert.deepEqual(await conflicting.json(),{suggestions:[],diagnostics:{mode:'empty',reason:'no_eligible_sources',sources:0,modelAccepted:0,evidenceAccepted:0}});assert.equal(captured.length,3);
+  suggestions=[];const recovered=await call({body:JSON.stringify({scope:evidenceScope,sources:evidenceMails31.slice(0,30)})});assert.equal(recovered.status,200);const recoveredBody=await recovered.json();assert.equal(recoveredBody.suggestions.length,6);assert.ok(recoveredBody.suggestions.every(item=>item.confirmed===false&&item.sourceIds.every(id=>completedEvidenceIds.includes(id))));assert.equal(recoveredBody.diagnostics.mode,'evidence');assert.equal(recoveredBody.diagnostics.reason,'model_empty');assert.equal(captured.length,4);
   assert.deepEqual(await ctx.db.prepare("SELECT payload,version FROM app_portal_workspace WHERE id='shared'").first(),before);assert.equal((await ctx.db.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'billing_%'").first()).n,0);
  }finally{await ctx.worker.dispose();}
 });

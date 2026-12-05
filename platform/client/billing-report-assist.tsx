@@ -174,7 +174,8 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
   const controller=new AbortController(),{signal}=controller;
  operation.current=controller;setRunning(true);setProgress({label:mailbox.account?'Préparation de la recherche Outlook…':'Recherche des éléments du dossier…'});
   const issues:string[]=[],warnings:string[]=[],failed=new Set<string>();
-  let analyzed=0,withSuggestions=0;
+  const submitted=new Set<string>();
+  let analyzed=0,withSuggestions=0,recovered=false,screened=0;
   try{
    const reads=await Promise.allSettled([
     mailbox.account?searchReportOutlook(transport,target,signal,update=>{
@@ -195,6 +196,11 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    const complete=(completed:number,total:number)=>setProgress({label:'Analyse des interventions · '+completed+' sur '+total,completed,total});
    await analyzeReportRows({
     rows:labelled,scope:target,sources:matching,transport,signal,onProgress:complete,
+    onAnalysis:({sourceIds,diagnostics})=>{
+     for(const id of sourceIds)submitted.add(id);
+     screened+=diagnostics?.sources??sourceIds.length;
+     if(diagnostics?.mode==='evidence'&&diagnostics.evidenceAccepted>0)recovered=true;
+    },
     onResult:(id,suggestions)=>{
      analyzed++;
      if(!suggestions.length)return;
@@ -212,12 +218,14 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    const attachmentSummary=attachments===1?'1 extrait de pièce jointe trouvé':attachments?attachments+' extraits de pièces jointes trouvés':'';
    const found=[emails&&(emails===1?'1 e-mail trouvé':emails+' e-mails trouvés'),
     excerpts&&(excerpts===1?'1 extrait du dossier trouvé':excerpts+' extraits du dossier trouvés'),attachmentSummary].filter(Boolean).join(' · ');
+   const transmitted=submitted.size===1?'1 extrait transmis à l’analyse.':submitted.size?submitted.size+' extraits transmis à l’analyse.':'Aucun extrait transmis à l’analyse.';
+   const emptyReason=!submitted.size?'Aucun extrait exploitable n’a été sélectionné.':!screened?'Les extraits transmis ont été écartés avant l’analyse.':'Les extraits examinés n’ont pas permis d’établir un travail effectué.';
    const summary=withSuggestions
     ?'Propositions prêtes pour '+withSuggestions+(withSuggestions===1?' intervention.':' interventions.')
-    :found+'. Aucune proposition retenue pour '+target.project+'. Vous pouvez vérifier la période ou ajouter un compte rendu des travaux.';
+    :'Aucune proposition retenue pour '+target.project+'. '+emptyReason;
    const skipped=missing===1?' 1 intervention sans intitulé ignorée.':missing?' '+missing+' interventions sans intitulé ignorées.':'';
    const errors=failed.size===1?' 1 intervention en erreur.':failed.size?' '+failed.size+' interventions en erreur.':'';
-   setNotice(summary+skipped+errors+(withSuggestions&&attachmentSummary?' '+attachmentSummary+'.':''));
+   setNotice(found+'. '+transmitted+' '+summary+(recovered?' Travaux repérés directement dans les extraits.':'')+skipped+errors);
   }catch(e){
    if(!signal.aborted){
     issues.push(message(e,'L’analyse a été interrompue.'));
@@ -327,7 +335,19 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    </div>}
    {error&&<p className="bill-report-assist-error" role="alert">{error}</p>}
    {notice&&<p className="bill-report-assist-note" role="status">{notice}</p>}
-   {!!searchWarnings.length&&<p className="bill-report-assist-note" role="status">{searchWarnings.join(' ')}</p>}
+   {!!searchWarnings.length&&<div className="bill-report-assist-note">
+    {searchWarnings.some(warning=>!warning.startsWith('Recherche ciblée'))&&<p role="status">Lecture Outlook partielle.</p>}
+    <details className="bill-report-assist-details">
+     <summary>Détails de la recherche Outlook</summary>
+     <ul>{searchWarnings.map(warning=><li key={warning}>{warning}</li>)}</ul>
+    </details>
+   </div>}
+   {!running&&!!sources.length&&<details className="bill-report-assist-details bill-report-assist-note">
+    <summary>Voir les sources repérées</summary>
+    <ul className="bill-report-found-sources">{sources.map(source=><li key={source.id}>
+     <span>{source.title}</span><time dateTime={source.date}>{shortDay.format(new Date(source.date+'T00:00:00Z'))}</time>
+    </li>)}</ul>
+   </details>}
   </section>
   {children(renderWork)}
   {!!resultRows.length&&<div className="bill-report-assist-insert">

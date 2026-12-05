@@ -30,6 +30,19 @@ export interface ReportSuggestion {
  confirmed:boolean;
 }
 
+export interface ReportSuggestionDiagnostics {
+ mode:'model'|'evidence'|'empty';
+ reason?:'model_empty'|'model_rejected'|'invalid_output'|'unavailable'|'quota'|'no_eligible_sources';
+ sources:number;
+ modelAccepted:number;
+ evidenceAccepted:number;
+}
+
+export interface ReportSuggestionResult {
+ suggestions:ReportSuggestion[];
+ diagnostics?:ReportSuggestionDiagnostics;
+}
+
 export interface ReportSuggestionInput {
  scope:ReportSearchScope;
  sources:Pick<ReportSource,'id'|'kind'|'title'|'text'|'date'|'direction'|'projectEvidence'>[];

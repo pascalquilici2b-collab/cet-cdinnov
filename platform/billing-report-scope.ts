@@ -226,3 +226,21 @@ export function scoreReportSource(scope:ReportSearchScope,source:Pick<ReportSour
  return {matched:true,score:base+Math.min(20,(matches.length-1)*5)+(intervention&&(title+text).includes(' '+intervention+' ')?10:0),matches};
 }
 export function sourceInReportScope(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'|'projectEvidence'>){return scoreReportSource(scope,source).matched;}
+
+/** Prioritize likely work excerpts. Only the server can verify an action. */
+export function reportActivityScore(text:string){
+ const completed=/\b(?:transmis|transmise|envoye|envoyee|depose|deposee|saisi|saisie|regularise|regularisee|formalise|formalisee|verifie|verifiee|controle|controlee|finalise|finalisee|redige|redigee|corrige|corrigee|realise|realisee|echange|echanges|tenue|tenu|effectue|effectuee|traite|traitee|pris en compte|mis a jour)\b/;
+ const sending=/\b(?:je vous|nous vous) (?:transmets|transmettons|envoie|envoyons|joins|adressons)\b/;
+ const work=/\b(?:crf|c1n|certificateur|compte rendu|comptes rendus|dossier|piece|pieces|rapport|rapports|declaration|reunion|certification|controle|justificatifs|livrable)\b/;
+ const pending=/\b(?:pas encore|n a pas|n avons pas|reste a|a faire|en attente|merci de|veuillez|sera|seront|demain|prochainement|prevu|prevoit)\b/;
+ let score=0;
+ for(const line of text.split(/\r?\n|[.!?;]\s+/)){
+  const phrase=normalizeReportIdentity(line);
+  const specific=work.test(phrase);
+  if((completed.test(phrase)||sending.test(phrase))&&!pending.test(phrase)){
+   if(specific)return 72;
+   score=Math.max(score,40);
+  }else if(specific)score=Math.max(score,4);
+ }
+ return score;
+}

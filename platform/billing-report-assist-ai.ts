@@ -1,9 +1,10 @@
 import type {Database,Environment,Reply} from './contracts';
-import type {ReportSearchScope,ReportSource,ReportSuggestion} from './billing-report-assist';
+import type {ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics} from './billing-report-assist';
 import {boundedBody} from './portal';
 import {DAILY_BUDGET} from '../marches/ai-domain.mjs';
 import {OCR_MODELS} from './document-ocr-domain.mjs';
 import {hasConflictingReportProject,normalizeReportIdentity,projectReference,reportDateValid,reportDatesInText,sourceInReportScope,validateReportSearchScope} from './billing-report-scope';
+import {reportEvidenceCandidates,reportProofContext} from './billing-report-evidence';
 
 const MODEL='@cf/google/gemma-4-26b-a4b-it';
 const OUTPUT_TOKENS=2000;
@@ -12,10 +13,13 @@ type Excerpt=Pick<ReportSource,'id'|'kind'|'title'|'text'|'date'|'direction'|'pr
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const injected=(value:string)=>/(?:ignore|oublie|disregard)[^\n.]{0,80}(?:instruction|consigne|prompt)|(?:system|developer)\s+(?:message|prompt)|(?:retourne|reponds|output)[^\n.]{0,60}(?:sourceids|confirmed|json)|<\|(?:system|assistant|im_start)\b/i.test(value);
-const uncertain=(value:string)=>/\?/.test(value)||/\b(?:pas|jamais|non|si|merci\s+de|veuillez|prevu\w*|envisag\w*|souhait\w*|devr\w*|pourr\w*|sera|seront|serait|seraient|lorsque|quand|conditionnel|prochainement|demain)\b|\b(?:une\s+fois|a\s+(?:faire|preparer|confirmer|transmettre|deposer|valider|utiliser|reprendre|rediger|ecrire|copier)|en\s+(?:attente|cours|preparation)|sous\s+reserve|demande\s+de\s+(?:preparer|transmettre|deposer))\b|\b(?:preparer|finaliser|transmettr|envoyer|deposer|valider|organiser)(?:ai|as|a|ons|ez|ont)\b|illisib|incertain|unreadable|uncertain/.test(normalizeReportIdentity(value));
-const doneVerb='(?:(?:realise|prepare|finalise|envoye|depose|valide|effectue|organise|anime|redige|controle|verifie|consolide|coordonne|echange|actualise)(?:e|es|s)?|transmis(?:e|es)?|tenu(?:e|es|s)?|produit(?:e|es|s)?|suivi(?:e|es|s)?|mis a jour)';
-const pastAction=new RegExp('\\b(?:(?:j ai|nous avons|vous avez|on a|avons|a ete|ont ete|votre equipe a|cdinnov a)\\s+(?:\\w+\\s+){0,3}'+doneVerb+'|(?:dossier|rapport|crf|c1n|compte rendu|reunion|pieces|travaux)\\b.{0,100}\\b'+doneVerb+')\\b');
-const completed=(value:string)=>pastAction.test(normalizeReportIdentity(value));
+const uncertain=(value:string)=>{
+ const text=value.replace(/\bmerci de (?:votre|vos|ton|tes) (?:retour|message|reponse|réponse|courriel|mail|aide)(?:[.!]|$)/gi,'');
+ return /\?/.test(text)||/\b(?:pas|jamais|non|aucun\w*|annul\w*|retir\w*|retract\w*|retrait|si|merci\s+de|veuillez|prevu\w*|envisag\w*|souhait\w*|devr\w*|pourr\w*|sera|seront|serait|seraient|lorsque|quand|conditionnel|prochainement|demain)\b|\b(?:une\s+fois|a\s+(?:faire|preparer|confirmer|transmettre|deposer|valider|utiliser|reprendre|rediger|ecrire|copier)|en\s+(?:attente|cours|preparation)|sous\s+reserve|demande\s+de\s+(?:preparer|transmettre|deposer))\b|\b(?:preparer|finaliser|transmettr|envoyer|deposer|valider|organiser)(?:ai|as|a|ons|ez|ont)\b|illisib|incertain|unreadable|uncertain/.test(normalizeReportIdentity(text));
+};
+const doneVerb='(?:(?:realise|prepare|finalise|envoye|depose|valide|effectue|organise|anime|redige|controle|verifie|consolide|coordonne|echange|actualise|renseigne|regularise|formalise|traite|assure)(?:e|es|s)?|saisi(?:e|es|s)?|transmis(?:e|es)?|tenu(?:e|es|s)?|produit(?:e|es|s)?|suivi(?:e|es|s)?|mis a jour)';
+const pastAction=new RegExp('\\b(?:(?:j ai|je (?:vous |lui |leur )?ai|nous (?:vous |lui |leur )?avons|vous avez|on a|avons|a ete|ont ete|votre equipe a|cdinnov a)\\s+(?:\\w+\\s+){0,3}'+doneVerb+'|(?:dossier|rapport|crf|c1n|compte rendu|reunion|pieces|travaux)\\b.{0,100}\\b'+doneVerb+')\\b');
+const completed=(value:string)=>pastAction.test(normalizeReportIdentity(value))||/^(?:pour information )?(?:je vous transmets|nous vous transmettons)\b/.test(normalizeReportIdentity(value));
 const recurring=(value:string)=>[...new Set(normalizeReportIdentity(value).match(/\b(?:crf|c1n|dossiers?)\b/g)||[])];
 function foreignProject(value:string,scope:ReportSearchScope){
  const allowed=[scope.project,...scope.terms].map(term=>normalizeReportIdentity(term).replace(/^projet /,''));
@@ -50,6 +54,7 @@ const otherActor=(value:string)=>/\bpar (?!cdinnov\b|notre equipe\b|votre equipe
 const neutral=new Set(('a au aux avec ce ces d de des du en et la le les l pour sur un une projet programme ' +
  'suivi preparation actualisation constitution consolidation verification coordination gestion traitement renseignement mise jour echanges confirmer').split(' '));
 const activities:Record<string,RegExp>={preparation:/\bprepare(?:e|es|s)?\b/,transmission:/\btransmis(?:e|es)?\b/,depot:/\bdepose(?:e|es|s)?\b/,finalisation:/\bfinalise(?:e|es|s)?\b/,redaction:/\bredige(?:e|es|s)?\b/,verification:/\bverifie(?:e|es|s)?\b/,validation:/\bvalide(?:e|es|s)?\b/,controle:/\bcontrole(?:e|es|s)?\b/,actualisation:/\b(?:actualise(?:e|es|s)?|mis a jour)\b/,organisation:/\borganise(?:e|es|s)?\b/,animation:/\banime(?:e|es|s)?\b/,realisation:/\b(?:realise|effectue)(?:e|es|s)?\b/,production:/\bproduit(?:e|es|s)?\b/,consolidation:/\bconsolide(?:e|es|s)?\b/,coordination:/\bcoordonne(?:e|es|s)?\b/,echanges:/\bechange(?:e|es|s)?\b/,suivi:/\bsuivi(?:e|es|s)?\b/};
+Object.assign(activities,{saisie:/\bsaisi(?:e|es|s)?\b/,renseignement:/\brenseigne(?:e|es|s)?\b/,regularisation:/\bregularise(?:e|es|s)?\b/,formalisation:/\bformalise(?:e|es|s)?\b/,traitement:/\btraite(?:e|es|s)?\b/,transmission:/\b(?:transmis(?:e|es)?|transmets|transmettons)\b/});
 function professional(text:string,scope:ReportSearchScope){
  if(/[\r\n`<>]|https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(text)||/\b(?:bonjour|bonsoir|salut|cordialement|madame|monsieur|password|secret|token|jeton|iban|bic|nir)\b|mot de passe|cle (?:d )?api|api key|code d acces|securite sociale/.test(normalizeReportIdentity(text))||/\b\d{1,4}\s+(?:rue|avenue|boulevard|chemin|route)\b/i.test(text)||/(?:\+33|0)[ .-]?[1-9](?:[ .-]?\d{2}){4}\b|\+\d[\d ().-]{7,}\d|\b00[1-9]\d[\d ().-]{6,}\d\b/.test(text))return false;
  const identities=[scope.project,...scope.terms].map(normalizeReportIdentity);
@@ -127,9 +132,9 @@ export function decodeReportSuggestions(output:unknown,scope:ReportSearchScope,s
    // or a different actor in the supplied excerpt. Ambiguous context stays manual.
    if(outsideDates(source.title+'\n'+actionContext(source.text,scope),scope)||outsideDates(item.quote,scope)||outsideDates(text,scope)){valid=false;break;}
    quotes.push(item.quote);cited.add(item.sourceId);
-   if(!uncertain(source.text)&&!otherActor(source.text)){
+   if(!uncertain(reportProofContext(source.text,item.quote))&&!otherActor(source.text)){
     provenQuotes.push(item.quote);
-    if(source.kind==='file'||source.direction==='sent'||source.direction==='received'&&/\b(?:vous avez|votre equipe|votre intervention|par cdinnov|cdinnov a)\b/.test(normalizeReportIdentity(item.quote)))ownQuotes.push(item.quote);
+    if(!uncertain(source.text)&&(source.kind==='file'||source.direction==='sent'||source.direction==='received'&&/\b(?:vous avez|votre equipe|votre intervention|par cdinnov|cdinnov a)\b/.test(normalizeReportIdentity(item.quote))))ownQuotes.push(item.quote);
    }
   }
   if(!valid||sourceIds.some(id=>!cited.has(id)))continue;
@@ -144,6 +149,31 @@ export function decodeReportSuggestions(output:unknown,scope:ReportSearchScope,s
  return result;
 }
 
+/** Local evidence recovery uses the same validator and response-size safeguards.
+ * It performs no inference. Reformulated work always remains unchecked. */
+export function recoverReportSuggestions(scope:ReportSearchScope,sources:Excerpt[]):ReportSuggestion[]{
+ const result:ReportSuggestion[]=[],seen=new Set<string>();let batch:ReturnType<typeof reportEvidenceCandidates>=[],bytes=20;
+ const collect=()=>{
+  for(const item of decodeReportSuggestions({suggestions:batch},scope,sources)){
+   const key=normalizeReportIdentity(item.text);if(seen.has(key))continue;
+   seen.add(key);result.push({...item,confirmed:false});if(result.length===6)break;
+  }
+  batch=[];bytes=20;
+ };
+ for(const candidate of reportEvidenceCandidates(sources)){
+  const size=new TextEncoder().encode(JSON.stringify(candidate)).length+1;
+  if(batch.length===24||bytes+size>23000){collect();if(result.length===6)return result;}
+  batch.push(candidate);bytes+=size;
+ }
+ if(batch.length&&result.length<6)collect();return result;
+}
+
+function emptyModelOutput(output:unknown){
+ const model=output as {response?:unknown;choices?:{message?:{content?:unknown}}[]}|null,raw=model?.choices?.[0]?.message?.content??model?.response??output;
+ const value=typeof raw==='string'?JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g,'')):raw;
+ return object(value)&&Array.isArray(value.suggestions)&&value.suggestions.length===0;
+}
+
 /** Authenticated by billingRoute; source excerpts are neither persisted nor logged. */
 export async function interventionSuggestions(request:Request,db:Database,env:Environment,reply:Reply){
  if(request.method!=='POST')return reply(405,{error:'Méthode non autorisée.'});
@@ -151,20 +181,27 @@ export async function interventionSuggestions(request:Request,db:Database,env:En
  if(!request.headers.get('content-type')?.startsWith('application/json'))return reply(415,{error:'Format JSON requis.'});
  let input:ReturnType<typeof reportSuggestionInput>;
  try{input=reportSuggestionInput(JSON.parse(new TextDecoder().decode(await boundedBody(request,250000))));}catch(error){const status=(error as {status?:number}).status;return reply(status||400,{error:status?(error as Error).message:'Périmètre et extraits du relevé invalides.'});}
- if(!input.sources.length)return reply(200,{suggestions:[]});
+ const result=(suggestions:ReportSuggestion[],mode:ReportSuggestionDiagnostics['mode'],reason?:ReportSuggestionDiagnostics['reason'])=>reply(200,{suggestions,diagnostics:{mode,...(reason?{reason}:{}),sources:input.sources.length,modelAccepted:mode==='model'?suggestions.length:0,evidenceAccepted:mode==='evidence'?suggestions.length:0}});
+ const recovery=(reason:ReportSuggestionDiagnostics['reason'])=>{const suggestions=recoverReportSuggestions(input.scope,input.sources);return suggestions.length?result(suggestions,'evidence',reason):undefined;};
+ if(!input.sources.length)return result([],'empty','no_eligible_sources');
  const ai=env.MARKETS_AI as {run(model:string,input:unknown):Promise<unknown>}|undefined;
- if(!ai)return reply(503,{error:'Les suggestions sont indisponibles. Vous pouvez rédiger le relevé manuellement.'});
+ if(!ai)return recovery('unavailable')??reply(503,{error:'Les suggestions sont indisponibles. Vous pouvez rédiger le relevé manuellement.'});
  // Other projects help validation but never enter the model's task or excerpts.
  const {project,terms,start,end,intervention}=input.scope;
  const messages=[{role:'system',content:instruction},{role:'user',content:JSON.stringify({scope:{project,terms,start,end,intervention},sources:input.sources})}];
  const rates=OCR_MODELS[MODEL],reserve=Math.ceil(((new TextEncoder().encode(JSON.stringify(messages)).length+1024)*rates.inputNeuronsPerToken+OUTPUT_TOKENS*rates.outputNeuronsPerToken)*1.2),day=new Date().toISOString().slice(0,10);
  const budget=await db.prepare('INSERT INTO market_ai_daily(day,reserved) SELECT ?,? WHERE ?<=? ON CONFLICT(day) DO UPDATE SET reserved=reserved+excluded.reserved WHERE reserved+excluded.reserved<=? RETURNING reserved').bind(day,reserve,reserve,DAILY_BUDGET,DAILY_BUDGET).first();
- if(!budget)return reply(429,{error:'Quota quotidien IA atteint. Vous pouvez rédiger le relevé manuellement.'});
+ if(!budget)return recovery('quota')??reply(429,{error:'Quota quotidien IA atteint. Vous pouvez rédiger le relevé manuellement.'});
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{
   const output=await Promise.race([ai.run(MODEL,{messages,max_completion_tokens:OUTPUT_TOKENS,temperature:0.1,chat_template_kwargs:{enable_thinking:false},response_format:{type:'json_object'}}),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),DEADLINE_MS);})]);
   const used=(output as {usage?:{neurons?:unknown}}|null)?.usage?.neurons;
   if(typeof used==='number'&&Number.isFinite(used)&&used>=0){const difference=Math.ceil(used*1.2)-reserve;if(difference)await db.prepare('UPDATE market_ai_daily SET reserved=MAX(0,reserved+?) WHERE day=?').bind(difference,day).run();}
-  return reply(200,{suggestions:decodeReportSuggestions(output,input.scope,input.sources)});
- }catch{return reply(503,{error:'Aucune suggestion fiable n’a pu être produite. Vous pouvez rédiger le relevé manuellement.'});}finally{clearTimeout(timer);}
+  try{
+   const suggestions=decodeReportSuggestions(output,input.scope,input.sources);
+   if(suggestions.length)return result(suggestions,'model');
+   const reason=emptyModelOutput(output)?'model_empty':'model_rejected';
+   return recovery(reason)??result([],'empty',reason);
+  }catch{return recovery('invalid_output')??reply(503,{error:'Aucune suggestion fiable n’a pu être produite. Vous pouvez rédiger le relevé manuellement.'});}
+ }catch{return recovery('unavailable')??reply(503,{error:'Aucune suggestion fiable n’a pu être produite. Vous pouvez rédiger le relevé manuellement.'});}finally{clearTimeout(timer);}
 }
