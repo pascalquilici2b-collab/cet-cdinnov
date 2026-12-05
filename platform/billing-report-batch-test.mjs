@@ -83,6 +83,25 @@ test('proposals citing a shifted excerpt require manual confirmation',async()=>{
  assert.equal(partial.confirmed,true);
 });
 
+test('indirect project references are preserved without private metadata and prevent preselection even from an older response',async()=>{
+ const indirect=source('indirect',{title:'Suivi administratif',text:'Dossier CRF transmis.',kind:'mail',direction:'sent',projectEvidence:{kind:'folder',reference:'ASTER',graphId:'PRIVATE-GRAPH-ID'}}),direct=source('direct');
+ const full={text:'Dossier CRF transmis.',sourceIds:[direct.id],confirmed:true},contextual={...full,sourceIds:[indirect.id]},mixed={...full,sourceIds:[direct.id,indirect.id]};
+ const f=fixture({rows:[{id:'one',label:'Transmission du dossier'}],sources:[indirect,direct]});
+ f.config.transport.suggestReportWork=async input=>{f.calls.push(input);return {suggestions:[full,contextual,mixed]};};
+ await analyzeReportRows(f.config);
+ assert.equal(f.calls[0].sources.length,2);const sent=f.calls[0].sources.find(s=>s.id===indirect.id);assert.deepEqual(sent.projectEvidence,{kind:'folder',reference:'ASTER'});assert.equal(sent.direction,'sent');assert.equal(sent.text,indirect.text);
+ assert.doesNotMatch(JSON.stringify(f.calls[0]),/PRIVATE-SENDER|PRIVATE-TIMESTAMP|PRIVATE-GRAPH-ID/);
+ assert.deepEqual(f.results,[['one',[full,{...contextual,confirmed:false},{...mixed,confirmed:false}]]]);assert.equal(contextual.confirmed,true);
+ const bad=fixture({sources:[source('rival',{title:'Projet BETA',text:'Dossier CRF transmis.',projectEvidence:{kind:'conversation',reference:'ASTER'}}),source('wrong',{title:'Suivi',text:'Dossier CRF transmis.',projectEvidence:{kind:'attachment',reference:'BETA'}})]});await analyzeReportRows(bad.config);assert.equal(bad.calls.length,0);
+});
+
+test('indirect context is snapshotted for the entire batch and never prepended as an activity quote',async()=>{
+ const first=pending(),contextual=source('indirect',{title:'Suivi administratif',text:'Dossier CRF transmis.',projectEvidence:{kind:'correspondents',reference:'ASTER'}}),f=fixture({sources:[contextual]});
+ f.config.transport.suggestReportWork=input=>{f.calls.push(input);return f.calls.length===1?first.promise:Promise.resolve({suggestions:[]});};
+ const work=analyzeReportRows(f.config);await turn();contextual.projectEvidence.reference='BETA';contextual.projectEvidence.kind='folder';contextual.text='Changed private content';first.resolve({suggestions:[]});await work;
+ assert.equal(f.calls.length,2);for(const call of f.calls){assert.deepEqual(call.sources[0].projectEvidence,{kind:'correspondents',reference:'ASTER'});assert.equal(call.sources[0].text,'Dossier CRF transmis.');}
+});
+
 test('snapshots rows and sources before waiting so mid-run edits cannot redirect later requests',async()=>{
  const first=pending(),f=fixture();f.config.transport.suggestReportWork=input=>{f.calls.push(input);return f.calls.length===1?first.promise:Promise.resolve({suggestions:[]});};
  const work=analyzeReportRows(f.config);await turn();

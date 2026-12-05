@@ -35,19 +35,45 @@ function identities(values:unknown[]){
   seen.add(key);return true;
  });
 }
-function identityInText(value:string,term:string){
+const readableReportText=(value:string)=>typeof value==='string'?value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr'):'';
+function identityInText(readable:string,term:string){
  const words=normalizeReportIdentity(term).split(' ').filter(Boolean);
- if(!words.length||typeof value!=='string')return false;
+ if(!words.length||!readable)return false;
  // Keep punctuation around a match: stripping it first makes UNIT-MAB-2 look
  // like the valid UNIT-MAB followed by a separate word. Unicode dashes and the
  // minus/soft-hyphen forms are code joiners too, only when attached on both sides.
- const readable=value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
  const phrase=new RegExp(words.join('[^\\p{L}\\p{N}]+'),'gu');
  for(const match of readable.matchAll(phrase)){
   const before=readable.slice(0,match.index),after=readable.slice(match.index+match[0].length);
   if(/[\p{L}\p{N}]$/u.test(before)||/^[\p{L}\p{N}]/u.test(after))continue;
   if(/[\p{L}\p{N}][\p{Pd}\u2212\u00ad]+$/u.test(before)||/^[\p{Pd}\u2212\u00ad]+[\p{L}\p{N}]/u.test(after))continue;
   return true;
+ }
+ return false;
+}
+
+/** Return the configured alias, never a mailbox path or document excerpt. */
+export function projectReference(scope:ReportSearchScope,text:string){
+ const readable=readableReportText(text);
+ const aliases=identities([scope.project,...scope.terms]);
+ const exact=aliases.find(term=>normalizeReportIdentity(term)===normalizeReportIdentity(readable));
+ return exact||aliases.sort((a,b)=>b.length-a.length).find(term=>identityInText(readable,term));
+}
+
+/** An explicit rival reference outweighs a dossier, conversation or contact link. */
+export function hasConflictingReportProject(scope:ReportSearchScope,text:string){
+ const readable=readableReportText(text);
+ if(scope.otherTerms?.some(term=>identityInText(readable,term)))return true;
+ const allowed=identities([scope.project,...scope.terms]).map(term=>normalizeReportIdentity(term).replace(/^projet /,''));
+ for(const match of readable.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}]+(?:[\p{Pd}\u2212\u00ad]+[\p{L}\p{N}]+)+/gu)){
+  const identity=normalizeReportIdentity(match[0]);
+  if(!allowed.includes(identity)&&allowed.some(term=>(' '+identity+' ').includes(' '+term+' ')))return true;
+ }
+ for(const match of text.matchAll(/\b[Pp][Rr][Oo][Jj][Ee][Tt]([ \t]*:[ \t]*|[ \t]+)[«"“]?[ \t]*([\p{L}\d][^\n\r:;,!?»"”]*)/gu)){
+  const label=match[2].split(/\.(?:\s+|$)/)[0];
+  if(!match[1].includes(':')&&!/^[\p{Lu}\d]/u.test(label))continue;
+  const name=normalizeReportIdentity(label).split(' ')[0];
+  if(identity(label)&&!generic.has(name)&&!projectReference(scope,label))return true;
  }
  return false;
 }
@@ -123,7 +149,9 @@ export function suggestReportScope(draft:BillingDraft,context:BillingContext|nul
  const otherProjects=context?.markets.flatMap(m=>m.projects||[]).filter(p=>p.id!==project?.id)||[];
  const terms=identities(project?[project.name,project.code]:[draft.references.project||'']).filter(term=>!project||!otherProjects.some(other=>[other.name,other.code].some(alias=>normalizeReportIdentity(alias)===normalizeReportIdentity(term))));
  const projectLabel=terms[0]||'',warnings:string[]=[];
- const scope:ReportSearchScope={project:projectLabel,terms,start:'',end:'',intervention:''};
+ const own=new Set(terms.map(normalizeReportIdentity));
+ const otherTerms=identities(otherProjects.flatMap(other=>[other.code,other.name])).filter(term=>!own.has(normalizeReportIdentity(term))).slice(0,40);
+ const scope:ReportSearchScope={project:projectLabel,terms,...(otherTerms.length?{otherTerms}:{}),start:'',end:'',intervention:''};
  if(!projectLabel)warnings.push('Choisissez un projet identifiable par son nom ou son code avant de rechercher les rapports.');
  const details=draft.details,periods=report?report.periods:documentPeriods(details);
  const customPeriod=report?.customPeriod??details?.customPeriod??'';
@@ -163,24 +191,38 @@ export function suggestReportScope(draft:BillingDraft,context:BillingContext|nul
 export function validateReportSearchScope(value:unknown):ReportSearchScope {
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Périmètre du relevé invalide.');
  const raw=value as Record<string,unknown>;
- if(Object.keys(raw).some(key=>!['project','terms','start','end','intervention'].includes(key)))throw new Error('Périmètre du relevé invalide.');
+ if(Object.keys(raw).some(key=>!['project','terms','otherTerms','start','end','intervention'].includes(key)))throw new Error('Périmètre du relevé invalide.');
  for(const key of ['project','start','end','intervention'])if(typeof raw[key]!=='string'||(raw[key] as string).length>(key==='start'||key==='end'?10:300))throw new Error('Périmètre du relevé invalide.');
  if(!Array.isArray(raw.terms)||raw.terms.length>20||raw.terms.some(term=>typeof term!=='string'||term.length>300))throw new Error('Références du projet invalides.');
+ if(raw.otherTerms!==undefined&&(!Array.isArray(raw.otherTerms)||raw.otherTerms.length>40||raw.otherTerms.some(term=>typeof term!=='string'||term.length>300)))throw new Error('Références des autres projets invalides.');
  const project=(raw.project as string).trim(),start=raw.start as string,end=raw.end as string;
  if(!identity(project))throw new Error('Renseignez le nom ou le code du projet ; un libellé générique ne suffit pas.');
  if(!rangeValid({start,end}))throw new Error('Choisissez une date de début et une date de fin valides, dans cet ordre.');
- return {project,terms:identities([project,...raw.terms as string[]]),start,end,intervention:(raw.intervention as string).trim()};
+ const terms=identities([project,...raw.terms as string[]]),own=new Set(terms.map(normalizeReportIdentity));
+ const otherTerms=identities(Array.isArray(raw.otherTerms)?raw.otherTerms:[]).filter(term=>!own.has(normalizeReportIdentity(term)));
+ return {project,terms,...(otherTerms.length?{otherTerms}:{}),start,end,intervention:(raw.intervention as string).trim()};
 }
 
-/** A date plus an exact project identity is mandatory. Sender names and generic keywords never establish membership. */
-export function scoreReportSource(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'>){
+const contextualScore={folder:55,attachment:54,conversation:44,correspondents:32};
+
+/** A matching date is required. Contextual links must refer to a configured project alias. */
+export function scoreReportSource(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'|'projectEvidence'>){
  const empty={matched:false,score:0,matches:[] as string[]};
  if(!rangeValid(scope)||!reportDateValid(source.date)||source.date<scope.start||source.date>scope.end)return empty;
- const matches=identities([scope.project,...scope.terms]).filter(term=>identityInText(source.title,term)||identityInText(source.text,term));
+ const aliases=identities([scope.project,...scope.terms]);
+ const readableTitle=readableReportText(source.title),readableText=readableReportText(source.text);
+ const titleMatches=aliases.filter(term=>identityInText(readableTitle,term));
+ const matches=aliases.filter(term=>titleMatches.includes(term)||identityInText(readableText,term));
+ const evidence=source.projectEvidence;
+ if(evidence){
+  const reference=aliases.find(term=>normalizeReportIdentity(term)===normalizeReportIdentity(evidence.reference));
+  if(!reference||!Object.hasOwn(contextualScore,evidence.kind)||hasConflictingReportProject(scope,source.title+'\n'+source.text))return empty;
+  if(!matches.length)matches.push(reference);
+ }
  if(!matches.length)return empty;
- const titleMatch=matches.some(term=>identityInText(source.title,term));
  const title=' '+normalizeReportIdentity(source.title)+' ',text=' '+normalizeReportIdentity(source.text)+' ';
  const intervention=normalizeReportIdentity(scope.intervention||'');
- return {matched:true,score:(titleMatch?100:60)+Math.min(20,(matches.length-1)*5)+(intervention&&(title+text).includes(' '+intervention+' ')?10:0),matches};
+ const base=evidence?contextualScore[evidence.kind]:titleMatches.length?100:60;
+ return {matched:true,score:base+Math.min(20,(matches.length-1)*5)+(intervention&&(title+text).includes(' '+intervention+' ')?10:0),matches};
 }
-export function sourceInReportScope(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'>){return scoreReportSource(scope,source).matched;}
+export function sourceInReportScope(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'|'projectEvidence'>){return scoreReportSource(scope,source).matched;}

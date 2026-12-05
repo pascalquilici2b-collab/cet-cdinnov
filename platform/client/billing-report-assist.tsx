@@ -47,6 +47,7 @@ const sourceTime=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeStyle:'sh
 const sourceDay=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'});
 const shortDay=new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeZone:'UTC'});
 const fileSuffix=/\.(?:pdf|docx|xlsx|txt|csv)$/i;
+const projectEvidenceLabels={folder:'Dossier Outlook associé',attachment:'Pièce jointe associée',conversation:'Conversation liée au projet',correspondents:'Correspondants habituels du projet'};
 
 function SourceTip({sources,index}:{sources:ReportSource[];index:number}){
  const id=useId(),[open,setOpen]=useState(false);
@@ -56,9 +57,11 @@ function SourceTip({sources,index}:{sources:ReportSource[];index:number}){
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpen(false);event.currentTarget.blur();}
   }}><Info size={15} aria-hidden="true"/></button>
   <span role="tooltip" id={id} className="bill-report-source-tip">
-   {sources.map(source=><span key={source.id}>{source.kind==='mail'
-    ?[source.sender,source.sentAt&&Number.isFinite(Date.parse(source.sentAt))?sourceTime.format(new Date(source.sentAt)):''].filter(Boolean).join(' · ')
-    :[source.title,sourceDay.format(new Date(source.date+'T00:00:00Z'))].join(' · ')}</span>)}
+   {sources.map(source=>{
+    const sentAt=source.sentAt&&Number.isFinite(Date.parse(source.sentAt))?sourceTime.format(new Date(source.sentAt)):'';
+    const date=source.kind==='file'&&!sentAt?sourceDay.format(new Date(source.date+'T00:00:00Z')):sentAt;
+    return <span key={source.id}>{[source.kind==='file'?source.title:'',source.sender,date,source.projectEvidence&&projectEvidenceLabels[source.projectEvidence.kind]].filter(Boolean).join(' · ')}</span>;
+   })}
   </span>
  </span>;
 }
@@ -75,6 +78,7 @@ function ProgressLine({name,progress}:{name:string;progress:Progress}){
 }
 
 function outlookProgress(progress:ReportOutlookProgress):Progress{
+ if(progress.phase==='attachments')return {label:'Lecture des pièces jointes Outlook…'};
  if(progress.phase==='reading')return {label:'Lecture des e-mails Outlook · '+progress.read+' sur '+progress.total};
  if(progress.phase==='search')return {label:'Recherche dans Outlook · '+progress.candidates+(progress.candidates===1?' e-mail repéré':' e-mails repérés')};
  return {label:'Préparation de la recherche Outlook…'};
@@ -94,13 +98,13 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
  const [folderNotice,setFolderNotice]=useState(''),[folderWarnings,setFolderWarnings]=useState<string[]>([]);
  const [results,setResults]=useState<Record<string,RowResult>>({}),[sources,setSources]=useState<ReportSource[]>([]);
  const [progress,setProgress]=useState<Progress|null>(null),[running,setRunning]=useState(false);
- const [notice,setNotice]=useState(''),[error,setError]=useState(''),[insertError,setInsertError]=useState('');
+ const [notice,setNotice]=useState(''),[error,setError]=useState(''),[searchWarnings,setSearchWarnings]=useState<string[]>([]),[insertError,setInsertError]=useState('');
  const input=useRef<HTMLInputElement>(null),operation=useRef<AbortController|null>(null),folderOperation=useRef<AbortController|null>(null);
  const panelId=useId(),rowKey=JSON.stringify(rows.map(row=>[row.id,row.label]));
 
  function clearAnalysis(){
   operation.current?.abort();operation.current=null;
-  setRunning(false);setProgress(null);setResults({});setSources([]);setError('');setNotice('');setInsertError('');
+  setRunning(false);setProgress(null);setResults({});setSources([]);setError('');setNotice('');setSearchWarnings([]);setInsertError('');
  }
 
  useLayoutEffect(()=>{setScope(seed.scope);},[scopeKey]);
@@ -169,13 +173,13 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
   }
   const controller=new AbortController(),{signal}=controller;
  operation.current=controller;setRunning(true);setProgress({label:mailbox.account?'Préparation de la recherche Outlook…':'Recherche des éléments du dossier…'});
-  const issues:string[]=[],failed=new Set<string>();
+  const issues:string[]=[],warnings:string[]=[],failed=new Set<string>();
   let analyzed=0,withSuggestions=0;
   try{
    const reads=await Promise.allSettled([
     mailbox.account?searchReportOutlook(transport,target,signal,update=>{
      if(!signal.aborted&&update.phase!=='complete')setProgress(outlookProgress(update));
-    }):Promise.resolve([]),
+    },warning=>warnings.push(warning)):Promise.resolve([]),
     documents.length?reportFolderSources(documents,target,signal):Promise.resolve([])
    ]);
    if(signal.aborted)return;
@@ -203,15 +207,17 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    if(!analyzed){setProgress(null);return;}
    const missing=rows.length-labelled.length;
    const emails=new Set(matching.filter(source=>source.kind==='mail').map(source=>source.id)).size;
-   const excerpts=new Set(matching.filter(source=>source.kind==='file').map(source=>source.id)).size;
+   const excerpts=new Set(matching.filter(source=>source.kind==='file'&&!source.projectEvidence).map(source=>source.id)).size;
+   const attachments=new Set(matching.filter(source=>source.kind==='file'&&source.projectEvidence).map(source=>source.id)).size;
+   const attachmentSummary=attachments===1?'1 extrait de pièce jointe trouvé':attachments?attachments+' extraits de pièces jointes trouvés':'';
    const found=[emails&&(emails===1?'1 e-mail trouvé':emails+' e-mails trouvés'),
-    excerpts&&(excerpts===1?'1 extrait du dossier trouvé':excerpts+' extraits du dossier trouvés')].filter(Boolean).join(' · ');
+    excerpts&&(excerpts===1?'1 extrait du dossier trouvé':excerpts+' extraits du dossier trouvés'),attachmentSummary].filter(Boolean).join(' · ');
    const summary=withSuggestions
     ?'Propositions prêtes pour '+withSuggestions+(withSuggestions===1?' intervention.':' interventions.')
     :found+'. Aucune proposition retenue pour '+target.project+'. Vous pouvez vérifier la période ou ajouter un compte rendu des travaux.';
    const skipped=missing===1?' 1 intervention sans intitulé ignorée.':missing?' '+missing+' interventions sans intitulé ignorées.':'';
    const errors=failed.size===1?' 1 intervention en erreur.':failed.size?' '+failed.size+' interventions en erreur.':'';
-   setNotice(summary+skipped+errors);
+   setNotice(summary+skipped+errors+(withSuggestions&&attachmentSummary?' '+attachmentSummary+'.':''));
   }catch(e){
    if(!signal.aborted){
     issues.push(message(e,'L’analyse a été interrompue.'));
@@ -219,7 +225,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     setProgress(null);
    }
   }finally{
-   if(!signal.aborted){operation.current=null;setRunning(false);setError([...new Set(issues)].join(' '));}
+   if(!signal.aborted){operation.current=null;setRunning(false);setError([...new Set(issues)].join(' '));setSearchWarnings([...new Set(warnings)]);}
   }
  }
 
@@ -321,6 +327,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    </div>}
    {error&&<p className="bill-report-assist-error" role="alert">{error}</p>}
    {notice&&<p className="bill-report-assist-note" role="status">{notice}</p>}
+   {!!searchWarnings.length&&<p className="bill-report-assist-note" role="status">{searchWarnings.join(' ')}</p>}
   </section>
   {children(renderWork)}
   {!!resultRows.length&&<div className="bill-report-assist-insert">

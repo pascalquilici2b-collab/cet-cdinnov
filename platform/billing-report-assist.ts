@@ -1,9 +1,15 @@
 export interface ReportSearchScope {
  project:string;
  terms:string[];
+ otherTerms?:string[];
  start:string;
  end:string;
  intervention:string;
+}
+
+export interface ReportProjectEvidence {
+ kind:'folder'|'attachment'|'conversation'|'correspondents';
+ reference:string;
 }
 
 export interface ReportSource {
@@ -13,6 +19,7 @@ export interface ReportSource {
  text:string;
  date:string;
  direction?:'received'|'sent';
+ projectEvidence?:ReportProjectEvidence;
  sender?:string;
  sentAt?:string;
 }
@@ -25,5 +32,5 @@ export interface ReportSuggestion {
 
 export interface ReportSuggestionInput {
  scope:ReportSearchScope;
- sources:Pick<ReportSource,'id'|'kind'|'title'|'text'|'date'|'direction'>[];
+ sources:Pick<ReportSource,'id'|'kind'|'title'|'text'|'date'|'direction'|'projectEvidence'>[];
 }
