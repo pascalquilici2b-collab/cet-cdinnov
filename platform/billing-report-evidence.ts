@@ -9,7 +9,7 @@ const themes=(value:string)=>{
  if(/\bcertificateur de premier niveau\b/.test(normalized))words.push('c1n');
  return new Set(words);
 };
-const framing=(value:string)=>/\b(?:exemple|formulation|citation|fictif|fictive|hypothetique|modele de (?:mail|message)|phrase a (?:utiliser|copier)|une fois termine|travail reste a faire)\b/.test(normalizeReportIdentity(value));
+const framing=(value:string)=>/\b(?:exemple|formulation|citation|fictif|fictive|hypothetique|modele de (?:mail|message)|phrase a (?:utiliser|copier)|une fois termine|travail reste a faire)\b|\b(?:copiez|recopiez|reprenez|copier|recopier|reprendre) (?:la |le |ce |cette )?(?:phrase|texte|message) (?:suivante?|ci dessous|a copier)\b/.test(normalizeReportIdentity(value));
 
 /** An independent later question must not invalidate an earlier completed action.
  * Keep every character before/inside the proof paragraph. Only clearly separate
