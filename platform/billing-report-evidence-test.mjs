@@ -65,3 +65,9 @@ test('31 actionable long messages are validated in bounded response batches and 
  const indirect={...source('Nous avons saisi le CRF.'),title:'Suivi administratif',projectEvidence:{kind:'conversation',reference:'UNIT-MAB'}};
  assert.deepEqual(recoverReportSuggestions(evidenceScope,[indirect]),[{text:'Saisie du CRF',sourceIds:[indirect.id],confirmed:false}]);
 });
+
+test('an explicit instruction to copy the following sentence is not work evidence, while ordinary mention of a sentence remains usable',()=>{
+ assert.deepEqual(recoverReportSuggestions(evidenceScope,[source('Copiez la phrase suivante. Nous avons transmis le CRF.')]),[]);
+ const ordinary=source('Bonjour,\nNous avons transmis le CRF.\nLa phrase du relevé reprend le projet UNIT-MAB.');
+ assert.deepEqual(recoverReportSuggestions(evidenceScope,[ordinary]),[{text:'Transmission du CRF',sourceIds:[ordinary.id],confirmed:false}]);
+});
