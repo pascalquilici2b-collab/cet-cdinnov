@@ -2,7 +2,7 @@ import {PublicClientApplication} from '@azure/msal-browser';
 import type {AccountInfo,AuthenticationResult} from '@azure/msal-browser';
 import type {BillingTransport} from '../billing-contracts';
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
-import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,hasConflictingReportProject,reportActivityScore} from '../billing-report-scope';
+import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,hasConflictingReportProject,reportActivityScore,reportSubjectHasWorkTopic} from '../billing-report-scope';
 import {readReportAttachments,createReportAttachmentBudget,REPORT_ATTACHMENT_LIMITS,REPORT_ATTACHMENT_LIMIT_WARNING} from './billing-report-attachments';
 import type {ReportAttachmentMetadata} from './billing-report-attachments';
 import {outlookConfig,outlookReportScopes} from '../microsoft-outlook-config';
@@ -31,6 +31,8 @@ const normalize=(value:string)=>value.trim().toLowerCase();
 let initializing:Promise<void>|undefined,initialized=false;
 const initialize=()=>initializing||=(client.initialize().then(()=>{initialized=true;}));
 const changed=()=>Object.assign(new Error('La session CDInnov ou le compte Outlook a changé. Reconnectez votre propre compte.'),{code:'REPORT_SESSION_CHANGED'});
+const sessionFailure=(error:unknown)=>error&&typeof error==='object'&&('code' in error&&error.code==='REPORT_SESSION_CHANGED'||'status' in error&&[401,403].includes(error.status as number));
+const statusOf=(error:unknown)=>error&&typeof error==='object'&&'status'in error&&typeof error.status==='number'?error.status:undefined;
 function abortable<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
  signal.throwIfAborted();return new Promise((resolve,reject)=>{
   const abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true});
@@ -116,9 +118,9 @@ function messageText(message:Message){
 const instant=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():'';
 const localDay=(value:unknown)=>{const stamp=instant(value);return stamp?billingToday(new Date(stamp)):'';};
 const shiftDay=(value:string,offset:number)=>{const date=new Date(value+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+offset);return date.toISOString().slice(0,10);};
-function nextPage(value:unknown,expected:string,search?:string,filter?:string){
+function nextPage(value:unknown,expected:string,search?:string,filter?:string|null){
  if(typeof value!=='string'||value.length>10000)throw new Error('Pagination Outlook invalide.');
- const url=new URL(value);if(url.origin!=='https://graph.microsoft.com'||url.username||url.password||url.hash||url.pathname!=='/v1.0'+expected||search!==undefined&&url.searchParams.get('$search')!==search||filter!==undefined&&url.searchParams.get('$filter')!==filter)throw new Error('Pagination Outlook non autorisée.');
+ const url=new URL(value);if(url.origin!=='https://graph.microsoft.com'||url.username||url.password||url.hash||url.pathname!=='/v1.0'+expected||search!==undefined&&url.searchParams.get('$search')!==search||filter!==undefined&&url.searchParams.get('$filter')!==filter||filter===null&&(url.searchParams.has('$search')||url.searchParams.get('$orderby')!=='receivedDateTime desc'))throw new Error('Pagination Outlook non autorisée.');
  return url.pathname.slice('/v1.0'.length)+url.search;
 }
 async function mailFolders(transport:Transport,state:State,revision:number,token:string,signal:AbortSignal){
@@ -143,13 +145,15 @@ function activityScore(value:string){
  const text=normalizeReportIdentity(value);
  return (/\b(?:crf|c1n|rapport|livrable|bilan|releve|compte rendu|dossier|depot|transmission|validation|finalisation)\b/.test(text)?4:0)+(/\b(?:reunion|comite|coordination|planning|suivi|travail|pieces|facture)\b/.test(text)?2:0);
 }
-async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<T>(path:string)=>Promise<T>){
+async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<T>(path:string)=>Promise<T>,signal:AbortSignal,onWarning:(message:string)=>void){
  const identified=new Map<string,string>(),seen=new Set<string>();
  type Pending={endpoint:string;path?:string;reference?:string;priority:number};
  const queue:Pending[]=[{endpoint:'/me/mailFolders',priority:2}];let pages=0;
  while(queue.length&&pages<REPORT_OUTLOOK_LIMITS.folderPages&&seen.size<REPORT_OUTLOOK_LIMITS.folders){
   queue.sort((a,b)=>a.priority-b.priority);const item=queue.shift()!,path=item.path||item.endpoint+'?'+new URLSearchParams({includeHiddenFolders:'false','$select':'id,displayName,childFolderCount','$top':'50'});
-   const page=await get<{value:Folder[];'@odata.nextLink'?:string}>(path);pages++;
+   pages++;
+   try{
+   const page=await get<{value:Folder[];'@odata.nextLink'?:string}>(path);
    if(!Array.isArray(page.value)||page.value.length>50)throw new Error('Dossiers Outlook invalides.');
    for(const folder of page.value){
     if(typeof folder.id!=='string'||!folder.id||folder.id.length>2048)throw new Error('Dossier Outlook invalide.');
@@ -161,6 +165,7 @@ async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<
     if(folder.childFolderCount)queue.push({endpoint:'/me/mailFolders/'+encodeURIComponent(folder.id)+'/childFolders',priority:folderPriority(name,reference),...(reference?{reference}:{})});
    }
    if(page['@odata.nextLink'])queue.push({...item,path:nextPage(page['@odata.nextLink'],item.endpoint),priority:item.reference?0:Math.max(2,item.priority)});
+   }catch(error){signal.throwIfAborted();if(sessionFailure(error))throw error;const status=statusOf(error);onWarning('Lecture partielle : une branche de dossiers Outlook n’a pas pu être parcourue'+(status?' (HTTP '+status+')':'')+'. Les autres branches ont été poursuivies.');}
  }
  return {identified,limited:queue.length>0,projectLimited:queue.some(item=>!!item.reference)};
 }
@@ -178,7 +183,7 @@ async function sourceId(owner:string,id:string){const bytes=await crypto.subtle.
  */
 export async function searchReportOutlook(transport:Transport,input:ReportSearchScope,callerSignal?:AbortSignal,onProgress?:(progress:ReportOutlookProgress)=>void,onWarning?:(message:string)=>void):Promise<ReportSource[]>{
  const scope=validateReportSearchScope(input),deadline=AbortSignal.timeout(60000),signal=callerSignal?AbortSignal.any([callerSignal,deadline]):deadline;
- let pages=0,readCount=0,sourceCount=0,total:number|undefined;
+ let pages=0,metadataRequests=0,readCount=0,sourceCount=0,total:number|undefined;
  const progress=(phase:ReportOutlookProgress['phase'],candidates=0,stream?:'received'|'sent')=>{
   signal.throwIfAborted();
   // An observer cannot fail the search; cancellation still takes effect before
@@ -206,7 +211,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  const blockedConversations=new Set<string>(),blockedPairs=new Set<string>(),folderReferences=new Map<string,string>(),original=new Set<string>(),readIds=new Set<string>();
  const records:{message:Message;source:ReportSource;reference?:string;ambiguous:boolean;attachments:Awaited<ReturnType<typeof readReportAttachments>>['attachments']}[]=[];
  const attachmentBudget=createReportAttachmentBudget();
- const fatal=(error:unknown)=>error&&typeof error==='object'&&('code' in error&&error.code==='REPORT_SESSION_CHANGED'||'status' in error&&[401,403].includes(error.status as number));
+ const fatal=sessionFailure;
  const optional=async(label:string,work:()=>Promise<void>)=>{try{await work();}catch(error){if(signal.aborted||fatal(error))throw error;warn(label);}};
  const addresses=(message:Message)=>externalAddresses([message.from||{},message.sender||{},...(Array.isArray(message.toRecipients)?message.toRecipients:[]).slice(0,100),...(Array.isArray(message.ccRecipients)?message.ccRecipients:[]).slice(0,100)],owner);
  const markRival=(message:Message)=>{if(message.conversationId)blockedConversations.add(message.conversationId);for(const pair of addressPairs(addresses(message)))blockedPairs.add(pair);};
@@ -261,6 +266,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   const search=JSON.stringify(field+'>='+shiftDay(scope.start,-1)+' AND '+field+'<'+shiftDay(scope.end,2)+' AND ('+terms+')'),endpoint='/me/messages';
   let path=endpoint+'?'+new URLSearchParams({'$search':search,'$select':select,'$top':String(REPORT_OUTLOOK_LIMITS.pageSize)});if(path.length>8000)throw new Error('Réduisez les références recherchées pour ce projet.');
   for(let page=0;page<REPORT_OUTLOOK_LIMITS.pagesPerStream;page++){
+   metadataRequests++;
    const result=await graph<{value:Message[];'@odata.nextLink'?:string}>(transport,state,revision,token,path,signal);if(!Array.isArray(result.value)||result.value.length>REPORT_OUTLOOK_LIMITS.pageSize)throw new Error('Résultats Outlook invalides.');
    for(const message of result.value){if(direction(message)!==(field==='sent'?'sent':'received'))continue;collect(message);if(candidates.has(message.id))original.add(message.id);}
    pages++;progress('search',candidates.size,field);
@@ -269,18 +275,34 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  }
  await readBatch([...candidates.values()].sort(byActivity).slice(0,12));
  await optional('Lecture partielle : la découverte des dossiers Outlook a été interrompue ; les échanges déjà identifiés restent disponibles.',async()=>{
-  const discovered=await projectFolders(scope,excluded,get);
+  const discovered=await projectFolders(scope,excluded,get,signal,warn);
   for(const [id,reference]of discovered.identified)folderReferences.set(id,reference);
   if(discovered.limited)warn(discovered.projectLimited?'Lecture partielle : certains sous-dossiers identifiés du projet n’ont pas été parcourus (limite de recherche).':'Recherche ciblée : les autres branches Outlook n’ont pas toutes été parcourues ; les dossiers identifiés ont été privilégiés.');
  });
  for(const record of records)if(!record.reference&&!record.ambiguous){const reference=folderReferences.get(record.message.parentFolderId||'');if(reference){record.reference=reference;record.source.projectEvidence={kind:'folder',reference};}}
  let folderPages=0;
  await optional('Lecture partielle : certains dossiers du projet n’ont pas pu être lus ; les autres éléments restent disponibles.',async()=>{
-  const queue=[...folderReferences.keys()].map(id=>{const endpoint='/me/mailFolders/'+encodeURIComponent(id)+'/messages';return {endpoint,path:endpoint+'?'+new URLSearchParams({'$filter':dateFilter,'$select':select,'$top':'25'})};});
-  while(queue.length&&folderPages<REPORT_OUTLOOK_LIMITS.folderMessagePages&&pages<REPORT_OUTLOOK_LIMITS.metadataPages-REPORT_OUTLOOK_LIMITS.periodPages){
-   const {endpoint,path}=queue.shift()!;
-    const result=await get<{value:Message[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');for(const message of result.value)collect(message);pages++;folderPages++;progress('search',candidates.size);
-    if(result['@odata.nextLink'])queue.push({endpoint,path:nextPage(result['@odata.nextLink'],endpoint,undefined,dateFilter)});
+  const queue=[...folderReferences.keys()].map(id=>{const endpoint='/me/mailFolders/'+encodeURIComponent(id)+'/messages';return {id,endpoint,path:endpoint+'?'+new URLSearchParams({'$filter':dateFilter,'$select':select,'$top':'25'}),filter:dateFilter as string|null};});
+  const room=()=>folderPages<REPORT_OUTLOOK_LIMITS.folderMessagePages&&metadataRequests<REPORT_OUTLOOK_LIMITS.metadataPages-REPORT_OUTLOOK_LIMITS.periodPages;
+  while(queue.length&&room()){
+   const item=queue.shift()!;
+   try{
+    let result:{value:Message[];'@odata.nextLink'?:string},recovered=false;
+    folderPages++;metadataRequests++;
+    try{result=await get<typeof result>(item.path);}
+    catch(error){
+     if(item.filter===null||![400,422].includes(statusOf(error)||0)||!room())throw error;
+     // Some Exchange folders reject a compound received/sent filter. Read only
+     // this exact folder, newest first, then enforce Paris dates before bodies.
+     item.filter=null;item.path=item.endpoint+'?'+new URLSearchParams({'$select':select,'$top':'25','$orderby':'receivedDateTime desc'});
+     folderPages++;metadataRequests++;result=await get<typeof result>(item.path);recovered=true;
+    }
+    if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');
+    for(const message of result.value)if(message.parentFolderId===item.id)collect(message);
+    pages++;progress('search',candidates.size);
+    if(recovered)warn('Recherche ciblée : un filtre de dates Outlook a été refusé ; le même dossier a été repris avec contrôle local de la période.');
+    if(result['@odata.nextLink'])queue.push({...item,path:nextPage(result['@odata.nextLink'],item.endpoint,undefined,item.filter)});
+   }catch(error){signal.throwIfAborted();if(fatal(error))throw error;const status=statusOf(error);warn('Lecture partielle : un dossier du projet n’a pas pu être lu'+(status?' (HTTP '+status+')':'')+'. Les autres dossiers ont été poursuivis.');}
   }
   if(queue.length)warn('Recherche ciblée : les échanges des dossiers du projet ont été répartis entre dossiers avant lecture de pages supplémentaires.');
  });
@@ -291,7 +313,8 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   const filters=['('+dateFilter+') and hasAttachments eq true',...(indirectPossible?[dateFilter]:[])];
   for(const filter of filters){
    const endpoint='/me/messages';let path=endpoint+'?'+new URLSearchParams({'$filter':filter,'$select':select,'$top':'25'});
-   for(let page=0;path&&page<2&&pages<REPORT_OUTLOOK_LIMITS.metadataPages;page++){
+   for(let page=0;path&&page<2&&metadataRequests<REPORT_OUTLOOK_LIMITS.metadataPages;page++){
+    metadataRequests++;
     const result=await get<{value:Message[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>25)throw new Error('Résultats Outlook invalides.');for(const message of result.value)collect(message);pages++;progress('search',candidates.size);path=result['@odata.nextLink']?nextPage(result['@odata.nextLink'],endpoint,undefined,filter):'';
    }
    if(path)warn('Recherche ciblée : le complément de période est borné ; les échanges les plus pertinents et les pièces jointes ont été privilégiés.');
@@ -331,7 +354,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   const correspondents=!record.ambiguous?correspondentReference([addresses(record.message),...record.attachments.map(document=>documentAddresses(document.addresses))]):undefined;
   const indirect=conversation?{kind:'conversation' as const,reference:conversation}:correspondents?{kind:'correspondents' as const,reference:correspondents}:undefined;
   const source={...record.source,...(!record.reference&&indirect?{projectEvidence:indirect}:{})};
-  if(source.text&&sourceInReportScope(scope,source))sources.push(source);
+  if((source.text||reportSubjectHasWorkTopic(source.title))&&sourceInReportScope(scope,source))sources.push(source);
   for(const document of record.attachments){
    const evidence=document.reference?{kind:'attachment' as const,reference:document.reference}:!record.ambiguous&&record.source.projectEvidence?.kind==='folder'?record.source.projectEvidence:conversation?{kind:'conversation' as const,reference:conversation}:!record.ambiguous&&correspondentReference([documentAddresses(document.addresses)])?{kind:'correspondents' as const,reference:correspondentReference([documentAddresses(document.addresses)])!}:undefined;
    if(!evidence)continue;

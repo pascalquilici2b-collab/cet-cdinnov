@@ -3,8 +3,9 @@ import type {ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDia
 import {boundedBody} from './portal';
 import {DAILY_BUDGET} from '../marches/ai-domain.mjs';
 import {OCR_MODELS} from './document-ocr-domain.mjs';
-import {hasConflictingReportProject,normalizeReportIdentity,projectReference,reportDateValid,reportDatesInText,sourceInReportScope,validateReportSearchScope} from './billing-report-scope';
+import {hasConflictingReportProject,normalizeReportIdentity,projectReference,reportDateValid,reportDatesInText,reportSubjectHasWorkTopic,sourceInReportScope,validateReportSearchScope} from './billing-report-scope';
 import {reportEvidenceCandidates,reportProofContext} from './billing-report-evidence';
+import {reportDraftLeads} from './billing-report-leads';
 
 const MODEL='@cf/google/gemma-4-26b-a4b-it';
 const OUTPUT_TOKENS=2000;
@@ -106,7 +107,7 @@ export function reportSuggestionInput(value:unknown):{scope:ReportSearchScope;so
   ids.add(id);total+=text.length;if(total>60000)return fail(413,'Les extraits sont trop longs. Sélectionnez moins de sources.');
   return {id,kind,title,text,date,...(direction?{direction}:{} ),...(projectEvidence?{projectEvidence}:{})};
  });
- return {scope,sources:sources.filter(source=>source.text.trim().length>=10&&sourceInReportScope(scope,source)&&!injected(source.text+'\n'+source.title))};
+ return {scope,sources:sources.filter(source=>(source.text.trim().length>=10||reportSubjectHasWorkTopic(source.title))&&sourceInReportScope(scope,source)&&!injected(source.text+'\n'+source.title))};
 }
 
 /** Quotations validate the proposed words, business role and source ownership;
@@ -181,8 +182,9 @@ export async function interventionSuggestions(request:Request,db:Database,env:En
  if(!request.headers.get('content-type')?.startsWith('application/json'))return reply(415,{error:'Format JSON requis.'});
  let input:ReturnType<typeof reportSuggestionInput>;
  try{input=reportSuggestionInput(JSON.parse(new TextDecoder().decode(await boundedBody(request,250000))));}catch(error){const status=(error as {status?:number}).status;return reply(status||400,{error:status?(error as Error).message:'Périmètre et extraits du relevé invalides.'});}
- const result=(suggestions:ReportSuggestion[],mode:ReportSuggestionDiagnostics['mode'],reason?:ReportSuggestionDiagnostics['reason'])=>reply(200,{suggestions,diagnostics:{mode,...(reason?{reason}:{}),sources:input.sources.length,modelAccepted:mode==='model'?suggestions.length:0,evidenceAccepted:mode==='evidence'?suggestions.length:0}});
- const recovery=(reason:ReportSuggestionDiagnostics['reason'])=>{const suggestions=recoverReportSuggestions(input.scope,input.sources);return suggestions.length?result(suggestions,'evidence',reason):undefined;};
+ const leads=reportDraftLeads(input.scope,input.sources);
+ const result=(suggestions:ReportSuggestion[],mode:ReportSuggestionDiagnostics['mode'],reason?:ReportSuggestionDiagnostics['reason'])=>reply(200,{suggestions,...(leads.length?{leads}:{}),diagnostics:{mode,...(reason?{reason}:{}),sources:input.sources.length,modelAccepted:mode==='model'?suggestions.length:0,evidenceAccepted:mode==='evidence'?suggestions.length:0,...(leads.length?{leadsAccepted:leads.length}:{})}});
+ const recovery=(reason:ReportSuggestionDiagnostics['reason'])=>{const suggestions=recoverReportSuggestions(input.scope,input.sources);return suggestions.length?result(suggestions,'evidence',reason):leads.length?result([],'leads',reason):undefined;};
  if(!input.sources.length)return result([],'empty','no_eligible_sources');
  const ai=env.MARKETS_AI as {run(model:string,input:unknown):Promise<unknown>}|undefined;
  if(!ai)return recovery('unavailable')??reply(503,{error:'Les suggestions sont indisponibles. Vous pouvez rédiger le relevé manuellement.'});

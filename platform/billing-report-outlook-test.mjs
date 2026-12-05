@@ -22,8 +22,8 @@ async function fixture(t,options={}){
   const folder=url.pathname.match(/^\/v1\.0\/me\/mailFolders\/(drafts|junkemail|deleteditems|outbox|sentitems)$/);
   if(folder)return Response.json({id:folders[folder[1]],childFolderCount:folder[1]==='deleteditems'?1:0});
   if(url.pathname==='/v1.0/me/mailFolders/TRASH/childFolders')return Response.json({value:[{id:'TRASH-CHILD',childFolderCount:0}]});
-  if(url.pathname==='/v1.0/me/mailFolders'||/^\/v1\.0\/me\/mailFolders\/[^/]+\/childFolders$/.test(url.pathname))return options.folders?options.folders(url,init):Response.json({value:[]});
-  if(/^\/v1\.0\/me\/mailFolders\/[^/]+\/messages$/.test(url.pathname))return options.folderMessages?options.folderMessages(url,init):Response.json({value:[]});
+  if(url.pathname==='/v1.0/me/mailFolders'||/^\/v1\.0\/me\/mailFolders\/[^/]+\/childFolders$/.test(url.pathname))return options.folders?options.folders(url,init,{setUser:value=>{current=value;}}):Response.json({value:[]});
+  if(/^\/v1\.0\/me\/mailFolders\/[^/]+\/messages$/.test(url.pathname))return options.folderMessages?options.folderMessages(url,init,{setUser:value=>{current=value;}}):Response.json({value:[]});
   if(url.pathname==='/v1.0/me/messages')return url.searchParams.has('$search')?(options.page?options.page(url,init,{setUser:value=>{current=value;}}):Response.json({value:[]})):(options.complement?options.complement(url,init):Response.json({value:[]}));
   const attachment=url.pathname.match(/^\/v1\.0\/me\/messages\/([^/]+)\/attachments(?:\/([^/]+)\/\$value)?$/);if(attachment)return options.attachments?options.attachments(decodeURIComponent(attachment[1]),attachment[2]?decodeURIComponent(attachment[2]):null,url,init,{setUser:value=>{current=value;}}):Response.json({value:[]});
   const match=url.pathname.match(/^\/v1\.0\/me\/messages\/([^/]+)$/);if(match){const id=decodeURIComponent(match[1]);bodies.push(id);return options.body?options.body(id,url,init,{setUser:value=>{current=value;}}):Response.json(message(id));}
@@ -260,4 +260,73 @@ test('folder message pages rotate fairly and activity subjects precede a dense l
  await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope);
  assert.ok(metadata[0].includes('/FIRST/'));assert.ok(metadata[1].includes('/SECOND/'));assert.ok(metadata.length<=8);
  assert.ok(h.bodies.includes('USEFUL'));assert.equal(h.bodies[0],'USEFUL');assert.equal(h.bodies.length,40);assert.ok(sources.some(source=>source.title==='Rapport final et compte rendu transmis'));
+});
+
+test('a rejected folder date filter falls back inside that exact folder and sibling404cannot hide later folders',async t=>{
+ const records=new Map([
+  ['INSIDE',anonymous('INSIDE',{parentFolderId:'FILTER',receivedDateTime:'2026-03-31T22:30:00Z'})],
+  ['INSIDE2',anonymous('INSIDE2',{parentFolderId:'FILTER'})],['GOOD',anonymous('GOOD',{parentFolderId:'GOOD'})],
+  ['EARLY',anonymous('EARLY',{parentFolderId:'FILTER',receivedDateTime:'2026-03-31T21:59:00Z'})],['LATE',anonymous('LATE',{parentFolderId:'FILTER',receivedDateTime:'2026-04-01T22:01:00Z'})],
+  ['WRONG-PARENT',message('WRONG-PARENT',{parentFolderId:'INBOX'})]
+ ]),warnings=[];
+ const h=await fixture(t,{folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?['FILTER','MISSING','GOOD'].map(id=>({id,displayName:'ALFA-26 — '+id})):[]}),folderMessages:url=>{
+  if(url.pathname.includes('/MISSING/'))return Response.json({error:'fictitious'},{status:404});
+  if(url.pathname.includes('/GOOD/'))return inPeriod(url,[records.get('GOOD')]);
+  assert.ok(url.pathname.includes('/FILTER/'));
+  if(url.searchParams.has('$filter'))return Response.json({error:{code:'InefficientFilter'}},{status:400});
+  assert.equal(url.searchParams.get('$orderby'),'receivedDateTime desc');assert.equal(url.searchParams.get('$top'),'25');
+  if(url.searchParams.has('$skiptoken'))return Response.json({value:[records.get('INSIDE2')]});
+  const next=new URL(url);next.searchParams.set('$skiptoken','next');return Response.json({value:['INSIDE','EARLY','LATE','WRONG-PARENT'].map(id=>records.get(id)),'@odata.nextLink':next.href});
+ },body:id=>Response.json(records.get(id))});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value));
+ assert.equal(sources.length,3);assert.deepEqual([...h.bodies].sort(),['GOOD','INSIDE','INSIDE2']);assert.ok(sources.every(source=>source.date==='2026-04-01'&&source.projectEvidence?.kind==='folder'));
+ const requests=h.calls.filter(call=>/\/mailFolders\/[^/]+\/messages$/.test(call.url.pathname));assert.equal(requests.length,5);assert.ok(requests.filter(call=>!call.url.searchParams.has('$filter')).every(call=>call.url.pathname==='/v1.0/me/mailFolders/FILTER/messages'));
+ assert.ok(warnings.some(value=>value.includes('HTTP 404')));assert.ok(warnings.some(value=>value.includes('contrôle local de la période')));assert.ok(!warnings.some(value=>value.includes('certains dossiers du projet n’ont pas pu')));assert.doesNotMatch(JSON.stringify(warnings),/FILTER|MISSING|GOOD|example\.test/);
+});
+
+test('a stale child folder or unsafe folder pagination is isolated without following a broader mailbox link',async t=>{
+ const h=await fixture(t,{folders:url=>url.pathname==='/v1.0/me/mailFolders'?Response.json({value:[{id:'BAD',displayName:'ALFA-26 — Ancien',childFolderCount:1},{id:'GOOD',displayName:'ALFA-26 — Actuel'}]}):Response.json({error:'fictitious'},{status:404}),folderMessages:url=>{
+  const id=url.pathname.includes('/BAD/')?'BAD':'GOOD';return Response.json({value:[anonymous(id,{parentFolderId:id})],...(id==='BAD'?{'@odata.nextLink':'https://graph.microsoft.com/v1.0/me/messages?$top=25'}:{})});
+ },body:id=>Response.json(anonymous(id,{parentFolderId:id}))});
+ await h.connect();const warnings=[],sources=await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value));
+ assert.equal(sources.length,2);assert.deepEqual([...h.bodies].sort(),['BAD','GOOD']);assert.ok(warnings.some(value=>value.includes('branche de dossiers')&&value.includes('HTTP 404')));assert.ok(warnings.some(value=>value.includes('Les autres dossiers ont été poursuivis')));
+ assert.ok(h.calls.filter(call=>call.url.pathname==='/v1.0/me/messages').every(call=>call.url.searchParams.has('$filter')||call.url.searchParams.has('$search')));
+});
+
+test('failed filter and fallback requests count against the existing8folder20metadata request caps',async t=>{
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[message('DIRECT')]:[]}),folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?Array.from({length:8},(_,i)=>({id:'F'+i,displayName:'ALFA-26 — Dossier '+i})):[]}),folderMessages:()=>Response.json({error:'fictitious'},{status:400})});
+ await h.connect();const warnings=[],sources=await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value));assert.equal(sources.length,1);
+ const folders=h.calls.filter(call=>/\/mailFolders\/[^/]+\/messages$/.test(call.url.pathname)),metadata=h.calls.filter(call=>/\/messages$/.test(call.url.pathname));
+ assert.equal(folders.length,8);assert.equal(folders.filter(call=>call.url.searchParams.has('$filter')).length,4);assert.equal(folders.filter(call=>!call.url.searchParams.has('$filter')).length,4);assert.ok(metadata.length<=20);assert.equal(new Set(warnings).size,warnings.length);
+});
+
+test('unfiltered fallback pagination cannot remove its order or reintroduce a query, while another folder continues',async t=>{
+ for(const mutate of [url=>url.searchParams.delete('$orderby'),url=>url.searchParams.set('$filter','isRead eq false'),url=>{url.pathname='/v1.0/me/messages';}]){
+  const h=await fixture(t,{folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?['FILTER','GOOD'].map(id=>({id,displayName:'ALFA-26 — '+id})):[]}),folderMessages:url=>{
+   if(url.pathname.includes('/GOOD/'))return inPeriod(url,[anonymous('GOOD',{parentFolderId:'GOOD'})]);
+   if(url.searchParams.has('$filter'))return Response.json({error:'fictitious'},{status:400});
+   const next=new URL(url);mutate(next);return Response.json({value:[anonymous('FILTER',{parentFolderId:'FILTER'})],'@odata.nextLink':next.href});
+  },body:id=>Response.json(anonymous(id,{parentFolderId:id}))});
+  await h.connect();assert.equal((await h.api.searchReportOutlook(h.transport,scope)).length,2);assert.equal(h.calls.filter(call=>call.url.pathname==='/v1.0/me/mailFolders/FILTER/messages').length,2);assert.ok(h.bodies.includes('GOOD'));
+ }
+});
+
+test('authorization, session change and caller cancellation during folder fallback remain fatal despite earlier direct results',async t=>{
+ for(const mode of [401,403,'session','cancel']){
+  const controller=new AbortController();const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[message('DIRECT')]:[]}),folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?['FILTER','GOOD'].map(id=>({id,displayName:'ALFA-26 — '+id})):[]}),folderMessages:(url,init,control)=>{
+   if(url.searchParams.has('$filter'))return Response.json({error:'fictitious'},{status:400});
+   if(typeof mode==='number')return Response.json({error:'fictitious'},{status:mode});
+   if(mode==='session'){control.setUser(bob);return Response.json({value:[]});}
+   controller.abort(new Error('Cancelled during folder fallback'));return Response.json({value:[]});
+  }});
+  await h.connect();await assert.rejects(h.api.searchReportOutlook(h.transport,scope,controller.signal),error=>typeof mode==='number'?error.status===mode:mode==='session'?error.code==='REPORT_SESSION_CHANGED':error===controller.signal.reason);
+  assert.ok(!h.calls.some(call=>call.url.pathname==='/v1.0/me/mailFolders/GOOD/messages'));
+ }
+});
+
+test('precise work topics in empty mail bodies remain scoped evidence without fabricating text or a completed actor claim',async t=>{
+ const records=[anonymous('CRF',{parentFolderId:'PROJECT',subject:'CRF semestre 4',uniqueBody:{contentType:'text',content:''}}),anonymous('REN',{parentFolderId:'PROJECT',subject:'Rendicontazione',uniqueBody:{contentType:'text',content:''}}),anonymous('GENERIC',{parentFolderId:'PROJECT',subject:'Information',uniqueBody:{contentType:'text',content:''}}),anonymous('OUTSIDE',{parentFolderId:'PROJECT',subject:'CRF semestre 4',receivedDateTime:'2026-04-02T10:00:00Z',uniqueBody:{contentType:'text',content:''}})];
+ const h=await fixture(t,{folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?[{id:'PROJECT',displayName:'ALFA-26'}]:[]}),folderMessages:url=>inPeriod(url,records),body:id=>Response.json(records.find(record=>record.id===id))});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope);
+ assert.deepEqual(sources.map(source=>source.title).sort(),['CRF semestre 4','Rendicontazione']);assert.ok(sources.every(source=>source.text===''&&source.direction==='received'&&source.date==='2026-04-01'&&source.projectEvidence?.kind==='folder'));assert.ok(!h.bodies.includes('OUTSIDE'));
 });

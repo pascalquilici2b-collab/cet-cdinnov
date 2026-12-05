@@ -1,6 +1,6 @@
 import type {BillingTransport} from '../billing-contracts';
-import type {ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics,ReportSuggestionInput} from '../billing-report-assist';
-import {normalizeReportIdentity,reportActivityScore,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
+import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics,ReportSuggestionInput} from '../billing-report-assist';
+import {normalizeReportIdentity,reportActivityScore,reportSubjectHasWorkTopic,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
 
 export interface AnalyzeReportRowsOptions {
  rows:{id:string;label:string}[];
@@ -11,7 +11,7 @@ export interface AnalyzeReportRowsOptions {
  onProgress:(completed:number,total:number)=>void;
  onResult:(rowId:string,suggestions:ReportSuggestion[])=>void;
  onError:(rowId:string,message:string)=>void;
- onAnalysis?:(analysis:{sourceIds:string[];diagnostics?:ReportSuggestionDiagnostics})=>void;
+ onAnalysis?:(analysis:{sourceIds:string[];diagnostics?:ReportSuggestionDiagnostics;leads?:ReportDraftLead[]})=>void;
 }
 
 /** The current transport does not expose a caller signal. Stop waiting at once
@@ -32,14 +32,16 @@ function cancellable<T>(work:()=>Promise<T>,signal:AbortSignal):Promise<T>{
 /** Use a contiguous scoped window, favoring passages that discuss an action. */
 function scopedExcerpt(source:ReportSuggestionInput['sources'][number],scope:ReportSearchScope){
  const original=scoreReportSource(scope,source);
- if(!original.matched||source.text.trim().length<10)return null;
+ const subjectTopic=reportSubjectHasWorkTopic(source.title);
+ if(!original.matched||source.text.trim().length<10&&!subjectTopic)return null;
+ const subjectBonus=subjectTopic?8:0;
  const size=1950;
- if(source.text.length<=size)return {source:{...source},score:original.score+reportActivityScore(source.text),shifted:false};
+ if(source.text.length<=size)return {source:{...source},score:original.score+subjectBonus+reportActivityScore(source.text),shifted:false};
  let best:{source:typeof source;score:number;shifted:boolean}|null=null;
  const last=source.text.length-size;
  for(let offset=0;;offset=Math.min(last,offset+size-400)){
   const window={...source,text:source.text.slice(offset,offset+size)},relevance=scoreReportSource(scope,window);
-  const score=relevance.score+reportActivityScore(window.text);
+  const score=relevance.score+subjectBonus+reportActivityScore(window.text);
   if(relevance.matched&&(!best||score>best.score))best={source:window,score,shifted:offset>0};
   if(offset===last)break;
  }
@@ -70,7 +72,8 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
    const selected=pool.flatMap((source,index)=>{const excerpt=scopedExcerpt(source,target);return excerpt?[{...excerpt,index}]:[];})
     .sort((a,b)=>b.score-a.score||a.index-b.index)
     .filter(({source})=>{
-     const key=source.date+'\n'+(source.direction||'')+'\n'+normalizeReportIdentity(source.text);
+     const subject=reportSubjectHasWorkTopic(source.title)?normalizeReportIdentity(source.title):'';
+     const key=source.date+'\n'+(source.direction||'')+'\n'+subject+'\n'+normalizeReportIdentity(source.text);
      if(seen.has(key))return false;
      seen.add(key);return true;
     })
@@ -79,7 +82,9 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
     const response=await cancellable(()=>transport.suggestReportWork({scope:{...target,terms:[...target.terms]},sources:selected.map(({source})=>source)}),signal);
     signal.throwIfAborted();
     if(!Array.isArray(response?.suggestions))throw new Error('La réponse des suggestions est illisible. Vous pouvez réessayer cette intervention.');
-    onAnalysis?.({sourceIds:selected.map(({source})=>source.id),diagnostics:response.diagnostics});
+    const sourceIds=selected.map(({source})=>source.id);
+    const leads=Array.isArray(response.leads)?response.leads.filter(lead=>typeof lead?.text==='string'&&lead.text.trim()&&lead.text.length<=600&&Array.isArray(lead.sourceIds)&&lead.sourceIds.length>0&&lead.sourceIds.length<=6&&lead.sourceIds.every(id=>sourceIds.includes(id))).slice(0,6):[];
+    onAnalysis?.({sourceIds,diagnostics:response.diagnostics,...(leads.length?{leads}:{})});
     // A shifted excerpt leaves out the beginning of the source. Keep its
     // suggestions available for review without selecting them automatically.
     const manual=new Set(selected.filter(item=>item.shifted||item.source.projectEvidence).map(({source})=>source.id));

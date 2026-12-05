@@ -1,7 +1,7 @@
 import type {ReportSearchScope} from '../billing-report-assist';
-import {hasConflictingReportProject,projectReference,validateReportSearchScope} from '../billing-report-scope';
+import {hasConflictingReportProject,projectReference,reportActivityScore,validateReportSearchScope} from '../billing-report-scope';
 
-export const REPORT_ATTACHMENT_LIMITS={listings:10,metadata:30,perMessage:3,files:8,fileBytes:5*1024*1024,bytes:20*1024*1024,text:40000,documentText:100000,excerpt:4000,addresses:20} as const;
+export const REPORT_ATTACHMENT_LIMITS={listings:10,metadata:30,perMessage:3,files:8,fileBytes:5*1024*1024,bytes:20*1024*1024,text:40000,documentText:500000,excerpt:4000,addresses:20} as const;
 export const REPORT_ATTACHMENT_LIMIT_WARNING='La lecture des pièces jointes est partielle : limite de cette recherche atteinte.';
 export interface ReportAttachmentMetadata {
  id:string;name:string;contentType?:string;size:number;isInline?:boolean;'@odata.type'?:string;
@@ -71,14 +71,23 @@ function readerContent(name:string,bytes:Uint8Array):string|Uint8Array|null{
  return text.includes('\x00')||/^\s*(?:<!doctype\s+html|<html\b|<svg\b|<script\b)/i.test(text)?null:text;
 }
 function excerpt(text:string,scope:ReportSearchScope,maximum:number){
- if(maximum<400)return text.slice(0,maximum);
  if(text.length<=maximum)return text;
- let best=text.slice(0,maximum),score=-1;
- for(let offset=0;offset<text.length;offset+=Math.max(1,maximum-400)){
-  const start=Math.min(offset,text.length-maximum),part=text.slice(start,start+maximum);
-  const relevance=(projectReference(scope,part)?4:0)+(/\b(?:crf|c1n|dossier|transmis|prépar|réalis|effectu|finalis|reunion|réunion)\b/i.test(part)?1:0);
+ // Never concatenate distant fragments or cut an activity halfway through a
+ // line/sentence. Overlap keeps nearby framing/negation beside its quotation.
+ // Boundaries are scanned once, keeping a 500k-character document linear.
+ const boundaries=[0];
+ for(const match of text.matchAll(/\r?\n+|[.!?](?=\s|$)[ \t]*/g))boundaries.push(match.index+match[0].length);
+ if(boundaries.at(-1)!==text.length)boundaries.push(text.length);
+ let best='',score=-1,end=0;
+ for(let index=0;index<boundaries.length-1;){
+  const start=boundaries[index];end=Math.max(end,index);
+  while(end+1<boundaries.length&&boundaries[end+1]-start<=maximum)end++;
+  if(end===index){index++;continue;}
+  const part=text.slice(start,boundaries[end]);
+  const relevance=reportActivityScore(part)+(projectReference(scope,part)?4:0);
   if(relevance>score){best=part;score=relevance;}
-  if(start===text.length-maximum)break;
+  const next=boundaries[end]-Math.min(400,Math.floor(maximum/2));
+  index++;while(index<end&&boundaries[index]<next)index++;
  }
  return best;
 }
@@ -118,17 +127,19 @@ export async function readReportAttachments(input:ReportSearchScope,{list,downlo
   budget.bytes-=maximumBytes-bytes.byteLength;
   const content=bytes.byteLength?readerContent(a.name,bytes):null;
   if(content===null){warnings.push('Une pièce jointe au format ou à l’encodage non reconnu a été ignorée.');continue;}
-  if(typeof content==='string'&&content.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe incomplète ou trop longue a été ignorée.');continue;}
+  if(typeof content==='string'&&content.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe dépasse la limite de lecture documentaire.');continue;}
   let reading:Awaited<ReturnType<LocalReader['readDocument']>>;
   try{
    if(!reader){const readerURL='/marches/reader.mjs';reader=await cancellable(()=>import(/* @vite-ignore */ readerURL) as Promise<LocalReader>,signal);}
    reading=await localRead(budget,signal,()=>reader!.readDocument(new File([typeof content==='string'?content:new Uint8Array(content)],a.name,{type:a.contentType||''}),()=>signal.throwIfAborted(),()=>signal.aborted));
   }catch(error){fatal(error,signal);warnings.push('Une pièce jointe n’a pas pu être lue localement.');continue;}
   signal.throwIfAborted();
-  if(reading.complete!==true||typeof reading.text!=='string'||reading.text.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe incomplète ou trop longue a été ignorée.');continue;}
+  if(reading.complete!==true||typeof reading.text!=='string'){warnings.push('Une pièce jointe n’a pas été entièrement lue ; elle n’est pas utilisée pour les suggestions.');continue;}
+  if(reading.text.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe dépasse la limite de lecture documentaire.');continue;}
   const text=masked(reading.text),reference=projectReference(scope,name+'\n'+text);
   if(hasConflictingReportProject(scope,name+'\n'+text)){conflicting=true;warnings.push('Une pièce jointe d’un autre projet a été exclue.');continue;}
   const maximum=Math.min(REPORT_ATTACHMENT_LIMITS.excerpt,REPORT_ATTACHMENT_LIMITS.text-budget.text),summary=excerpt(text,scope,maximum);
+  if(!summary.trim()){warnings.push('Une pièce jointe ne contient pas de passage complet dans la limite d’extrait.');continue;}
   budget.text+=summary.length;
   attachments.push({id:a.id,name,text:summary,...(reference?{reference}:{}),addresses:contacts(reading.text)});
  }

@@ -227,11 +227,16 @@ export function scoreReportSource(scope:ReportSearchScope,source:Pick<ReportSour
 }
 export function sourceInReportScope(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'|'projectEvidence'>){return scoreReportSource(scope,source).matched;}
 
+/** A specific subject can document a topic even when the reply is empty or brief. */
+export function reportSubjectHasWorkTopic(title:string){
+ return /\b(?:crf|c1n|copil|cotech|compte rendu(?: financier)?|comptes rendus(?: financiers)?|rapport(?: financier| d avancement)|rendicontazion[ei]|giustificativ[io]|certificateur|certificatore|dossier administratif|pieces justificatives|demande de paiement|domanda di pagamento|jems|synergie|comite de pilotage|comite technique|comitato|verbale|documentazione amministrativa|controle de premier niveau|controllo di primo livello|regularisation|regolarizzazione)\b/.test(normalizeReportIdentity(title));
+}
+
 /** Prioritize likely work excerpts. Only the server can verify an action. */
 export function reportActivityScore(text:string){
  const completed=/\b(?:transmis|transmise|envoye|envoyee|depose|deposee|saisi|saisie|regularise|regularisee|formalise|formalisee|verifie|verifiee|controle|controlee|finalise|finalisee|redige|redigee|corrige|corrigee|realise|realisee|echange|echanges|tenue|tenu|effectue|effectuee|traite|traitee|pris en compte|mis a jour)\b/;
  const sending=/\b(?:je vous|nous vous) (?:transmets|transmettons|envoie|envoyons|joins|adressons)\b/;
- const work=/\b(?:crf|c1n|certificateur|compte rendu|comptes rendus|dossier|piece|pieces|rapport|rapports|declaration|reunion|certification|controle|justificatifs|livrable)\b/;
+ const work=/\b(?:crf|c1n|copil|cotech|certificateur|compte rendu|comptes rendus|dossier|piece|pieces|rapport|rapports|declaration|reunion|certification|controle|justificatifs|livrable)\b/;
  const pending=/\b(?:pas encore|n a pas|n avons pas|reste a|a faire|en attente|merci de|veuillez|sera|seront|demain|prochainement|prevu|prevoit)\b/;
  let score=0;
  for(const line of text.split(/\r?\n|[.!?;]\s+/)){

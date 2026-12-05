@@ -25,6 +25,16 @@
 .bill-report-assist-details .bill-report-found-sources{display:grid;gap:4px;max-height:180px;overflow:auto;list-style:none;padding-inline-start:0}
 .bill-report-found-sources li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;overflow-wrap:anywhere}
 .bill-report-found-sources time{white-space:nowrap}
+.bill-report-draft-leads{margin-top:12px;padding:12px;border:1px solid var(--bill-line);border-radius:14px;background:var(--bill-raised)}
+.bill-report-draft-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.bill-report-draft-lead{display:grid;justify-items:start;gap:6px;min-width:0;padding:9px 10px;border-radius:10px;background:var(--bill-surface);overflow-wrap:anywhere}
+.bill-report-draft-lead>span{display:flex;align-items:baseline;gap:7px;font-size:13px;font-weight:600}
+.bill-report-draft-lead>span::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--bill-accent)}
+.bill-report-lead-source,.bill-report-draft-editor{width:100%;min-width:0}
+.bill-report-lead-source p{margin:8px 0 0;color:var(--bill-muted);font-size:12px}
+.bill-report-lead-source blockquote{margin:5px 0;max-height:160px;overflow:auto;white-space:pre-wrap;font-size:12px}
+.bill-report-draft-editor{display:grid;gap:8px}
+.bill-report-draft-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .bill-report-progress-row{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:9px}
 .bill-report-progress{display:grid;flex:1 1 190px;gap:4px;min-width:0;color:var(--bill-muted);font-size:12px;line-height:1.4}
 .bill-report-progress progress{display:block;width:100%;height:14px;accent-color:var(--bill-accent)}
@@ -44,6 +54,6 @@
 .bill-report-source-tip>span+span{margin-top:4px}
 .bill-report-source[data-open=true] .bill-report-source-tip,.bill-report-source-trigger:hover+.bill-report-source-tip,.bill-report-source-trigger:focus-visible+.bill-report-source-tip{visibility:visible;opacity:1}
 @media(pointer:coarse){
- .bill-report-assist .bill-button,.bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-height:44px}
+ .bill-report-assist .bill-button,.bill-report-draft-leads .bill-button,.bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-height:44px}
  .bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-width:44px}
 }

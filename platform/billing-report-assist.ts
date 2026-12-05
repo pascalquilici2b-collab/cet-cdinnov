@@ -30,16 +30,23 @@ export interface ReportSuggestion {
  confirmed:boolean;
 }
 
+export interface ReportDraftLead {
+ text:string;
+ sourceIds:string[];
+}
+
 export interface ReportSuggestionDiagnostics {
- mode:'model'|'evidence'|'empty';
+ mode:'model'|'evidence'|'leads'|'empty';
  reason?:'model_empty'|'model_rejected'|'invalid_output'|'unavailable'|'quota'|'no_eligible_sources';
  sources:number;
  modelAccepted:number;
  evidenceAccepted:number;
+ leadsAccepted?:number;
 }
 
 export interface ReportSuggestionResult {
  suggestions:ReportSuggestion[];
+ leads?:ReportDraftLead[];
  diagnostics?:ReportSuggestionDiagnostics;
 }
 
