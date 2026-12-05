@@ -128,6 +128,40 @@ test('precise subjects with an empty reply stay distinct and only scoped draft l
  assert.deepEqual(f.results,[['one',[]]]);
 });
 
+test('one analysis timeout recovers only scoped manual leads and avoids further network waits until the next search',async()=>{
+ const analyses=[];
+ const f=fixture({rows:['one','two','three','four'].map(id=>({id,label:'Suivi'})),sources:[
+  source('committee',{title:'ASTER COPIL du 15/10/2026',text:'Invitation à la réunion.'}),
+  source('outside',{title:'ASTER COTECH',date:'2025-10-10'}),
+  source('unrelated',{title:'Autre client',text:'CRF transmis.'})
+ ],onAnalysis:value=>analyses.push(value)});
+ f.config.transport.suggestReportWork=async input=>{f.calls.push(input);throw new DOMException('signal timed out','TimeoutError');};
+ await analyzeReportRows(f.config);
+ assert.equal(f.calls.length,1);assert.equal(analyses.length,4);assert.deepEqual(f.errors,[]);
+ for(const {sourceIds,leads,localSourceIds} of analyses){
+  assert.deepEqual(sourceIds,[]);assert.deepEqual(localSourceIds,['committee']);
+  assert.deepEqual(leads,[{text:'Échanges relatifs au COPIL du 15/10/2026',sourceIds:['committee']}]);
+ }
+ assert.deepEqual(f.results.map(([,items])=>items),[[],[],[],[]]);
+ await analyzeReportRows(f.config);assert.equal(f.calls.length,2);
+});
+
+test('a session error mentioning timeout is never turned into a local suggestion',async()=>{
+ const analyses=[],f=fixture({onAnalysis:entry=>analyses.push(entry)});
+ f.config.transport.suggestReportWork=async()=>{throw Object.assign(new Error('signal timed out'),{status:401});};
+ await assert.rejects(analyzeReportRows(f.config),{status:401});assert.deepEqual(analyses,[]);assert.deepEqual(f.results,[]);
+});
+
+test('cancellation while waiting for an analysis timeout suppresses the local fallback',async()=>{
+ const pendingRequest=pending(),analyses=[];
+ const f=fixture({onAnalysis:entry=>analyses.push(entry)});
+ f.config.transport.suggestReportWork=()=>pendingRequest.promise;
+ const work=analyzeReportRows(f.config);
+ await turn();f.controller.abort();pendingRequest.reject(new DOMException('signal timed out','TimeoutError'));
+ await assert.rejects(work,{name:'AbortError'});
+ assert.deepEqual(analyses,[]);assert.deepEqual(f.results,[]);
+});
+
 test('indirect project references are preserved without private metadata and prevent preselection even from an older response',async()=>{
  const indirect=source('indirect',{title:'Suivi administratif',text:'Dossier CRF transmis.',kind:'mail',direction:'sent',projectEvidence:{kind:'folder',reference:'ASTER',graphId:'PRIVATE-GRAPH-ID'}}),direct=source('direct');
  const full={text:'Dossier CRF transmis.',sourceIds:[direct.id],confirmed:true},contextual={...full,sourceIds:[indirect.id]},mixed={...full,sourceIds:[direct.id,indirect.id]};

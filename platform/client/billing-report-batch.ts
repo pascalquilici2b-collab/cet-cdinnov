@@ -1,6 +1,7 @@
 import type {BillingTransport} from '../billing-contracts';
-import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics,ReportSuggestionInput} from '../billing-report-assist';
+import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics,ReportSuggestionInput,ReportSuggestionResult} from '../billing-report-assist';
 import {normalizeReportIdentity,reportActivityScore,reportSubjectHasWorkTopic,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
+import {reportDraftLeads} from '../billing-report-leads';
 
 export interface AnalyzeReportRowsOptions {
  rows:{id:string;label:string}[];
@@ -11,7 +12,13 @@ export interface AnalyzeReportRowsOptions {
  onProgress:(completed:number,total:number)=>void;
  onResult:(rowId:string,suggestions:ReportSuggestion[])=>void;
  onError:(rowId:string,message:string)=>void;
- onAnalysis?:(analysis:{sourceIds:string[];diagnostics?:ReportSuggestionDiagnostics;leads?:ReportDraftLead[]})=>void;
+ onAnalysis?:(analysis:{sourceIds:string[];localSourceIds?:string[];diagnostics?:ReportSuggestionDiagnostics;leads?:ReportDraftLead[]})=>void;
+}
+
+export function reportRequestTimedOut(error:unknown):boolean{
+ if(!error||typeof error!=='object')return false;
+ if('status' in error)return error.status===408||error.status===504;
+ return ('name' in error&&error.name==='TimeoutError')||('message' in error&&error.message==='signal timed out');
 }
 
 /** The current transport does not expose a caller signal. Stop waiting at once
@@ -60,7 +67,7 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
  const pool:ReportSuggestionInput['sources']=[...new Map(sources.map(({id,kind,title,text,date,direction,projectEvidence})=>[
   id,{id,kind,title,text,date,...(direction?{direction}:{}),...(projectEvidence?{projectEvidence:{kind:projectEvidence.kind,reference:projectEvidence.reference}}:{})}
  ])).values()];
- let completed=0;
+ let completed=0,analysisTimedOut=false;
  const advance=()=>{signal.throwIfAborted();completed++;onProgress(completed,targets.length);signal.throwIfAborted();};
  onProgress(0,targets.length);
  for(const row of targets){
@@ -79,12 +86,20 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
     })
     .slice(0,30);
    if(selected.length){
-    const response=await cancellable(()=>transport.suggestReportWork({scope:{...target,terms:[...target.terms]},sources:selected.map(({source})=>source)}),signal);
+    const excerpts=selected.map(({source})=>source),sourceIds=excerpts.map(source=>source.id);
+    // Local leads always need an explicit intervention. After a timeout, do
+    // not make the user wait through the same network delay for each row.
+    const localResult=():ReportSuggestionResult=>({suggestions:[],leads:reportDraftLeads(target,excerpts)});
+    const response=analysisTimedOut?localResult():await cancellable(()=>transport.suggestReportWork({scope:{...target,terms:[...target.terms]},sources:excerpts}),signal).catch(error=>{
+     signal.throwIfAborted();
+     if(!reportRequestTimedOut(error))throw error;
+     analysisTimedOut=true;
+     return localResult();
+    });
     signal.throwIfAborted();
     if(!Array.isArray(response?.suggestions))throw new Error('La réponse des suggestions est illisible. Vous pouvez réessayer cette intervention.');
-    const sourceIds=selected.map(({source})=>source.id);
     const leads=Array.isArray(response.leads)?response.leads.filter(lead=>typeof lead?.text==='string'&&lead.text.trim()&&lead.text.length<=600&&Array.isArray(lead.sourceIds)&&lead.sourceIds.length>0&&lead.sourceIds.length<=6&&lead.sourceIds.every(id=>sourceIds.includes(id))).slice(0,6):[];
-    onAnalysis?.({sourceIds,diagnostics:response.diagnostics,...(leads.length?{leads}:{})});
+    onAnalysis?.({sourceIds:analysisTimedOut?[]:sourceIds,...(analysisTimedOut?{localSourceIds:sourceIds}:{}),diagnostics:response.diagnostics,...(leads.length?{leads}:{})});
     // A shifted excerpt leaves out the beginning of the source. Keep its
     // suggestions available for review without selecting them automatically.
     const manual=new Set(selected.filter(item=>item.shifted||item.source.projectEvidence).map(({source})=>source.id));
