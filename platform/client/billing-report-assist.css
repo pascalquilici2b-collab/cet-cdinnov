@@ -25,35 +25,32 @@
 .bill-report-assist-details .bill-report-found-sources{display:grid;gap:4px;max-height:180px;overflow:auto;list-style:none;padding-inline-start:0}
 .bill-report-found-sources li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;overflow-wrap:anywhere}
 .bill-report-found-sources time{white-space:nowrap}
-.bill-report-draft-leads{margin-top:12px;padding:12px;border:1px solid var(--bill-line);border-radius:14px;background:var(--bill-raised)}
-.bill-report-draft-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
-.bill-report-draft-lead{display:grid;justify-items:start;gap:6px;min-width:0;padding:9px 10px;border-radius:10px;background:var(--bill-surface);overflow-wrap:anywhere}
-.bill-report-draft-lead>span{display:flex;align-items:baseline;gap:7px;font-size:13px;font-weight:600}
-.bill-report-draft-lead>span::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--bill-accent)}
-.bill-report-lead-source,.bill-report-draft-editor{width:100%;min-width:0}
-.bill-report-lead-source p{margin:8px 0 0;color:var(--bill-muted);font-size:12px}
-.bill-report-lead-source blockquote{margin:5px 0;max-height:160px;overflow:auto;white-space:pre-wrap;font-size:12px}
-.bill-report-draft-editor{display:grid;gap:8px}
+.bill-report-proposals{min-width:0;margin-top:12px;padding:12px;border:1px solid var(--bill-line);border-radius:14px;background:var(--bill-raised)}
+.bill-report-proposal-list{display:grid;gap:7px;margin:6px 0 0;padding:0;list-style:none}
+.bill-report-proposal{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:5px 8px;padding:4px 0;min-width:0}
+.bill-report-proposal-content{display:grid;gap:3px;position:relative;min-width:0;padding:5px 0 5px 13px;font-size:13px;overflow-wrap:anywhere}
+.bill-report-proposal-content::before{content:'';position:absolute;inset-inline-start:1px;top:11px;width:5px;height:5px;border-radius:50%;background:var(--bill-accent)}
+.bill-report-proposal-content>small{font-size:11px;color:var(--bill-muted)}
+.bill-report-proposal-actions{display:flex;align-items:center;gap:4px;position:relative}
+.bill-app .bill-report-proposal-actions>.bill-icon-button{display:grid;place-items:center;flex:none;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:50%}
+.bill-app .bill-report-proposal-actions>.bill-report-proposal-accept{color:light-dark(#11663c,#a1e4bb);background:light-dark(#e2f5e9,#203d2d)}
+.bill-app .bill-report-proposal-actions>.bill-report-proposal-reject{color:light-dark(#aa282e,#ffc0c1);background:light-dark(#fce9e9,#482a2e)}
+.bill-app .bill-report-proposal-actions>.bill-icon-button:hover:not(:disabled){filter:brightness(.92)}
+.bill-report-draft-editor,.bill-report-proposal-error{grid-column:1/-1;min-width:0}
+.bill-report-draft-editor{display:grid;gap:8px;padding-inline-start:13px}
+.bill-report-draft-editor .bill-field,.bill-report-draft-editor .bill-field select,.bill-report-draft-editor .bill-field textarea{width:100%;min-width:0}
 .bill-report-draft-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .bill-report-progress-row{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:9px}
 .bill-report-progress{display:grid;flex:1 1 190px;gap:4px;min-width:0;color:var(--bill-muted);font-size:12px;line-height:1.4}
 .bill-report-progress progress{display:block;width:100%;height:14px;accent-color:var(--bill-accent)}
-.bill-report-assist-insert{margin-top:10px}
-.bill-report-assist-results{display:grid;justify-items:start;gap:8px;margin-top:12px;font-size:13px}
-.bill-report-suggest-list{display:grid;gap:5px;width:100%;margin:0;padding:0;list-style:none}
-.bill-report-suggest-item{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:7px 8px;border-radius:8px;background:var(--bill-surface)}
-.bill-report-suggest-item label{display:flex;align-items:flex-start;gap:8px;flex:1;min-width:0;overflow-wrap:anywhere}
-.bill-app .bill-report-suggest-item input[type=checkbox]{appearance:none;display:grid;place-items:center;flex:none;width:16px;height:16px;min-height:0;margin:2px 0 0;padding:0;border:1px solid var(--bill-muted);border-radius:50%;background:var(--bill-surface)}
-.bill-app .bill-report-suggest-item input[type=checkbox]:checked{border-color:var(--bill-accent);background:var(--bill-accent)}
-.bill-report-suggest-item input[type=checkbox]:checked::after{content:'';width:5px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
-.bill-report-suggest-item small{display:inline-block;margin-inline-start:6px;color:light-dark(#85510a,#eec488);font-size:11px}
-.bill-report-source{position:relative;display:inline-flex;flex:none}
+.bill-report-source{display:inline-flex;flex:none}
 .bill-report-source .bill-report-source-trigger{min-width:26px;min-height:26px;padding:2px;border-radius:50%;color:var(--bill-muted);background:transparent}
 .bill-report-source-tip{position:absolute;z-index:5;inset-inline-end:0;bottom:calc(100% + 4px);visibility:hidden;opacity:0;width:max-content;max-width:min(245px,70vw);padding:7px 9px;border:1px solid var(--bill-line);border-radius:8px;background:light-dark(#fff,#262629);color:var(--bill-ink);box-shadow:0 5px 16px #0002;font-size:12px;overflow-wrap:anywhere;pointer-events:none}
 .bill-report-source-tip>span{display:block}
 .bill-report-source-tip>span+span{margin-top:4px}
 .bill-report-source[data-open=true] .bill-report-source-tip,.bill-report-source-trigger:hover+.bill-report-source-tip,.bill-report-source-trigger:focus-visible+.bill-report-source-tip{visibility:visible;opacity:1}
 @media(pointer:coarse){
- .bill-report-assist .bill-button,.bill-report-draft-leads .bill-button,.bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-height:44px}
+ .bill-report-assist .bill-button,.bill-report-proposals .bill-button,.bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-height:44px}
  .bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-width:44px}
+ .bill-app .bill-report-proposal-actions>.bill-icon-button{min-width:44px;min-height:44px}
 }
