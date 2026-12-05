@@ -2,7 +2,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {FolderPlus,Info,Sparkles,X} from 'lucide-react';
 import type {BillingIntervention,BillingTransport} from '../billing-contracts';
-import type {ReportSearchScope,ReportSource,ReportSuggestion} from '../billing-report-assist';
+import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion} from '../billing-report-assist';
 import {reportDateValid,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
 import {connectReportOutlook,disconnectReportOutlook,reportOutlookConnection,searchReportOutlook} from './billing-report-outlook';
 import type {ReportOutlookProgress} from './billing-report-outlook';
@@ -69,6 +69,8 @@ function SourceTip({sources,index}:{sources:ReportSource[];index:number}){
 type ScopeSeed=ReturnType<typeof suggestReportScope>;
 type RowResult={suggestions:ReportSuggestion[];chosen:number[]};
 type Progress={label:string;completed?:number;total?:number};
+type LeadEditor={key:string;rowId:string;text:string};
+const workLineKey=(line:string)=>line.replace(/^\s*[•-]\s*/,'').trim().toLocaleLowerCase('fr');
 
 function ProgressLine({name,progress}:{name:string;progress:Progress}){
  return <div className="bill-report-progress">
@@ -97,6 +99,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
  const [documents,setDocuments]=useState<ReportLocalDocument[]>([]),[folderProgress,setFolderProgress]=useState<Progress|null>(null);
  const [folderNotice,setFolderNotice]=useState(''),[folderWarnings,setFolderWarnings]=useState<string[]>([]);
  const [results,setResults]=useState<Record<string,RowResult>>({}),[sources,setSources]=useState<ReportSource[]>([]);
+ const [leads,setLeads]=useState<ReportDraftLead[]>([]),[leadEditor,setLeadEditor]=useState<LeadEditor|null>(null),[leadError,setLeadError]=useState('');
  const [progress,setProgress]=useState<Progress|null>(null),[running,setRunning]=useState(false);
  const [notice,setNotice]=useState(''),[error,setError]=useState(''),[searchWarnings,setSearchWarnings]=useState<string[]>([]),[insertError,setInsertError]=useState('');
  const input=useRef<HTMLInputElement>(null),operation=useRef<AbortController|null>(null),folderOperation=useRef<AbortController|null>(null);
@@ -105,6 +108,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
  function clearAnalysis(){
   operation.current?.abort();operation.current=null;
   setRunning(false);setProgress(null);setResults({});setSources([]);setError('');setNotice('');setSearchWarnings([]);setInsertError('');
+  setLeads([]);setLeadEditor(null);setLeadError('');
  }
 
  useLayoutEffect(()=>{setScope(seed.scope);},[scopeKey]);
@@ -158,7 +162,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
 
  function stopAnalysis(){
   operation.current?.abort();operation.current=null;
-  setRunning(false);setProgress(null);setNotice('Analyse arrêtée.'+(Object.keys(results).length?' Les propositions déjà reçues restent disponibles.':''));
+  setRunning(false);setProgress(null);setNotice('Analyse arrêtée.'+(Object.keys(results).length||leads.length?' Les propositions déjà reçues restent disponibles.':''));
  }
 
  async function search(){
@@ -175,6 +179,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
  operation.current=controller;setRunning(true);setProgress({label:mailbox.account?'Préparation de la recherche Outlook…':'Recherche des éléments du dossier…'});
   const issues:string[]=[],warnings:string[]=[],failed=new Set<string>();
   const submitted=new Set<string>();
+  const projectLeads=new Map<string,ReportDraftLead>();
   let analyzed=0,withSuggestions=0,recovered=false,screened=0;
   try{
    const reads=await Promise.allSettled([
@@ -196,10 +201,18 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    const complete=(completed:number,total:number)=>setProgress({label:'Analyse des interventions · '+completed+' sur '+total,completed,total});
    await analyzeReportRows({
     rows:labelled,scope:target,sources:matching,transport,signal,onProgress:complete,
-    onAnalysis:({sourceIds,diagnostics})=>{
+    onAnalysis:({sourceIds,diagnostics,leads})=>{
      for(const id of sourceIds)submitted.add(id);
      screened+=diagnostics?.sources??sourceIds.length;
      if(diagnostics?.mode==='evidence'&&diagnostics.evidenceAccepted>0)recovered=true;
+     if(leads?.length){
+      for(const item of leads){
+       const key=workLineKey(item.text),previous=projectLeads.get(key);
+       if(previous)previous.sourceIds=[...new Set([...previous.sourceIds,...item.sourceIds])].slice(0,6);
+       else if(projectLeads.size<6)projectLeads.set(key,{text:item.text,sourceIds:[...item.sourceIds]});
+      }
+      setLeads([...projectLeads.values()].map(item=>({...item})));
+     }
     },
     onResult:(id,suggestions)=>{
      analyzed++;
@@ -220,16 +233,17 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     excerpts&&(excerpts===1?'1 extrait du dossier trouvé':excerpts+' extraits du dossier trouvés'),attachmentSummary].filter(Boolean).join(' · ');
    const transmitted=submitted.size===1?'1 extrait transmis à l’analyse.':submitted.size?submitted.size+' extraits transmis à l’analyse.':'Aucun extrait transmis à l’analyse.';
    const emptyReason=!submitted.size?'Aucun extrait exploitable n’a été sélectionné.':!screened?'Les extraits transmis ont été écartés avant l’analyse.':'Les extraits examinés n’ont pas permis d’établir un travail effectué.';
+   const leadSummary=projectLeads.size===1?'1 piste sourcée à vérifier.':projectLeads.size?projectLeads.size+' pistes sourcées à vérifier.':'';
    const summary=withSuggestions
     ?'Propositions prêtes pour '+withSuggestions+(withSuggestions===1?' intervention.':' interventions.')
-    :'Aucune proposition retenue pour '+target.project+'. '+emptyReason;
+    :leadSummary?'':'Aucune proposition retenue pour '+target.project+'. '+emptyReason;
    const skipped=missing===1?' 1 intervention sans intitulé ignorée.':missing?' '+missing+' interventions sans intitulé ignorées.':'';
    const errors=failed.size===1?' 1 intervention en erreur.':failed.size?' '+failed.size+' interventions en erreur.':'';
-   setNotice(found+'. '+transmitted+' '+summary+(recovered?' Travaux repérés directement dans les extraits.':'')+skipped+errors);
+   setNotice([found+'.',transmitted,summary,leadSummary].filter(Boolean).join(' ')+(recovered?' Travaux repérés directement dans les extraits.':'')+skipped+errors);
   }catch(e){
    if(!signal.aborted){
     issues.push(message(e,'L’analyse a été interrompue.'));
-    setNotice(withSuggestions?'Les propositions déjà reçues restent disponibles.':'');
+    setNotice(withSuggestions||projectLeads.size?'Les propositions déjà reçues restent disponibles.':'');
     setProgress(null);
    }
   }finally{
@@ -243,10 +257,9 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    const result=results[row.id];
    if(!result?.chosen.length)return row;
    const existing=row.description.trimEnd();
-   const normalized=(line:string)=>line.replace(/^\s*[•-]\s*/,'').trim().toLocaleLowerCase('fr');
-   const seen=new Set(existing.split('\n').map(normalized));
+   const seen=new Set(existing.split('\n').map(workLineKey));
    const added=result.chosen.flatMap(index=>{
-    const proposal=result.suggestions[index].text,key=normalized(proposal);
+    const proposal=result.suggestions[index].text,key=workLineKey(proposal);
     if(seen.has(key))return [];
     seen.add(key);return ['• '+proposal];
    });
@@ -257,8 +270,21 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
   const oversized=next.findIndex((row,index)=>row!==rows[index]&&row.description.length>4000);
   if(oversized>=0){setInsertError('La sélection dépasse les 4 000 caractères autorisés pour l’intervention '+(oversized+1)+'. Réduisez-la avant d’insérer.');return;}
   if(inserted)onRows(next);
-  setResults({});setSources([]);setProgress(null);setInsertError('');
+  setResults({});if(!leads.length)setSources([]);setProgress(null);setInsertError('');
   setNotice(inserted?'Sélection insérée dans '+inserted+(inserted===1?' intervention.':' interventions.'):'Ces propositions figurent déjà dans les travaux effectués.');
+ }
+
+ function insertLead(){
+  if(!leadEditor||running)return;
+  const index=rows.findIndex(row=>row.id===leadEditor.rowId),text=leadEditor.text.trim().replace(/^\s*[•-]\s*/,'');
+  if(index<0||!text)return;
+  const row=rows[index],existing=row.description.trimEnd();
+  if(existing.split('\n').some(line=>workLineKey(line)===workLineKey(text))){setLeadError('Ce texte figure déjà dans l’intervention choisie.');return;}
+  const description=[existing,'• '+text].filter(Boolean).join('\n');
+  if(description.length>4000){setLeadError('Le texte dépasse les 4 000 caractères autorisés pour cette intervention.');return;}
+  onRows(rows.map((item,position)=>position===index?{...item,description}:item));
+  setLeads(previous=>previous.filter(item=>workLineKey(item.text)!==leadEditor.key));
+  setLeadEditor(null);setLeadError('');setNotice('Piste ajoutée à l’intervention '+(index+1)+'.');
  }
 
  function renderWork(row:BillingIntervention,field:ReactNode){
@@ -349,6 +375,35 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     </li>)}</ul>
    </details>}
   </section>
+  {!running&&!!leads.length&&<section aria-label="Pistes sourcées à vérifier" className="bill-report-draft-leads">
+   <strong>Pistes sourcées à vérifier</strong>
+   <p className="bill-report-assist-note">Vérifiez le travail réalisé dans la source, puis adaptez le texte à l’intervention choisie.</p>
+   <ul className="bill-report-draft-list">{leads.map(lead=>{
+    const key=workLineKey(lead.text),editing=leadEditor?.key===key,related=sources.filter(source=>lead.sourceIds.includes(source.id));
+    return <li key={key} className="bill-report-draft-lead">
+     <span>{lead.text}</span>
+     {!!related.length&&<details className="bill-report-assist-details bill-report-lead-source">
+      <summary>Voir l’extrait source</summary>
+      {related.map(source=><div key={source.id}>
+       <p><strong>{source.title||'Message Outlook'}</strong> · <time dateTime={source.date}>{shortDay.format(new Date(source.date+'T00:00:00Z'))}</time></p>
+       {source.text&&<blockquote>{source.text}</blockquote>}
+      </div>)}
+     </details>}
+     {editing&&leadEditor?<div className="bill-report-draft-editor">
+      <Field label="Intervention à renseigner"><select value={leadEditor.rowId} onChange={event=>{setLeadError('');setLeadEditor({...leadEditor,rowId:event.target.value});}}>
+       <option value="">Choisir une intervention</option>
+       {rows.map((row,index)=><option key={row.id} value={row.id}>{'Intervention '+(index+1)+(row.label.trim()?' · '+row.label:'')}</option>)}
+      </select></Field>
+      <Field label="Texte à ajouter"><textarea value={leadEditor.text} rows={2} maxLength={600} onChange={event=>{setLeadError('');setLeadEditor({...leadEditor,text:event.target.value});}}/></Field>
+      {leadError&&<p className="bill-report-assist-error" role="alert">{leadError}</p>}
+      <div className="bill-report-draft-actions">
+       <button type="button" className="bill-button bill-button-quiet" onClick={()=>{setLeadEditor(null);setLeadError('');}}>Annuler</button>
+       <button type="button" className="bill-button bill-button-primary" disabled={!leadEditor.rowId||!leadEditor.text.trim()} onClick={insertLead}>Ajouter à l’intervention</button>
+      </div>
+     </div>:<button type="button" className="bill-button bill-button-quiet" onClick={()=>{setLeadEditor({key,rowId:'',text:lead.text});setLeadError('');}}>Modifier et affecter</button>}
+    </li>;
+   })}</ul>
+  </section>}
   {children(renderWork)}
   {!!resultRows.length&&<div className="bill-report-assist-insert">
    <button type="button" className="bill-button bill-button-primary" disabled={running||!selected} onClick={insert}>Insérer la sélection</button>

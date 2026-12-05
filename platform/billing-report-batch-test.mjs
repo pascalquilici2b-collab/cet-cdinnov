@@ -109,6 +109,25 @@ test('duplicate messages and empty replies leave room for distinct dated activit
  for(const {sources} of f.calls)assert.deepEqual(sources.map(item=>item.id),['original','later']);
 });
 
+test('precise subjects with an empty reply stay distinct and only scoped draft leads reach the editor',async()=>{
+ const target={...scope,project:'UNIT-MAB',terms:['UNIT-MAB'],start:'2026-08-01',end:'2027-01-31'};
+ const context={kind:'folder',reference:'UNIT-MAB'};
+ const rows=[{id:'one',label:'Conduite de projet'}],analyses=[];
+ const f=fixture({scope:target,rows,sources:[
+  source('committee',{title:'UNIT-MAB · COPIL et COTECH du 23/11/2026',text:'',date:'2026-11-23',projectEvidence:context}),
+  source('finance',{title:'Rendicontazione S4',text:'',date:'2026-11-23',projectEvidence:context}),
+  source('generic',{title:'UNIT-MAB · Suite',text:'OK',date:'2026-11-23',projectEvidence:context}),
+  source('outside',{title:'UNIT-MAB · COTECH',text:'',date:'2026-05-01',projectEvidence:context})
+ ],onAnalysis:value=>analyses.push(value)});
+ const lead={text:'Échanges relatifs au COPIL et au COTECH du 23/11/2026',sourceIds:['committee']};
+ f.config.transport.suggestReportWork=async input=>{f.calls.push(input);return {suggestions:[],leads:[lead,{text:'Autre piste',sourceIds:['outside']}]};};
+ await analyzeReportRows(f.config);
+ assert.deepEqual(f.calls[0].sources.map(item=>item.id),['committee','finance']);
+ assert.ok(f.calls[0].sources.every(item=>item.text===''));
+ assert.deepEqual(analyses[0].leads,[lead]);
+ assert.deepEqual(f.results,[['one',[]]]);
+});
+
 test('indirect project references are preserved without private metadata and prevent preselection even from an older response',async()=>{
  const indirect=source('indirect',{title:'Suivi administratif',text:'Dossier CRF transmis.',kind:'mail',direction:'sent',projectEvidence:{kind:'folder',reference:'ASTER',graphId:'PRIVATE-GRAPH-ID'}}),direct=source('direct');
  const full={text:'Dossier CRF transmis.',sourceIds:[direct.id],confirmed:true},contextual={...full,sourceIds:[indirect.id]},mixed={...full,sourceIds:[direct.id,indirect.id]};

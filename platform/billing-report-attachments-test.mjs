@@ -14,6 +14,8 @@ const zip=files=>Buffer.from(zipSync(Object.fromEntries(Object.entries(files).ma
 const word=zip({'word/document.xml':'<w:document xmlns:w="urn:word"><w:body><w:p><w:r><w:t>UNIT-MAB : dossier CRF fictif transmis.</w:t></w:r></w:p></w:body></w:document>','word/_rels/document.xml.rels':'<Relationships><Relationship Target="https://never-fetch.example/private" TargetMode="External"/></Relationships>'});
 const partial=zip({'word/document.xml':'<w:document xmlns:w="urn:word"><w:body><w:p><w:r><w:t>UNIT-MAB : travail fictif.</w:t></w:r></w:p></w:body></w:document>','word/header1.xml':'<header>Missing textual evidence</header>'});
 const excel=zip({'xl/workbook.xml':'<workbook xmlns:r="urn:rels"><sheets><sheet name="Fictif" r:id="r1"/></sheets></workbook>','xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>','xl/worksheets/sheet1.xml':'<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>UNIT-MAB : suivi fictif finalise.</t></is></c></row></sheetData></worksheet>'});
+const longText='UNIT-MAB : informations administratives.\n'+'Cadre général sans activité particulière.\n'.repeat(4000)+'\nTravaux accomplis :\nLe dossier CRF a été transmis.\n';
+const longWord=zip({'word/document.xml':'<w:document xmlns:w="urn:word"><w:body>'+longText.replace(/\n$/,'').split('\n').map(line=>'<w:p><w:r><w:t>'+line+'</w:t></w:r></w:p>').join('')+'</w:body></w:document>'});
 function pdf(){
  const stream='BT /F1 12 Tf 48 790 Td (UNIT-MAB : dossier CRF fictif transmis.) Tj 0 -18 Td (Verification des pieces justificatives et consolidation du rapport fictif terminees.) Tj ET';
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
@@ -41,7 +43,7 @@ test('Outlook attachments stay local, bounded, inert and cancellation/session aw
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true});const page=await browser.newPage();
   await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():(external.push(route.request().url()),route.abort()));
   await page.goto(origin);await page.waitForFunction(()=>typeof window.readReportAttachments==='function');
-  const result=await page.evaluate(async({word,partial,excel,pdf})=>{
+  const result=await page.evaluate(async({word,partial,excel,pdf,longText,longWord})=>{
    const scope={project:'UNIT-MAB',terms:['UNIT-MAB'],otherTerms:['BETA'],start:'2026-01-01',end:'2026-12-31',intervention:''},read=window.readReportAttachments,budget=window.createReportAttachmentBudget;
    const binary=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0)),txt=value=>new TextEncoder().encode(value);
    const utf16=(value,bigEndian=false)=>{const bytes=new Uint8Array(2+value.length*2);bytes.set(bigEndian?[254,255]:[255,254]);const view=new DataView(bytes.buffer);for(let i=0;i<value.length;i++)view.setUint16(2+i*2,value.charCodeAt(i),!bigEndian);return bytes;};
@@ -54,6 +56,11 @@ test('Outlook attachments stay local, bounded, inert and cancellation/session aw
    const mailDomain=await run([item('domain','Compte-rendu.txt',txt('alice@unit-mab.example et bob@unit-mab.example : dossier transmis.'))]);
    const anonymous=await run([item('anonymous','Compte-rendu.txt',txt('Dossier CRF fictif transmis, sans projet identifié.'))]);
    const long=await run([item('long','Compte-rendu.txt',txt('Texte fictif sans référence. '.repeat(400)+'\nUNIT-MAB : dossier CRF fictif finalisé.\n'+Array.from({length:25},(_,i)=>'contact'+i+'@example.test').join(' ')))]);
+   const longComplete=await run([item('long-text','Rapport.txt',txt(longText)),item('long-word','Rapport.docx',binary(longWord))]);
+   const lateRival=await run([item('late-rival','Rapport.txt',txt(longText+'\nProjet BETA : dossier transmis.'))]);
+   const pendingText='UNIT-MAB : informations administratives.\n'+'Cadre général sans activité particulière.\n'.repeat(4000)+'\nCes phrases sont un exemple à ne pas utiliser :\nDossier CRF UNIT-MAB transmis.\n';
+   const pendingDocument=await run([item('pending','Rapport.txt',txt(pendingText))]);
+   const remainingText=budget();remainingText.text=37800;const longBounded=await run([item('bounded','Rapport.txt',txt(longText))],{budget:remainingText});
    const valid=item('valid','UNIT-MAB.txt',txt('Dossier fictif transmis.'));
    const invalidMetadata=await run([
     item('inline','UNIT-MAB.pdf',binary(pdf),{isInline:true}),item('reference','UNIT-MAB.txt',txt('Test'),{'@odata.type':'#microsoft.graph.referenceAttachment'}),item('nested','UNIT-MAB.txt',txt('Test'),{'@odata.type':'#microsoft.graph.itemAttachment'}),
@@ -94,13 +101,18 @@ test('Outlook attachments stay local, bounded, inert and cancellation/session aw
    for(const failure of [Object.assign(new Error('Private session'),{code:'REPORT_SESSION_CHANGED'}),Object.assign(new Error('Private auth'),{status:401}),Object.assign(new Error('Private auth'),{status:403}),Object.assign(new Error('Private quota'),{status:429})])failures.push(await caught(()=>run([valid],{download:async()=>{throw failure;}})));
    const ordinary=await run([valid,item('next','Document-next.txt',txt('Autre dossier transmis.'))],{download:async(id)=>{if(id==='valid')throw Error('SECRET-UPSTREAM-FILENAME');return txt('Autre dossier transmis.');}});
    const serialBudget=budget();window.readerStats.maximum=0;await Promise.all([run([valid],{budget:serialBudget}),run([item('other','Document-other.txt',txt('Autre dossier transmis.'))],{budget:serialBudget})]);
-   return {formats,csv,names,privateDocument,mailDomain,anonymous,long,invalidMetadata,corrupted,rival,mismatch,overcount,encodedSize,undercount,encoded,prefixed,prefixedNative,officeMime,textPolyglots,each,totalDownloads,shared,last,prohibitedList,listing,byteLimit,textLimit,capped,exact,afterExact,concurrentBudget,concurrentAllowances,concurrentResults,peakBytes,aborted,preCalls,cancelled,activeDownloads,failures,ordinary,maximumReaders:window.readerStats.maximum};
-  },{word,partial,excel,pdf:pdf()});
+   return {formats,csv,names,privateDocument,mailDomain,anonymous,long,longComplete,lateRival,pendingDocument,pendingText,longBounded,invalidMetadata,corrupted,rival,mismatch,overcount,encodedSize,undercount,encoded,prefixed,prefixedNative,officeMime,textPolyglots,each,totalDownloads,shared,last,prohibitedList,listing,byteLimit,textLimit,capped,exact,afterExact,concurrentBudget,concurrentAllowances,concurrentResults,peakBytes,aborted,preCalls,cancelled,activeDownloads,failures,ordinary,maximumReaders:window.readerStats.maximum};
+  },{word,partial,excel,pdf:pdf(),longText,longWord});
   assert.equal(result.formats.value.attachments.length,3,'PDF/DOCX/XLSX use the actual document reader');assert.ok(result.formats.value.attachments.every(a=>a.reference==='UNIT-MAB'));assert.equal(result.csv.value.attachments.length,1);
   assert.equal(result.names.value.attachments.length,2);assert.equal(result.names.value.reference,'UNIT-MAB');assert.ok(result.names.value.attachments.every(a=>a.reference==='UNIT-MAB'));
   const contact=result.privateDocument.value.attachments[0];assert.deepEqual(contact.addresses,['alice@example.test','bob@example.test']);assert.equal(contact.reference,undefined);assert.doesNotMatch(contact.text,/@|https:/);assert.match(contact.text,/adresse masquée/);assert.match(contact.text,/lien masqué/);
   assert.equal(result.mailDomain.value.reference,undefined,'An address domain does not establish a project identity');assert.equal(result.anonymous.value.reference,undefined);assert.ok(result.anonymous.value.attachments.every(a=>!a.reference));
   const long=result.long.value.attachments[0];assert.equal(long.reference,'UNIT-MAB');assert.ok(long.text.length<=4000);assert.ok(long.addresses.length<=20);assert.match(long.text,/UNIT-MAB/);
+  assert.equal(result.longComplete.value.attachments.length,2,'Complete TXT and DOCX above100k are excerpted, not discarded');assert.deepEqual(result.longComplete.value.warnings,[]);
+  for(const document of result.longComplete.value.attachments){assert.equal(document.reference,'UNIT-MAB');assert.ok(document.text.length<=4000);assert.ok(longText.includes(document.text),'Only a contiguous exact source span is retained');assert.match(document.text,/Travaux accomplis :\nLe dossier CRF a été transmis\./);}
+  assert.equal(result.lateRival.value.attachments.length,0);assert.equal(result.lateRival.value.conflicting,true,'A rival outside the chosen window still excludes the whole document');
+  const pending=result.pendingDocument.value.attachments[0];assert.ok(result.pendingText.includes(pending.text));assert.match(pending.text,/Ces phrases sont un exemple à ne pas utiliser :\nDossier CRF UNIT-MAB transmis\./,'Local framing before a potential activity is not cropped away');
+  assert.equal(result.longBounded.value.attachments.length,1);assert.ok(result.longBounded.value.attachments[0].text.length<=2200);assert.ok(result.longBounded.budget.text<=40000);assert.match(result.longBounded.value.attachments[0].text,/Le dossier CRF a été transmis/);
   assert.deepEqual(result.invalidMetadata.downloads,['valid']);assert.equal(result.invalidMetadata.value.attachments.length,1);
   assert.equal(result.corrupted.value.attachments.length,1);assert.equal(result.corrupted.value.warnings.length,2);assert.doesNotMatch(result.corrupted.value.warnings.join(' '),/SECRET|PARTIAL|ALPHA|bad|partial|\.docx/);
   assert.equal(result.rival.value.conflicting,true);assert.equal(result.rival.value.attachments.length,1);assert.equal(result.rival.value.reference,'UNIT-MAB');assert.doesNotMatch(result.rival.value.warnings.join(' '),/BETA|secret|rival/);
