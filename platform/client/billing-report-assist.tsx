@@ -8,7 +8,7 @@ import {connectReportOutlook,disconnectReportOutlook,reportOutlookConnection,sea
 import type {ReportOutlookProgress} from './billing-report-outlook';
 import {loadReportFolder,reportFolderSources} from './billing-report-local';
 import type {ReportLocalDocument} from './billing-report-local';
-import {analyzeReportRows} from './billing-report-batch';
+import {analyzeReportRows,reportRequestTimedOut} from './billing-report-batch';
 import {Field} from './billing-fields';
 import {OutlookIcon} from './outlook-icon';
 import './billing-report-assist.css';
@@ -180,7 +180,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
   const controller=new AbortController(),{signal}=controller;
  operation.current=controller;setRunning(true);setProgress({label:mailbox.account?'Préparation de la recherche Outlook…':'Recherche des éléments du dossier…'});
   const issues:string[]=[],warnings:string[]=[],failed=new Set<string>();
-  const submitted=new Set<string>();
+  const submitted=new Set<string>(),locallyReviewed=new Set<string>();
   const projectLeads=new Map<string,ReportDraftLead>();
   let analyzed=0,withSuggestions=0,recovered=false,screened=0;
   try{
@@ -191,20 +191,26 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     documents.length?reportFolderSources(documents,target,signal):Promise.resolve([])
    ]);
    if(signal.aborted)return;
-   const matching=reads.flatMap(read=>{
+   const matching=reads.flatMap((read,index)=>{
     if(read.status==='fulfilled')return read.value;
+    if(index===0&&reportRequestTimedOut(read.reason)){
+     issues.push('La lecture Outlook a dépassé son délai avant de pouvoir restituer les sources. Vous pouvez relancer la recherche.');return [];
+    }
     issues.push(message(read.reason,'Une source n’a pas pu être lue.'));return [];
    });
    if(!matching.length){
-    if(!issues.length)setNotice('Aucune source trouvée pour '+target.project+' sur cette période.');
+    if(!issues.length)setNotice(warnings.some(warning=>warning.startsWith('La durée maximale'))
+     ?'La recherche a atteint son délai avant de trouver un extrait exploitable pour '+target.project+'. Vous pouvez la relancer.'
+     :'Aucune source trouvée pour '+target.project+' sur cette période.');
     setProgress(null);return;
    }
    setSources(matching);
    const complete=(completed:number,total:number)=>setProgress({label:'Analyse des interventions · '+completed+' sur '+total,completed,total});
    await analyzeReportRows({
     rows:labelled,scope:target,sources:matching,transport,signal,onProgress:complete,
-    onAnalysis:({sourceIds,diagnostics,leads})=>{
+    onAnalysis:({sourceIds,localSourceIds,diagnostics,leads})=>{
      for(const id of sourceIds)submitted.add(id);
+     for(const id of localSourceIds||[])locallyReviewed.add(id);
      screened+=diagnostics?.sources??sourceIds.length;
      if(diagnostics?.mode==='evidence'&&diagnostics.evidenceAccepted>0)recovered=true;
      if(leads?.length){
@@ -233,15 +239,16 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
    const attachmentSummary=attachments===1?'1 extrait de pièce jointe trouvé':attachments?attachments+' extraits de pièces jointes trouvés':'';
    const found=[emails&&(emails===1?'1 e-mail trouvé':emails+' e-mails trouvés'),
     excerpts&&(excerpts===1?'1 extrait du dossier trouvé':excerpts+' extraits du dossier trouvés'),attachmentSummary].filter(Boolean).join(' · ');
-   const transmitted=submitted.size===1?'1 extrait transmis à l’analyse.':submitted.size?submitted.size+' extraits transmis à l’analyse.':'Aucun extrait transmis à l’analyse.';
-   const emptyReason=!submitted.size?'Aucun extrait exploitable n’a été sélectionné.':!screened?'Les extraits transmis ont été écartés avant l’analyse.':'Les extraits examinés n’ont pas permis d’établir un travail effectué.';
+   const transmitted=submitted.size===1?'1 extrait transmis à l’analyse.':submitted.size?submitted.size+' extraits transmis à l’analyse.':locallyReviewed.size?'':'Aucun extrait transmis à l’analyse.';
+   const localSummary=locallyReviewed.size?'L’analyse IA a dépassé son délai. '+(locallyReviewed.size===1?'1 extrait examiné localement.':locallyReviewed.size+' extraits examinés localement.'):'';
+   const emptyReason=locallyReviewed.size?'Aucune piste exploitable dans les extraits examinés.':!submitted.size?'Aucun extrait exploitable n’a été sélectionné.':!screened?'Les extraits transmis ont été écartés avant l’analyse.':'Les extraits examinés n’ont pas permis d’établir un travail effectué.';
    const leadSummary=projectLeads.size===1?'1 piste sourcée à vérifier.':projectLeads.size?projectLeads.size+' pistes sourcées à vérifier.':'';
    const summary=withSuggestions
     ?'Propositions prêtes pour '+withSuggestions+(withSuggestions===1?' intervention.':' interventions.')
     :leadSummary?'':'Aucune proposition retenue pour '+target.project+'. '+emptyReason;
    const skipped=missing===1?' 1 intervention sans intitulé ignorée.':missing?' '+missing+' interventions sans intitulé ignorées.':'';
    const errors=failed.size===1?' 1 intervention en erreur.':failed.size?' '+failed.size+' interventions en erreur.':'';
-   setNotice([found+'.',transmitted,summary,leadSummary].filter(Boolean).join(' ')+(recovered?' Travaux repérés directement dans les extraits.':'')+skipped+errors);
+   setNotice([found+'.',transmitted,localSummary,summary,leadSummary].filter(Boolean).join(' ')+(recovered?' Travaux repérés directement dans les extraits.':'')+skipped+errors);
   }catch(e){
    if(!signal.aborted){
     issues.push(message(e,'L’analyse a été interrompue.'));

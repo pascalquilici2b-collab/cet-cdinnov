@@ -27,6 +27,7 @@ interface Address {emailAddress?:{address?:string;name?:string};}
 interface Message {id:string;subject?:string;parentFolderId?:string;isDraft?:boolean;receivedDateTime?:string;sentDateTime?:string;conversationId?:string;hasAttachments?:boolean;from?:Address;sender?:Address;toRecipients?:Address[];ccRecipients?:Address[];body?:{contentType?:string;content?:string};uniqueBody?:{contentType?:string;content?:string};}
 interface Folder {id:string;displayName?:string;childFolderCount?:number;}
 const states=new WeakMap<Transport,State>();
+const sessionFlights=new WeakMap<Transport,{state:State;revision:number;promise:ReturnType<Transport['session']>}>();
 const normalize=(value:string)=>value.trim().toLowerCase();
 let initializing:Promise<void>|undefined,initialized=false;
 const initialize=()=>initializing||=(client.initialize().then(()=>{initialized=true;}));
@@ -41,7 +42,15 @@ function abortable<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
 }
 async function guard(transport:Transport,state:State,revision:number,signal:AbortSignal){
  signal.throwIfAborted();if(states.get(transport)!==state||state.revision!==revision)throw changed();
- const session=await abortable(transport.session(),signal);
+ let flight=sessionFlights.get(transport);
+ if(!flight||flight.state!==state||flight.revision!==revision){
+  flight={state,revision,promise:Promise.resolve().then(()=>transport.session())};sessionFlights.set(transport,flight);
+  const current=flight,clear=()=>{if(sessionFlights.get(transport)===current)sessionFlights.delete(transport);};
+  void flight.promise.then(clear,clear);
+ }
+ // Only simultaneous checks share an in-flight HTTP request. No result or TTL
+ // cache survives its settlement, and each subscriber keeps its own cancellation.
+ const session=await abortable(flight.promise,signal);
  if(normalize(session.email)!==state.email||states.get(transport)!==state||state.revision!==revision){state.revision++;state.connection=undefined;throw changed();}
 }
 async function bytes(response:Response,signal:AbortSignal,maximum:number,binary=false):Promise<Uint8Array>{
@@ -60,7 +69,12 @@ async function graph<T>(transport:Transport,state:State,revision:number,token:st
  await guard(transport,state,revision,signal);
  const timeout=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
  const response=await fetch(target.href,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',signal:timeout,headers:{Authorization:'Bearer '+token,Accept:binary?'application/octet-stream':'application/json',Prefer:'IdType="ImmutableId", outlook.body-content-type="text"'}});
- if(!response.ok){void response.body?.cancel().catch(()=>{});await guard(transport,state,revision,signal);if(response.status===401)state.connection=undefined;throw Object.assign(new Error(response.status===401?'Reconnectez votre compte Outlook pour lire vos messages.':response.status===403?'Microsoft n’a pas autorisé Mail.Read pour ce compte. Votre organisation peut demander une autorisation administrateur.':response.status===429?'Outlook est momentanément occupé. Réessayez dans quelques instants.':'La lecture Outlook n’a pas abouti. Réessayez.'),{status:response.status});}
+ if(!response.ok){
+  void response.body?.cancel().catch(()=>{});if(states.get(transport)!==state||state.revision!==revision)throw changed();if(response.status===401)state.connection=undefined;
+  const error=Object.assign(new Error(response.status===401?'Reconnectez votre compte Outlook pour lire vos messages.':response.status===403?'Microsoft n’a pas autorisé Mail.Read pour ce compte. Votre organisation peut demander une autorisation administrateur.':response.status===429?'Outlook est momentanément occupé. Réessayez dans quelques instants.':'La lecture Outlook n’a pas abouti. Réessayez.'),{status:response.status});
+  if([401,403,404,410].includes(response.status))throw error;
+  await guard(transport,state,revision,signal);throw error;
+ }
  const raw=await bytes(response,timeout,binary?Math.min(5*1024*1024,maximumBytes):1_000_000,binary),data=binary?raw:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));await guard(transport,state,revision,signal);return data as T;
 }
 function profileAliases(profile:Profile){
@@ -210,6 +224,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  const get=<T>(path:string)=>graph<T>(transport,state,revision,token,path,signal);
  const blockedConversations=new Set<string>(),blockedPairs=new Set<string>(),folderReferences=new Map<string,string>(),original=new Set<string>(),readIds=new Set<string>();
  const records:{message:Message;source:ReportSource;reference?:string;ambiguous:boolean;attachments:Awaited<ReturnType<typeof readReportAttachments>>['attachments']}[]=[];
+ const unavailable=new Set<string>();
  const attachmentBudget=createReportAttachmentBudget();
  const fatal=sessionFailure;
  const optional=async(label:string,work:()=>Promise<void>)=>{try{await work();}catch(error){if(signal.aborted||fatal(error))throw error;warn(label);}};
@@ -223,19 +238,30 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   candidates.set(message.id,message);
  };
  const dateFilter='(receivedDateTime ge '+shiftDay(scope.start,-1)+'T00:00:00Z and receivedDateTime lt '+shiftDay(scope.end,2)+'T00:00:00Z) or (sentDateTime ge '+shiftDay(scope.start,-1)+'T00:00:00Z and sentDateTime lt '+shiftDay(scope.end,2)+'T00:00:00Z)';
- const read=async(candidate:Message)=>{
-  const message=await get<Message>('/me/messages/'+encodeURIComponent(candidate.id)+'?'+new URLSearchParams({'$select':select+',body,uniqueBody'}));
-  if(message.id!==candidate.id||!eligible(message))return;
-  const kind=direction(message),stamp=instant(kind==='sent'?message.sentDateTime:message.receivedDateTime),text=messageText(message),title=plain(message.subject||'Message Outlook').slice(0,300),date=stamp?billingToday(new Date(stamp)):'';
-  if(!date||date<scope.start||date>scope.end)return;
+ const retain=async(message:Message,text:string,metadataOnly=false)=>{
+  if(metadataOnly&&unavailable.has(message.id))return;
+  const discard=()=>{if(!metadataOnly)unavailable.add(message.id);const index=records.findIndex(record=>record.message.id===message.id);if(index>=0)records.splice(index,1);};
+  if(!eligible(message)){discard();return;}
+  const kind=direction(message),stamp=instant(kind==='sent'?message.sentDateTime:message.receivedDateTime),title=plain(message.subject||'Message Outlook').slice(0,300),date=stamp?billingToday(new Date(stamp)):'';
+  if(!date||date<scope.start||date>scope.end){discard();return;}
   let ambiguous=hasConflictingReportProject(scope,title+'\n'+text);
   const direct=projectReference(scope,title+'\n'+text);
-  if(ambiguous){markRival(message);if(!direct)return;}
-  const from=message.from?.emailAddress,sender=[from?.name?.trim(),from?.address?.trim()].filter(Boolean).join(' · ').slice(0,300);
-  const source:ReportSource={id:await sourceId(owner.profileId,message.id),kind:'mail',direction:kind,title,text,date,...(sender?{sender}:{}),...(instant(message.sentDateTime)?{sentAt:instant(message.sentDateTime)}:{})};
+  if(ambiguous&&!metadataOnly)unavailable.add(message.id);
+  if(ambiguous){markRival(message);if(!direct||metadataOnly){discard();return;}}
   const folder=!ambiguous&&message.parentFolderId?folderReferences.get(message.parentFolderId):undefined,reference=direct||folder;
+  if(metadataOnly&&(!reportSubjectHasWorkTopic(title)||!reference))return;
+  const from=message.from?.emailAddress,sender=[from?.name?.trim(),from?.address?.trim()].filter(Boolean).join(' · ').slice(0,300);
+  const id=records.find(record=>record.message.id===message.id)?.source.id||await sourceId(owner.profileId,message.id);
+  const source:ReportSource={id,kind:'mail',direction:kind,title,text,date,...(sender?{sender}:{}),...(instant(message.sentDateTime)?{sentAt:instant(message.sentDateTime)}:{})};
   if(!direct&&reference)source.projectEvidence={kind:'folder',reference};
-  records.push({message,source,reference,ambiguous,attachments:[]});
+  const record={message,source,reference,ambiguous,attachments:[]};
+  const previous=records.findIndex(value=>value.message.id===message.id);
+  if(previous>=0)records[previous]=record;else if(records.length<REPORT_OUTLOOK_LIMITS.bodies)records.push(record);
+ };
+ const read=async(candidate:Message)=>{
+  const message=await get<Message>('/me/messages/'+encodeURIComponent(candidate.id)+'?'+new URLSearchParams({'$select':select+',body,uniqueBody'}));
+  if(message.id!==candidate.id){unavailable.add(candidate.id);const index=records.findIndex(record=>record.message.id===candidate.id);if(index>=0)records.splice(index,1);return;}
+  await retain(message,messageText(message));
  };
  const readAttachments=async(record:typeof records[number])=>{
   const {message}=record;
@@ -257,7 +283,19 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  const readBatch=async(selected:Message[])=>{
   if(!selected.length&&total!==undefined)return;
   total=readCount+selected.length;progress('reading',candidates.size);
-  for(let offset=0;offset<selected.length;offset+=4){const batch=selected.slice(offset,offset+4);for(const candidate of batch)readIds.add(candidate.id);await Promise.all(batch.map(read));readCount+=batch.length;sourceCount=records.filter(record=>record.reference).length;progress('reading',candidates.size);}
+  for(let offset=0;offset<selected.length;offset+=4){
+   const batch=selected.slice(offset,offset+4);for(const candidate of batch)readIds.add(candidate.id);
+   const results=await Promise.allSettled(batch.map(read));readCount+=batch.length;sourceCount=records.filter(record=>record.reference).length;
+   for(const result of results)if(result.status==='rejected'&&fatal(result.reason))throw result.reason;
+   for(let i=0;i<results.length;i++){
+    const result=results[i];if(result.status==='fulfilled')continue;
+    if([404,410].includes(statusOf(result.reason)||0)){unavailable.add(batch[i].id);const index=records.findIndex(record=>record.message.id===batch[i].id);if(index>=0)records.splice(index,1);}
+    else if(result.reason&&typeof result.reason==='object'&&'name'in result.reason&&result.reason.name==='TimeoutError')await retain(batch[i],'',true);
+    warn('Lecture partielle : certains corps de mails n’ont pas pu être lus ; les éléments vérifiés restent disponibles.');
+   }
+   signal.throwIfAborted();
+   sourceCount=records.filter(record=>record.reference).length;progress('reading',candidates.size);
+  }
  };
  try{
  for(const field of ['received','sent'] as const){
@@ -333,11 +371,18 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   await readAttachments(record);
  }
  }catch(error){
-  if(callerSignal?.aborted||fatal(error)||!deadline.aborted||!records.some(record=>record.reference))throw error;
-  warn('La durée maximale de recherche Outlook est atteinte ; seuls les éléments déjà lus sont proposés.');
+  if(callerSignal?.aborted||fatal(error))throw error;
+  for(const candidate of [...candidates.values()].sort(byActivity)){
+   if(records.length>=REPORT_OUTLOOK_LIMITS.bodies)break;
+   if(!records.some(record=>record.message.id===candidate.id))await retain(candidate,'',true);
+  }
+  if(!records.some(record=>record.reference))throw error;
+  warn(deadline.aborted?'La durée maximale de recherche Outlook est atteinte ; seuls les éléments déjà lus sont proposés.':'Lecture partielle : la collecte Outlook a été interrompue ; les éléments vérifiés restent disponibles.');
  }
- const finalSignal=deadline.aborted?(callerSignal?AbortSignal.any([callerSignal,AbortSignal.timeout(5000)]):AbortSignal.timeout(5000)):signal;
- await guard(transport,state,revision,finalSignal);
+ // Collection has its own deadline. Finalization must use the normal session
+ // transport timeout, not a five-second timer or an almost-expired Graph signal.
+ const finalSignal=callerSignal||new AbortController().signal;
+ finalSignal.throwIfAborted();if(states.get(transport)!==state||state.revision!==revision)throw changed();
  const conversations=new Map<string,string>(),pairs=new Map<string,{reference:string;messages:Set<string>}>();
  const documentAddresses=(values:string[])=>externalAddresses(values.map(address=>({emailAddress:{address}})),owner);
  for(const record of records)if(record.reference&&!record.ambiguous){
@@ -364,5 +409,6 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  }
  sourceCount=sources.length;total=readCount;
  // Deadline expiry may return verified partial results, never a caller/session cancellation.
+ const pending=sessionFlights.get(transport);if(pending?.state===state&&pending.revision===revision)sessionFlights.delete(transport);
  await guard(transport,state,revision,finalSignal);finalSignal.throwIfAborted();try{onProgress?.({phase:'complete',pages,candidates:candidates.size,read:readCount,sources:sourceCount,total});}catch{}finalSignal.throwIfAborted();return sources;
 }

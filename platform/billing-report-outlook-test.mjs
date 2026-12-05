@@ -12,10 +12,17 @@ const message=(id,extra={})=>({id,parentFolderId:'INBOX',isDraft:false,subject:'
 async function fixture(t,options={}){
  const auth={configs:[],popups:[],silent:[],cleared:[],value:result(alice),error:null,events:[]};let current=alice;
  globalThis.__reportOutlookTestAuth=auth;
- const compiled=await build({entryPoints:['platform/client/billing-report-outlook.ts'],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'synthetic-msal-only',setup(build){build.onResolve({filter:/^@azure\/msal-browser$/},()=>({path:'synthetic-msal',namespace:'synthetic'}));build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:`const auth=globalThis.__reportOutlookTestAuth;export class PublicClientApplication{constructor(config){auth.configs.push(config);}async initialize(){auth.events.push('initialized');}loginPopup(input){auth.popups.push(input);auth.events.push('popup');return auth.error?Promise.reject(auth.error):Promise.resolve(auth.value);}acquireTokenSilent(input){auth.silent.push(input);return Promise.resolve(auth.value);}async clearCache(input){auth.cleared.push(input);}}`,loader:'js'}));build.onLoad({filter:/billing-report-attachments\.ts$/},async args=>({contents:(await readFile(args.path,'utf8')).replace("'/marches/reader.mjs'",JSON.stringify(new URL('../marches/reader.mjs',import.meta.url).href)),loader:'ts'}));}}]});
+ const compiled=await build({entryPoints:['platform/client/billing-report-outlook.ts'],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'synthetic-msal-only',setup(build){build.onResolve({filter:/^@azure\/msal-browser$/},()=>({path:'synthetic-msal',namespace:'synthetic'}));build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:`const auth=globalThis.__reportOutlookTestAuth;export class PublicClientApplication{constructor(config){auth.configs.push(config);}async initialize(){auth.events.push('initialized');}loginPopup(input){auth.popups.push(input);auth.events.push('popup');return auth.error?Promise.reject(auth.error):Promise.resolve(auth.value);}acquireTokenSilent(input){auth.silent.push(input);return Promise.resolve(auth.value);}async clearCache(input){auth.cleared.push(input);}}`,loader:'js'}));build.onLoad({filter:/billing-report-outlook\.ts$/},async args=>{
+  if(!options.timing)return;
+  let contents=await readFile(args.path,'utf8');
+  if(options.timing.collection)contents=contents.replace('AbortSignal.timeout(60000)','AbortSignal.timeout('+options.timing.collection+')');
+  if(options.timing.request)contents=contents.replace('AbortSignal.timeout(20000)','AbortSignal.timeout('+options.timing.request+')');
+  if(options.timing.final)contents=contents.replaceAll('AbortSignal.timeout(5000)','AbortSignal.timeout('+options.timing.final+')');
+  return {contents,loader:'ts'};
+ });build.onLoad({filter:/billing-report-attachments\.ts$/},async args=>({contents:(await readFile(args.path,'utf8')).replace("'/marches/reader.mjs'",JSON.stringify(new URL('../marches/reader.mjs',import.meta.url).href)),loader:'ts'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text+'\n// '+randomUUID()).toString('base64'));
  const calls=[],bodies=[],folders={drafts:'DRAFTS',junkemail:'JUNK',deleteditems:'TRASH',outbox:'OUTBOX',sentitems:'SENT'};
- const transport={session:async()=>{auth.events.push('session');return {email:current};}};
+ const transport={session:async()=>{auth.events.push('session');await options.session?.({calls,auth,email:current,setUser:value=>{current=value;}});return {email:current};}};
  t.mock.method(globalThis,'fetch',async(target,init)=>{
   const url=new URL(target);calls.push({url,init});assert.equal(url.origin,'https://graph.microsoft.com');assert.ok(/^\/v1\.0\/me(?:\/|$)/.test(url.pathname));assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');assert.ok(init.headers.Authorization.startsWith('Bearer TOKEN-PRIVATE-'));
   if(url.pathname==='/v1.0/me'){const email=init.headers.Authorization.slice('Bearer TOKEN-PRIVATE-'.length);return Response.json(options.profile?options.profile(email):profile(email));}
@@ -329,4 +336,98 @@ test('precise work topics in empty mail bodies remain scoped evidence without fa
  const h=await fixture(t,{folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?[{id:'PROJECT',displayName:'ALFA-26'}]:[]}),folderMessages:url=>inPeriod(url,records),body:id=>Response.json(records.find(record=>record.id===id))});
  await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope);
  assert.deepEqual(sources.map(source=>source.title).sort(),['CRF semestre 4','Rendicontazione']);assert.ok(sources.every(source=>source.text===''&&source.direction==='received'&&source.date==='2026-04-01'&&source.projectEvidence?.kind==='folder'));assert.ok(!h.bodies.includes('OUTSIDE'));
+});
+
+const waitForAbort=init=>new Promise((_,reject)=>{
+ const hold=setTimeout(()=>reject(new Error('Synthetic abort was not propagated')),1500);
+ const aborted=()=>{clearTimeout(hold);reject(init.signal.reason);};
+ if(init.signal.aborted)aborted();else init.signal.addEventListener('abort',aborted,{once:true});
+});
+const lastIsComplement=calls=>{const url=calls.at(-1)?.url;return url?.pathname==='/v1.0/me/messages'&&url.searchParams.has('$filter');};
+const directPage=url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[message('DIRECT')]:[]});
+
+test('collection expiry with verified bodies permits one fresh final session HTTP check at its normal duration',async t=>{
+ let finalChecks=0;const warnings=[],progress=[];
+ const h=await fixture(t,{timing:{collection:80,final:5},page:directPage,complement:(_,init)=>waitForAbort(init),session:async({calls})=>{
+  if(lastIsComplement(calls)){finalChecks++;await new Promise(resolve=>setTimeout(resolve,30));}
+ }});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope,undefined,value=>progress.push(value),value=>warnings.push(value));
+ assert.equal(sources.length,1);assert.equal(finalChecks,1,'Finalization performs one new session validation, not two checks under one five-second timer');assert.ok(warnings.some(value=>value.includes('durée maximale')));assert.equal(progress.at(-1).phase,'complete');
+});
+
+test('a collection deadline that expires after the try cannot cancel final session validation',async t=>{
+ let postComplement=0;const warnings=[];
+ const h=await fixture(t,{timing:{collection:60,final:5},page:directPage,session:async({calls})=>{
+  if(lastIsComplement(calls)&&++postComplement===2)await new Promise(resolve=>setTimeout(resolve,90));
+ }});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value));
+ assert.equal(sources.length,1);assert.equal(postComplement,2,'One check completes the Graph response and one fresh check finalizes the result');assert.deepEqual(warnings,[],'A finished collection is not reported as incomplete merely because its obsolete timer fires during finalization');
+});
+
+test('an aborted collection session flight is never reused as the final identity check',async t=>{
+ let postComplement=0,release;const h=await fixture(t,{timing:{collection:70,final:5},page:directPage,session:({calls})=>{
+  if(lastIsComplement(calls)&&++postComplement===1)return new Promise(resolve=>{release=resolve;});
+ }});
+ await h.connect();try{const sources=await h.api.searchReportOutlook(h.transport,scope);assert.equal(sources.length,1);assert.equal(postComplement,2);assert.equal(typeof release,'function');}finally{release?.();}
+});
+
+test('caller cancellation or identity change during the slow final check cannot publish preserved sources',async t=>{
+ for(const mode of ['cancel','session']){
+  const controller=new AbortController(),progress=[];
+  const h=await fixture(t,{timing:{collection:60,final:5},page:directPage,complement:(_,init)=>waitForAbort(init),session:async({calls,setUser})=>{
+   if(!lastIsComplement(calls))return;
+   if(mode==='cancel')setTimeout(()=>controller.abort(new Error('Cancelled during final session')),5);
+   await new Promise(resolve=>setTimeout(resolve,20));if(mode==='session')setUser(bob);
+  }});
+  await h.connect();await assert.rejects(h.api.searchReportOutlook(h.transport,scope,controller.signal,value=>progress.push(value)),error=>mode==='cancel'?error===controller.signal.reason:error.code==='REPORT_SESSION_CHANGED');assert.ok(!progress.some(value=>value.phase==='complete'));
+ }
+});
+
+test('one slow body cannot discard successful siblings; exact scoped topics stay empty unchecked evidence',async t=>{
+ const values=[message('GOOD'),message('SLOW',{subject:'ALFA-26 — CRF semestre 4'}),message('GENERIC',{subject:'Projet ALFA-26'})],warnings=[];
+ const h=await fixture(t,{timing:{collection:500,request:30},page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?values:[]}),body:(id,_,init)=>id==='GOOD'?Response.json(message(id)):waitForAbort(init)});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value));
+ assert.equal(sources.length,2);assert.ok(sources.some(source=>source.text.includes('vérifié')));assert.ok(sources.some(source=>source.title.includes('CRF semestre 4')&&source.text===''));assert.ok(!sources.some(source=>source.title==='Projet ALFA-26'&&source.text===''));assert.equal(h.bodies.length,3);assert.ok(warnings.some(value=>value.includes('corps de mails')));assert.ok(!warnings.some(value=>value.includes('durée maximale')));
+});
+
+test('a metadata page timeout recovers only previously validated exact project work topics without extra body requests',async t=>{
+ let pages=0;const h=await fixture(t,{timing:{collection:500,request:25},page:(url,init)=>{
+  if(++pages>1)return waitForAbort(init);
+  const next=new URL(url);next.searchParams.set('$skiptoken','slow');return Response.json({value:[message('TOPIC',{subject:'ALFA-26 — CRF semestre 4'}),message('GENERIC'),message('TRASH',{subject:'ALFA-26 — CRF',parentFolderId:'TRASH'}),message('LATE',{subject:'ALFA-26 — CRF',receivedDateTime:'2026-04-02T10:00:00Z'})],'@odata.nextLink':next.href});
+ }});
+ await h.connect();const warnings=[],sources=await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value));assert.equal(sources.length,1);assert.equal(sources[0].title,'ALFA-26 — CRF semestre 4');assert.equal(sources[0].text,'');assert.equal(h.bodies.length,0);assert.ok(warnings.some(value=>value.includes('collecte Outlook a été interrompue')));
+});
+
+test('authorization refusals beat a simultaneous collection expiry and no provisional source escapes',async t=>{
+ for(const status of [401,403]){
+  const h=await fixture(t,{timing:{collection:50},page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[message('DENIED',{subject:'ALFA-26 — CRF'}),message('GOOD')]:[]}),body:id=>id==='GOOD'?Response.json(message(id)):new Promise(resolve=>setTimeout(()=>resolve(Response.json({error:'fictitious'},{status})),65))});
+  await h.connect();await assert.rejects(h.api.searchReportOutlook(h.transport,scope),error=>error.status===status);
+ }
+});
+
+test('late404410and authoritative rival or out-of-period bodies cannot reappear through metadata recovery',async t=>{
+ const ids=['GOOD','RIVAL','LATE','GENERIC','MISSING','GONE'];
+ const h=await fixture(t,{timing:{collection:55},page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?ids.map(id=>message(id,{subject:'ALFA-26 — CRF semestre 4'})):[]}),body:id=>{
+  if(id==='MISSING'||id==='GONE')return new Promise(resolve=>setTimeout(()=>resolve(Response.json({error:'fictitious'},{status:id==='MISSING'?404:410})),70));
+  if(id==='RIVAL')return Response.json(message(id,{subject:'CRF semestre 4',uniqueBody:{contentType:'text',content:'Projet BETA-99 : dossier transmis.'}}));
+  if(id==='LATE')return Response.json(message(id,{receivedDateTime:'2026-04-02T10:00:00Z'}));
+  if(id==='GENERIC')return Response.json(message(id,{subject:'Information',uniqueBody:{contentType:'text',content:'Message sans projet.'}}));
+  return Response.json(message(id,{subject:'ALFA-26 — CRF valide'}));
+ }});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,{...scope,otherTerms:['BETA-99']});assert.equal(sources.length,1);assert.equal(sources[0].title,'ALFA-26 — CRF valide');assert.equal(h.bodies.length,6);
+});
+
+test('only simultaneous session requests coalesce; the four-body batch still validates both sides without a TTL cache',async t=>{
+ const controller=new AbortController();let phase='',batchChecks=0,totalChecks=0;
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?Array.from({length:4},(_,i)=>message('B'+i)):[]}),session:async()=>{
+  totalChecks++;if(phase==='reading'){batchChecks++;await new Promise(resolve=>setTimeout(resolve,5));}
+ }});
+ await h.connect();await assert.rejects(h.api.searchReportOutlook(h.transport,scope,controller.signal,value=>{phase=value.phase;if(value.phase==='reading'&&value.read===4)controller.abort(new Error('Batch checked'));}),error=>error===controller.signal.reason);
+ assert.equal(h.bodies.length,4);assert.equal(batchChecks,2,'Four before/after checks share only two strictly simultaneous HTTP flights');assert.ok(totalChecks>batchChecks+5,'Sequential identity and page checks still issue fresh validations');
+});
+
+test('a delayed401from an earlier search cannot clear a newly connected Outlook identity',async t=>{
+ let release;const h=await fixture(t,{page:directPage,body:()=>new Promise(resolve=>{release=()=>resolve(Response.json({error:'fictitious'},{status:401}));})});
+ await h.connect();const old=h.api.searchReportOutlook(h.transport,scope);while(!release)await new Promise(resolve=>setImmediate(resolve));
+ await h.api.connectReportOutlook(h.transport);release();await assert.rejects(old,error=>error.code==='REPORT_SESSION_CHANGED');assert.deepEqual(await h.api.reportOutlookConnection(h.transport),{email:alice});
 });
