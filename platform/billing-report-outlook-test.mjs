@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {outlookConfig} from './microsoft-outlook-config.ts';
 const alice='alice@example.test',bob='bob@example.test',scope={project:'ALFA-26',terms:['ALFA-26'],start:'2026-04-01',end:'2026-04-01',intervention:'CRF'};
 const result=email=>({accessToken:'TOKEN-PRIVATE-'+email,account:{homeAccountId:'account-'+email,tenantId:outlookConfig.tenantId,username:email},scopes:['User.Read','Mail.Read']});
@@ -11,7 +12,7 @@ const message=(id,extra={})=>({id,parentFolderId:'INBOX',isDraft:false,subject:'
 async function fixture(t,options={}){
  const auth={configs:[],popups:[],silent:[],cleared:[],value:result(alice),error:null,events:[]};let current=alice;
  globalThis.__reportOutlookTestAuth=auth;
- const compiled=await build({entryPoints:['platform/client/billing-report-outlook.ts'],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'synthetic-msal-only',setup(build){build.onResolve({filter:/^@azure\/msal-browser$/},()=>({path:'synthetic-msal',namespace:'synthetic'}));build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:`const auth=globalThis.__reportOutlookTestAuth;export class PublicClientApplication{constructor(config){auth.configs.push(config);}async initialize(){auth.events.push('initialized');}loginPopup(input){auth.popups.push(input);auth.events.push('popup');return auth.error?Promise.reject(auth.error):Promise.resolve(auth.value);}acquireTokenSilent(input){auth.silent.push(input);return Promise.resolve(auth.value);}async clearCache(input){auth.cleared.push(input);}}`,loader:'js'}));}}]});
+ const compiled=await build({entryPoints:['platform/client/billing-report-outlook.ts'],bundle:true,format:'esm',platform:'node',write:false,plugins:[{name:'synthetic-msal-only',setup(build){build.onResolve({filter:/^@azure\/msal-browser$/},()=>({path:'synthetic-msal',namespace:'synthetic'}));build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:`const auth=globalThis.__reportOutlookTestAuth;export class PublicClientApplication{constructor(config){auth.configs.push(config);}async initialize(){auth.events.push('initialized');}loginPopup(input){auth.popups.push(input);auth.events.push('popup');return auth.error?Promise.reject(auth.error):Promise.resolve(auth.value);}acquireTokenSilent(input){auth.silent.push(input);return Promise.resolve(auth.value);}async clearCache(input){auth.cleared.push(input);}}`,loader:'js'}));build.onLoad({filter:/billing-report-attachments\.ts$/},async args=>({contents:(await readFile(args.path,'utf8')).replace("'/marches/reader.mjs'",JSON.stringify(new URL('../marches/reader.mjs',import.meta.url).href)),loader:'ts'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text+'\n// '+randomUUID()).toString('base64'));
  const calls=[],bodies=[],folders={drafts:'DRAFTS',junkemail:'JUNK',deleteditems:'TRASH',outbox:'OUTBOX',sentitems:'SENT'};
  const transport={session:async()=>{auth.events.push('session');return {email:current};}};
@@ -21,7 +22,10 @@ async function fixture(t,options={}){
   const folder=url.pathname.match(/^\/v1\.0\/me\/mailFolders\/(drafts|junkemail|deleteditems|outbox|sentitems)$/);
   if(folder)return Response.json({id:folders[folder[1]],childFolderCount:folder[1]==='deleteditems'?1:0});
   if(url.pathname==='/v1.0/me/mailFolders/TRASH/childFolders')return Response.json({value:[{id:'TRASH-CHILD',childFolderCount:0}]});
-  if(url.pathname==='/v1.0/me/messages')return options.page?options.page(url,init,{setUser:value=>{current=value;}}):Response.json({value:[]});
+  if(url.pathname==='/v1.0/me/mailFolders'||/^\/v1\.0\/me\/mailFolders\/[^/]+\/childFolders$/.test(url.pathname))return options.folders?options.folders(url,init):Response.json({value:[]});
+  if(/^\/v1\.0\/me\/mailFolders\/[^/]+\/messages$/.test(url.pathname))return options.folderMessages?options.folderMessages(url,init):Response.json({value:[]});
+  if(url.pathname==='/v1.0/me/messages')return url.searchParams.has('$search')?(options.page?options.page(url,init,{setUser:value=>{current=value;}}):Response.json({value:[]})):(options.complement?options.complement(url,init):Response.json({value:[]}));
+  const attachment=url.pathname.match(/^\/v1\.0\/me\/messages\/([^/]+)\/attachments(?:\/([^/]+)\/\$value)?$/);if(attachment)return options.attachments?options.attachments(decodeURIComponent(attachment[1]),attachment[2]?decodeURIComponent(attachment[2]):null,url,init,{setUser:value=>{current=value;}}):Response.json({value:[]});
   const match=url.pathname.match(/^\/v1\.0\/me\/messages\/([^/]+)$/);if(match){const id=decodeURIComponent(match[1]);bodies.push(id);return options.body?options.body(id,url,init,{setUser:value=>{current=value;}}):Response.json(message(id));}
   throw Error('Unexpected synthetic Graph path: '+url.pathname);
  });
@@ -112,10 +116,11 @@ test('progress reports actual validated pages, deduplicated candidates and compl
  }});
  await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope,undefined,value=>progress.push(value));
  assert.deepEqual(progress.slice(0,3).map(value=>value.phase),['identity','folders','search']);
- assert.deepEqual(progress.filter(value=>value.phase==='search'&&value.pages>0).map(value=>[value.stream,value.pages,value.candidates]),[['received',1,3],['received',2,6],['sent',3,6]]);
+ assert.deepEqual(progress.filter(value=>value.phase==='search'&&value.pages>0).map(value=>[value.stream,value.pages,value.candidates]),[['received',1,3],['received',2,6],['sent',3,6],[undefined,4,6]]);
  assert.deepEqual(progress.filter(value=>value.phase==='reading').map(value=>[value.read,value.total,value.sources]),[[0,6,0],[4,6,4],[6,6,5]]);
- assert.deepEqual(progress.at(-1),{phase:'complete',pages:3,candidates:6,read:6,sources:5,total:6});assert.equal(sources.length,5);assert.equal(h.bodies.length,6);
- for(const value of progress){assert.deepEqual(Object.keys(value).sort(),['phase','pages','candidates','read','sources',...('total' in value?['total']:[]),...('stream' in value?['stream']:[])].sort());if(value.phase!=='reading'&&value.phase!=='complete')assert.equal('total' in value,false);}
+ assert.deepEqual(progress.at(-1),{phase:'complete',pages:4,candidates:6,read:6,sources:5,total:6});assert.equal(sources.length,5);assert.equal(h.bodies.length,6);
+ for(const value of progress)assert.deepEqual(Object.keys(value).sort(),['phase','pages','candidates','read','sources',...('total' in value?['total']:[]),...('stream' in value?['stream']:[])].sort());
+ assert.ok(progress.slice(0,3).every(value=>!('total'in value)));assert.equal(progress.find(value=>value.phase==='search'&&value.pages===4).total,6,'The complement preserves the truthful count of bodies already read');
  assert.doesNotMatch(JSON.stringify(progress),/TOKEN-PRIVATE|example\.test|PRIVATE-DRAFT|ALFA|subject|sender/);
 });
 
@@ -128,7 +133,80 @@ test('progress-triggered cancellation prevents the next batch and never reports 
 });
 
 test('observer errors do not change search results, while invalid scopes and Graph failures never report completion',async t=>{
- const h=await fixture(t),progress=[];await h.connect();assert.deepEqual(await h.api.searchReportOutlook(h.transport,scope,undefined,value=>{progress.push(value);throw new Error('Broken UI observer');}),[]);assert.deepEqual(progress.at(-1),{phase:'complete',pages:2,candidates:0,read:0,sources:0,total:0});
+ const h=await fixture(t),progress=[];await h.connect();assert.deepEqual(await h.api.searchReportOutlook(h.transport,scope,undefined,value=>{progress.push(value);throw new Error('Broken UI observer');}),[]);assert.deepEqual(progress.at(-1),{phase:'complete',pages:3,candidates:0,read:0,sources:0,total:0});
  const invalid=[];await assert.rejects(h.api.searchReportOutlook(h.transport,{...scope,start:'2026-02-30'},undefined,value=>invalid.push(value)),/date/);assert.deepEqual(invalid,[]);
  const broken=await fixture(t,{page:()=>Response.json({error:'fictitious'},{status:403})}),failed=[];await broken.connect();await assert.rejects(broken.api.searchReportOutlook(broken.transport,scope,undefined,value=>failed.push(value)),error=>error.status===403);assert.deepEqual(failed.map(value=>value.phase),['identity','folders','search']);assert.ok(failed.every(value=>value.pages===0&&value.read===0&&value.sources===0));
+});
+
+const anonymous=(id,extra={})=>message(id,{subject:'Compte rendu de travail',uniqueBody:{contentType:'text',content:'Le dossier a été vérifié et transmis. Document entièrement fictif.'},...extra});
+const inPeriod=(url,values)=>{assert.match(url.searchParams.get('$filter'),/receivedDateTime ge 2026-03-31/);assert.match(url.searchParams.get('$filter'),/sentDateTime lt 2026-04-03/);return Response.json({value:values});};
+const pairHeaders={from:{emailAddress:{address:'partner.one@external.test'}},sender:{emailAddress:{address:'partner.one@external.test'}},toRecipients:[{emailAddress:{address:alice}},{emailAddress:{address:'partner.two@external.test'}}]};
+
+test('active folder pagination and safe descendants establish exact project evidence, including already-read originals',async t=>{
+ const records=new Map(['EARLY','FOLDER','CHILD'].map(id=>[id,anonymous(id,{parentFolderId:id==='FOLDER'?'PROJECT':'CHILD'})]));
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[records.get('EARLY')]:[]}),folders:url=>{
+  if(url.pathname.endsWith('/PROJECT/childFolders'))return Response.json({value:[{id:'CHILD',displayName:'Comptes rendus',childFolderCount:0}]});
+  assert.equal(url.pathname,'/v1.0/me/mailFolders');
+  if(url.searchParams.has('$skiptoken'))return Response.json({value:[{id:'TRASH',displayName:'ALFA-26',childFolderCount:1}]});
+  const next=new URL(url);next.searchParams.set('$skiptoken','next');return Response.json({value:[{id:'PROJECT',displayName:'ALFA‑26',childFolderCount:1},{id:'RIVAL',displayName:'BETA-99',childFolderCount:1}],'@odata.nextLink':next.href});
+ },folderMessages:url=>inPeriod(url,url.pathname.includes('/PROJECT/')?[records.get('FOLDER')]:[records.get('EARLY'),records.get('CHILD')]),body:id=>Response.json(records.get(id))});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,{...scope,otherTerms:['BETA-99']});
+ assert.equal(sources.length,3);assert.ok(sources.every(source=>source.projectEvidence?.kind==='folder'&&source.projectEvidence.reference==='ALFA-26'));
+ assert.equal(h.bodies.filter(id=>id==='EARLY').length,1);assert.ok(!h.calls.some(call=>call.url.pathname.includes('/RIVAL/')));assert.ok(!h.bodies.includes('TRASH'));
+ assert.doesNotMatch(JSON.stringify(sources.map(source=>source.projectEvidence)),/PROJECT|CHILD|TRASH|example\.test/);
+});
+
+test('bounded period complement reads real local attachment text and emits file evidence without sending Graph tokens or contact data',async t=>{
+ const bytes=new TextEncoder().encode('Projet ALFA-26 : le dossier CRF a été transmis. Contact : private.person@external.test');
+ const record=anonymous('ATTACH',{hasAttachments:true});
+ const h=await fixture(t,{complement:url=>inPeriod(url,[record,message('TRASH-PJ',{parentFolderId:'TRASH',hasAttachments:true})]),body:()=>Response.json(record),attachments:(id,attachment,url)=>{
+  assert.equal(id,'ATTACH');if(attachment){assert.equal(attachment,'file-one');return new Response(bytes);}
+  assert.ok(!url.searchParams.get('$select').includes('contentBytes'));return Response.json({value:[{id:'file-one',name:'ALFA-26 compte rendu.txt',contentType:'text/plain',size:bytes.length,isInline:false,'@odata.type':'#microsoft.graph.fileAttachment'}]});
+ }});
+ await h.connect();const progress=[],sources=await h.api.searchReportOutlook(h.transport,scope,undefined,value=>progress.push(value));
+ assert.equal(sources.length,2);assert.deepEqual(sources.map(source=>source.kind).sort(),['file','mail']);assert.ok(sources.every(source=>source.projectEvidence?.kind==='attachment'&&source.projectEvidence.reference==='ALFA-26'));
+ assert.ok(sources.every(source=>!source.text.includes('private.person@external.test')));assert.ok(progress.some(value=>value.phase==='attachments'));assert.ok(!h.bodies.includes('TRASH-PJ'));
+ assert.doesNotMatch(JSON.stringify(sources),/TOKEN-PRIVATE|file-one|\/attachments/);
+});
+
+test('conversation and recurring precise external pairs require strong independent anchors, never one correspondent or a domain',async t=>{
+ const records=new Map([
+  ['A1',message('A1',{...pairHeaders,conversationId:'thread-one'})],['A2',message('A2',{...pairHeaders,conversationId:'thread-two'})],
+  ['THREAD',anonymous('THREAD',{conversationId:'thread-one'})],['PAIR',anonymous('PAIR',{...pairHeaders,conversationId:'unrelated'})],
+  ['SINGLE',anonymous('SINGLE',{from:pairHeaders.from,sender:pairHeaders.sender})],['DOMAIN',anonymous('DOMAIN',{from:{emailAddress:{address:'other@external.test'}},toRecipients:[{emailAddress:{address:'someone@external.test'}}]})]
+ ]);
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[records.get('A1'),records.get('A2')]:[]}),complement:url=>inPeriod(url,[...records.values()].slice(2)),body:id=>Response.json(records.get(id))});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope);
+ assert.equal(sources.length,4);assert.ok(sources.some(source=>source.projectEvidence?.kind==='conversation'));assert.ok(sources.some(source=>source.projectEvidence?.kind==='correspondents'));
+ assert.doesNotMatch(JSON.stringify(sources.map(source=>source.projectEvidence)),/external\.test|thread|unrelated/);
+ const one=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[records.get('A1')]:[]}),complement:url=>inPeriod(url,[records.get('PAIR')]),body:id=>Response.json(records.get(id))});
+ await one.connect();assert.equal((await one.api.searchReportOutlook(one.transport,scope)).length,1,'One anchor, even with multiple recipients, cannot establish habitual pairs');
+});
+
+test('a rival subject blocks related conversations and address pairs before reading its body or attachments',async t=>{
+ const records=new Map([['A1',message('A1',{...pairHeaders,conversationId:'shared'})],['A2',message('A2',{...pairHeaders})],['PAIR',anonymous('PAIR',pairHeaders)],['THREAD',anonymous('THREAD',{conversationId:'shared'})],['RIVAL',anonymous('RIVAL',{...pairHeaders,subject:'Projet BETA-99',conversationId:'shared',hasAttachments:true})]]);
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[records.get('A1'),records.get('A2')]:[]}),complement:url=>inPeriod(url,[records.get('PAIR'),records.get('THREAD'),records.get('RIVAL')]),body:id=>Response.json(records.get(id)),attachments:()=>{throw Error('Rival attachment must not be read');}});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,{...scope,otherTerms:['BETA-99']});assert.equal(sources.length,2);assert.ok(!h.bodies.includes('RIVAL'));assert.ok(sources.every(source=>!source.projectEvidence));
+});
+
+test('exact address pairs inside a safe attachment can corroborate an anonymous message; conflicting attachment cannot inherit a folder',async t=>{
+ const records=new Map([['A1',message('A1',pairHeaders)],['A2',message('A2',pairHeaders)],['DOC',anonymous('DOC',{hasAttachments:true})],['MIXED',anonymous('MIXED',{parentFolderId:'PROJECT',hasAttachments:true})]]);
+ const contents={DOC:'Destinataires : partner.one@external.test et partner.two@external.test\nDossier fictif transmis.',MIXED:'Projet BETA-99 : dossier transmis.'};
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[records.get('A1'),records.get('A2')]:[]}),folders:url=>Response.json({value:url.pathname==='/v1.0/me/mailFolders'?[{id:'PROJECT',displayName:'ALFA-26'}]:[]}),folderMessages:url=>inPeriod(url,[records.get('MIXED')]),complement:url=>inPeriod(url,[records.get('DOC')]),body:id=>Response.json(records.get(id)),attachments:(id,attachment)=>{
+  const bytes=new TextEncoder().encode(contents[id]);return attachment?new Response(bytes):Response.json({value:[{id:'doc',name:'Compte rendu.txt',contentType:'text/plain',size:bytes.length,isInline:false,'@odata.type':'#microsoft.graph.fileAttachment'}]});
+ }});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,{...scope,otherTerms:['BETA-99']});assert.equal(sources.length,4);assert.equal(sources.filter(source=>source.projectEvidence?.kind==='correspondents').length,2);assert.ok(sources.some(source=>source.kind==='file'));assert.ok(sources.every(source=>!source.text.includes('@')&&!source.text.includes('BETA-99')));
+});
+
+test('optional expansion failures retain direct results while cancellation and session changes during attachment reads remain fatal',async t=>{
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[message('DIRECT')]:[]}),folders:()=>Response.json({error:'fictitious'},{status:503}),complement:()=>Response.json({error:'fictitious'},{status:429})});await h.connect();const warnings=[];assert.equal((await h.api.searchReportOutlook(h.transport,scope,undefined,undefined,value=>warnings.push(value))).length,1);assert.equal(warnings.length,2);
+ for(const change of ['session','cancel']){
+  const controller=new AbortController(),record=anonymous('ATTACH',{hasAttachments:true}),bytes=new TextEncoder().encode('Projet ALFA-26 : dossier transmis.');
+  const g=await fixture(t,{complement:url=>inPeriod(url,[record]),body:()=>Response.json(record),attachments:(_,attachment,__,init,control)=>{
+   if(!attachment)return Response.json({value:[{id:'doc',name:'ALFA-26 dossier.txt',contentType:'text/plain',size:bytes.length,isInline:false,'@odata.type':'#microsoft.graph.fileAttachment'}]});
+   if(change==='session'){control.setUser(bob);return new Response(bytes);}
+   return new Promise((_,reject)=>{init.signal.addEventListener('abort',()=>reject(init.signal.reason),{once:true});controller.abort(new Error('Cancelled during attachment'));});
+  }});
+  await g.connect();await assert.rejects(g.api.searchReportOutlook(g.transport,scope,controller.signal),error=>change==='session'?error.code==='REPORT_SESSION_CHANGED':error===controller.signal.reason);
+ }
 });
