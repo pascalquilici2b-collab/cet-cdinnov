@@ -19,10 +19,10 @@ const completed=(value:string)=>pastAction.test(normalizeReportIdentity(value));
 const recurring=(value:string)=>[...new Set(normalizeReportIdentity(value).match(/\b(?:crf|c1n|dossiers?)\b/g)||[])];
 function foreignProject(value:string,scope:ReportSearchScope){
  const allowed=[scope.project,...scope.terms].map(term=>normalizeReportIdentity(term).replace(/^projet /,''));
- const codes=[scope.project,...scope.terms].filter(term=>/[\p{Pd}\u2212]/u.test(term)).map(normalizeReportIdentity);
+ const codes=[scope.project,...scope.terms].filter(term=>/[\p{Pd}\u2212\u00ad]/u.test(term)).map(normalizeReportIdentity);
  // A quotation can mention another attached project code without the word
  // "projet". A genuine identity elsewhere in the source cannot validate it.
- for(const match of value.matchAll(/[\p{L}\p{N}]+(?:[\p{Pd}\u2212][\p{L}\p{N}]+)+/gu)){
+ for(const match of value.matchAll(/[\p{L}\p{N}]+(?:[\p{Pd}\u2212\u00ad][\p{L}\p{N}]+)+/gu)){
   const identity=normalizeReportIdentity(match[0]);
   if(!allowed.includes(identity)&&codes.some(code=>(' '+identity+' ').includes(' '+code+' ')))return true;
  }
@@ -57,7 +57,7 @@ function professional(text:string,scope:ReportSearchScope){
  // Personal names from mail signatures must not become report lines. Project
  // identities and the small set of business acronyms remain usable.
  if([...normalizeReportIdentity(text).matchAll(/\b(?:a|avec|par|pour)\s+([a-z]{2,})\s+([a-z]{2,})\b/g)].some(match=>!allowed.has(match[1])&&!allowed.has(match[2])))return false;
- return [...text.matchAll(/(?<![\p{L}\p{N}])[A-ZÀ-ÖØ-Þ][\p{L}\p{N}\p{Pd}\u2212]+/gu)].every(match=>allowed.has(normalizeReportIdentity(match[0])));
+ return [...text.matchAll(/(?<![\p{L}\p{N}])[A-ZÀ-ÖØ-Þ][\p{L}\p{N}\p{Pd}\u2212\u00ad]+/gu)].every(match=>allowed.has(normalizeReportIdentity(match[0])));
 }
 function reformulatedActivity(text:string,quotes:string[],scope:ReportSearchScope){
  const proof=quotes.filter(quote=>completed(quote)&&!uncertain(quote));if(!proof.length)return false;

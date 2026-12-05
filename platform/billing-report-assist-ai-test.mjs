@@ -96,7 +96,7 @@ test('configured hyphenated project identities survive professional formatting w
  const text='Préparation et transmission du dossier CRF du projet UNIT-MAB';
  assert.deepEqual(read([claim(text,source)]),[{text,sourceIds:[source.id],confirmed:false}]);
  const exact='Dossier CRF du projet UNIT-MAB transmis.',fileSource={...file,title:'Projet UNIT-MAB',text:exact};
- for(const separator of ['-','‑','–','−']){
+ for(const separator of ['-','‑','–','−','\u00ad']){
   const text=exact.replace('UNIT-MAB','UNIT'+separator+'MAB'),source={...fileSource,text};
   assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(text,source)]}},unitScope,[source]),[{text,sourceIds:[source.id],confirmed:true}]);
  }
@@ -104,7 +104,7 @@ test('configured hyphenated project identities survive professional formatting w
   const other={...fileSource,text:'Dossier CRF du projet '+wrong+' transmis.'};
   assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(other.text,other)]}},unitScope,[other]),[]);
  }
- for(const separator of ['-','‑','–','−']){
+ for(const separator of ['-','‑','–','−','\u00ad']){
   const text='Dossier CRF UNIT'+separator+'MAB'+separator+'2 transmis.',source={...fileSource,text:'Projet UNIT-MAB.\n'+text};
   assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(text,source,{evidence:[{sourceId:source.id,quote:text}]})]}},unitScope,[source]),[],'Another attached code is not allowed even alongside a genuine project identity');
   const quoted={...source,kind:'mail',direction:'sent',text:mail.text.replaceAll('ASTER','UNIT-MAB')+'\n'+text},nominal='Transmission du dossier CRF';
