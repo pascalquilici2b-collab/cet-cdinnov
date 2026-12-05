@@ -19,6 +19,13 @@ const completed=(value:string)=>pastAction.test(normalizeReportIdentity(value));
 const recurring=(value:string)=>[...new Set(normalizeReportIdentity(value).match(/\b(?:crf|c1n|dossiers?)\b/g)||[])];
 function foreignProject(value:string,scope:ReportSearchScope){
  const allowed=[scope.project,...scope.terms].map(term=>normalizeReportIdentity(term).replace(/^projet /,''));
+ const codes=[scope.project,...scope.terms].filter(term=>/[\p{Pd}\u2212]/u.test(term)).map(normalizeReportIdentity);
+ // A quotation can mention another attached project code without the word
+ // "projet". A genuine identity elsewhere in the source cannot validate it.
+ for(const match of value.matchAll(/[\p{L}\p{N}]+(?:[\p{Pd}\u2212][\p{L}\p{N}]+)+/gu)){
+  const identity=normalizeReportIdentity(match[0]);
+  if(!allowed.includes(identity)&&codes.some(code=>(' '+identity+' ').includes(' '+code+' ')))return true;
+ }
  for(const match of value.matchAll(/\bprojet[ \t]+([^\r\n:;!?]+)/gi)){
   const identity=normalizeReportIdentity(match[1].split(/\.(?:\s+|$)/)[0]);
   if(/^(?:de|du|des|d|en|ce|cet|cette|notre|votre|son|leur|concerne|europeen|global|pilote|actuel|commun)\b/.test(identity))continue;

@@ -107,7 +107,13 @@ test('configured hyphenated project identities survive professional formatting w
  for(const separator of ['-','‑','–','−']){
   const text='Dossier CRF UNIT'+separator+'MAB'+separator+'2 transmis.',source={...fileSource,text:'Projet UNIT-MAB.\n'+text};
   assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(text,source,{evidence:[{sourceId:source.id,quote:text}]})]}},unitScope,[source]),[],'Another attached code is not allowed even alongside a genuine project identity');
+  const quoted={...source,kind:'mail',direction:'sent',text:mail.text.replaceAll('ASTER','UNIT-MAB')+'\n'+text},nominal='Transmission du dossier CRF';
+  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(nominal,quoted,{confirmed:false,evidence:[{sourceId:quoted.id,quote:text}]})]}},unitScope,[quoted]),[],'Nominalizing cannot hide the attached foreign code in the quote');
+  const quote=quoted.text.split('\n')[0];
+  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(nominal,quoted,{evidence:[{sourceId:quoted.id,quote}]})]}},unitScope,[quoted]),[{text:nominal,sourceIds:[quoted.id],confirmed:false}],'The same message still supports its genuine project action');
  }
+ const prefixed='Dossier CRF X‑UNIT‑MAB transmis.',prefixSource={...fileSource,text:'Projet UNIT-MAB.\n'+prefixed};
+ assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim('Transmission du dossier CRF',prefixSource,{evidence:[{sourceId:prefixSource.id,quote:prefixed}]})]}},unitScope,[prefixSource]),[]);
  const contact={...source,text:'Dossier CRF du projet UNIT-MAB transmis par Jean-Dupont.'};
  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim(contact.text,contact)]}},unitScope,[contact]),[]);
 });
