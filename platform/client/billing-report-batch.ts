@@ -55,8 +55,8 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
  const targets=rows.map(({id,label})=>({id,label:label.trim()})).filter(row=>row.label);
  // Snapshot and project once. Private UI-only sender/timestamp data never enters
  // an API request, and edits during the run cannot change later row evidence.
- const pool:ReportSuggestionInput['sources']=[...new Map(sources.map(({id,kind,title,text,date,direction})=>[
-  id,{id,kind,title,text,date,...(direction?{direction}:{})}
+ const pool:ReportSuggestionInput['sources']=[...new Map(sources.map(({id,kind,title,text,date,direction,projectEvidence})=>[
+  id,{id,kind,title,text,date,...(direction?{direction}:{}),...(projectEvidence?{projectEvidence:{kind:projectEvidence.kind,reference:projectEvidence.reference}}:{})}
  ])).values()];
  let completed=0;
  const advance=()=>{signal.throwIfAborted();completed++;onProgress(completed,targets.length);signal.throwIfAborted();};
@@ -75,8 +75,8 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
     if(!Array.isArray(response?.suggestions))throw new Error('La réponse des suggestions est illisible. Vous pouvez réessayer cette intervention.');
     // A shifted excerpt leaves out the beginning of the source. Keep its
     // suggestions available for review without selecting them automatically.
-    const shifted=new Set(selected.filter(item=>item.shifted).map(({source})=>source.id));
-    suggestions=response.suggestions.map(item=>item.confirmed&&item.sourceIds.some(id=>shifted.has(id))?{...item,confirmed:false}:item);
+    const manual=new Set(selected.filter(item=>item.shifted||item.source.projectEvidence).map(({source})=>source.id));
+    suggestions=response.suggestions.map(item=>item.confirmed&&item.sourceIds.some(id=>manual.has(id))?{...item,confirmed:false}:item);
    }else suggestions=[];
   }catch(error){
    signal.throwIfAborted();

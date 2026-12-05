@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {blankDraft,blankDocumentDetails} from './billing-domain.ts';
-import {explicitReportDateRanges,reportDatesInText,scoreReportSource,sourceInReportScope,suggestReportScope,validateReportSearchScope} from './billing-report-scope.ts';
+import {explicitReportDateRanges,hasConflictingReportProject,projectReference,reportDatesInText,scoreReportSource,sourceInReportScope,suggestReportScope,validateReportSearchScope} from './billing-report-scope.ts';
 
 const project={id:'project-fict',name:'Projet Éole des îles',code:'EOLE-26',startDate:'2024-03-15',endDate:'2027-06-30',orders:[],archived:false,notes:''};
 const context={markets:[{id:'market-fict',projects:[project]}]};
@@ -105,4 +105,41 @@ test('ASCII and Unicode project-code separators preserve exact aliases without a
  }
  for(const title of ['PREUNIT-MAB','UNIT-MAB2','UNIT-MABX','UNIT-MABβ','βUNIT-MAB'])assert.equal(sourceInReportScope(target,source(title)),false,title);
  assert.equal(sourceInReportScope(target,source('Autre code UNIT‑MAB‑2','Travaux du projet UNIT-MAB transmis.')),true,'A separate exact target mention is still usable in mixed source text');
+});
+
+test('configured project name or code can verify a contextual link without a literal reference in body',()=>{
+ const target=validateReportSearchScope({project:'Unité Marine Appliquée',terms:['UNIT-MAB'],otherTerms:['Projet Boréal','BOR-52'],start:'2026-03-01',end:'2026-06-30',intervention:''});
+ assert.equal(projectReference(target,'Réunions · unité marine appliquée / S2'),'Unité Marine Appliquée');
+ assert.equal(projectReference(target,'Dossier UNIT‑MAB / Certificat'),'UNIT-MAB');
+ assert.equal(projectReference(target,'Dossier UNIT‑MAB‑2 / Certificat'),undefined);
+ const aliases={...target,project:'Horizon',terms:['Horizon maritime']};
+ assert.equal(projectReference(aliases,'Horizon maritime'),'Horizon maritime');
+ assert.equal(projectReference(aliases,'Réunions — Horizon maritime'),'Horizon maritime');
+ const source={title:'Suivi des pièces',text:'Nous avons transmis les documents administratifs.',date:'2026-06-30'};
+ const direct=scoreReportSource(target,{...source,title:'UNIT-MAB — suivi'}).score;
+ for(const kind of ['folder','attachment','conversation','correspondents']){
+  const contextual={...source,projectEvidence:{kind,reference:'UNIT-MAB'}};
+  assert.equal(sourceInReportScope(target,contextual),true);
+  assert.ok(scoreReportSource(target,contextual).score<direct);
+  assert.equal(sourceInReportScope(target,{...contextual,date:'2026-07-01'}),false);
+  for(const reference of ['UNIT-MAB-2','BOR-52','Dossier UNIT-MAB suivi','un contact']){
+   assert.equal(sourceInReportScope(target,{...contextual,projectEvidence:{kind,reference}}),false,reference);
+  }
+  for(const title of ['BOR-52 — accusé de réception','Projet : Éclair','Travaux du projet Boréal','Dossier UNIT‑MAB‑2']){
+   assert.equal(sourceInReportScope(target,{...contextual,title}),false,title);
+   assert.equal(hasConflictingReportProject(target,title),true,title);
+  }
+ }
+ assert.equal(hasConflictingReportProject(target,'Travaux du projet terminés.'),false);
+ assert.equal(hasConflictingReportProject(target,'Projet unité marine appliquée.'),false);
+ assert.equal(sourceInReportScope(target,{...source,sender:'UNIT-MAB',addresses:['correspondant@example.test']}),false);
+});
+
+test('linked projects expose other known aliases only as bounded conflicts',()=>{
+ const rival={...project,id:'rival',name:'Projet Boréal',code:'BOR-52'};
+ const selected=suggestReportScope(draft(),{markets:[{id:'market-fict',projects:[project,rival]}]}).scope;
+ assert.deepEqual(selected.otherTerms,['BOR-52','Projet Boréal']);
+ const valid=validateReportSearchScope({...scope,otherTerms:['EOLE-26','BOR-52','bor 52','dossier']});
+ assert.deepEqual(valid.otherTerms,['BOR-52']);
+ assert.throws(()=>validateReportSearchScope({...scope,otherTerms:Array(41).fill('BOR-52')}));
 });
