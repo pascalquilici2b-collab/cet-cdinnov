@@ -11,6 +11,12 @@ import {billingToday} from '../billing-quote-domain';
  * only GET /me is implemented here and no token leaves this module. */
 const client=new PublicClientApplication({auth:{clientId:outlookConfig.clientId,authority:'https://login.microsoftonline.com/'+outlookConfig.tenantId,redirectUri:outlookConfig.redirectUri},cache:{cacheLocation:'memoryStorage'},system:{popupBridgeTimeout:600000,loggerOptions:{loggerCallback:()=>{},piiLoggingEnabled:false}}});
 export const REPORT_OUTLOOK_LIMITS={pagesPerStream:4,pageSize:25,bodies:40,text:4000};
+/** Observed work only: total is known after selecting the bounded body batch.
+ * No mailbox identity, message metadata or content is passed to the observer. */
+export interface ReportOutlookProgress {
+ phase:'identity'|'folders'|'search'|'reading'|'complete';
+ pages:number;candidates:number;read:number;sources:number;total?:number;stream?:'received'|'sent';
+}
 type Transport=Pick<BillingTransport,'session'>;
 interface Profile {id:string;mail?:string|null;userPrincipalName?:string;proxyAddresses?:string[];}
 interface Connection {account:AccountInfo;profileId:string;email:string;aliases:Set<string>;}
@@ -133,17 +139,27 @@ async function sourceId(owner:string,id:string){const bytes=await crypto.subtle.
  * requesting a body. /me/messages also covers classified and archived messages.
  * Limits are explicit: two date-filtered streams, four pages each, forty bodies.
  */
-export async function searchReportOutlook(transport:Transport,input:ReportSearchScope,callerSignal?:AbortSignal):Promise<ReportSource[]>{
+export async function searchReportOutlook(transport:Transport,input:ReportSearchScope,callerSignal?:AbortSignal,onProgress?:(progress:ReportOutlookProgress)=>void):Promise<ReportSource[]>{
  const scope=validateReportSearchScope(input),deadline=AbortSignal.timeout(60000),signal=callerSignal?AbortSignal.any([callerSignal,deadline]):deadline;
- signal.throwIfAborted();await reportOutlookConnection(transport);signal.throwIfAborted();const state=states.get(transport)!,revision=state.revision,connection=state.connection;
+ let pages=0,readCount=0,sourceCount=0,total:number|undefined;
+ const progress=(phase:ReportOutlookProgress['phase'],candidates=0,stream?:'received'|'sent')=>{
+  signal.throwIfAborted();
+  // An observer cannot fail the search; cancellation still takes effect before
+  // the next request, including when requested by the observer itself.
+  try{onProgress?.({phase,pages,candidates,read:readCount,sources:sourceCount,...(total!==undefined?{total}:{}),...(stream?{stream}:{})});}catch{}
+  signal.throwIfAborted();
+ };
+ progress('identity');await reportOutlookConnection(transport);signal.throwIfAborted();const state=states.get(transport)!,revision=state.revision,connection=state.connection;
  if(!connection)throw new Error('Connectez votre compte Outlook pour rechercher vos échanges.');
  await guard(transport,state,revision,signal);
  let authentication:AuthenticationResult;
- try{authentication=await abortable(client.acquireTokenSilent({scopes:[...outlookReportScopes],account:connection.account}),signal);}catch{signal.throwIfAborted();throw new Error('Votre connexion Outlook doit être renouvelée. Cliquez sur « Connecter mon Outlook ».');}
+ try{authentication=await abortable(client.acquireTokenSilent({scopes:[...outlookReportScopes],account:connection.account}),signal);}catch{signal.throwIfAborted();throw new Error('Votre connexion Outlook doit être renouvelée. Reconnectez votre compte Microsoft.');}
  await guard(transport,state,revision,signal);
  const owner=await identity(transport,state,revision,authentication,signal);
  if(owner.profileId!==connection.profileId||owner.account.homeAccountId!==connection.account.homeAccountId){state.connection=undefined;throw changed();}
+ progress('folders');
  const token=authentication.accessToken,{excluded,sent}=await mailFolders(transport,state,revision,token,signal),candidates=new Map<string,Message>();
+ progress('search');
  const terms=scope.terms.map(term=>'"'+normalizeReportIdentity(term)+'"').join(' OR '),select='id,subject,parentFolderId,isDraft,receivedDateTime,sentDateTime,from,sender';
  const direction=(message:Message):'sent'|'received'=>message.parentFolderId===sent||owner.aliases.has(normalize(message.sender?.emailAddress?.address||''))?'sent':'received';
  const eligible=(message:Message)=>typeof message.id==='string'&&message.id.length>0&&message.id.length<=2048&&!!message.parentFolderId&&!excluded.has(message.parentFolderId)&&message.isDraft===false;
@@ -155,6 +171,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   for(let page=0;page<REPORT_OUTLOOK_LIMITS.pagesPerStream;page++){
    const result=await graph<{value:Message[];'@odata.nextLink'?:string}>(transport,state,revision,token,path,signal);if(!Array.isArray(result.value)||result.value.length>REPORT_OUTLOOK_LIMITS.pageSize)throw new Error('Résultats Outlook invalides.');
    for(const message of result.value){if(!eligible(message)||direction(message)!==(field==='sent'?'sent':'received'))continue;const date=localDay(field==='sent'?message.sentDateTime:message.receivedDateTime);if(date>=scope.start&&date<=scope.end)candidates.set(message.id,message);}
+   pages++;progress('search',candidates.size,field);
    if(!result['@odata.nextLink'])break;path=nextPage(result['@odata.nextLink'],endpoint,search);
   }
  }
@@ -168,6 +185,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   return {id:await sourceId(owner.profileId,message.id),kind:'mail',direction:kind,title,text,date,...(sender?{sender}:{}),...(instant(message.sentDateTime)?{sentAt:instant(message.sentDateTime)}:{})};
  };
  const selected=sorted.slice(0,REPORT_OUTLOOK_LIMITS.bodies);
- for(let offset=0;offset<selected.length;offset+=4){const batch=await Promise.all(selected.slice(offset,offset+4).map(read));for(const source of batch)if(source)sources.push(source);}
- await guard(transport,state,revision,signal);return sources;
+ total=selected.length;progress('reading',candidates.size);
+ for(let offset=0;offset<selected.length;offset+=4){const batch=await Promise.all(selected.slice(offset,offset+4).map(read));for(const source of batch)if(source)sources.push(source);readCount+=batch.length;sourceCount=sources.length;progress('reading',candidates.size);}
+ await guard(transport,state,revision,signal);progress('complete',candidates.size);return sources;
 }

@@ -97,3 +97,38 @@ test('wrong tenant or missing mail-read grants fail before mailbox access',async
   const h=await fixture(t);h.auth.value=value;await assert.rejects(h.connect(),/autorisez la lecture/);assert.equal(h.calls.length,0);assert.equal(h.bodies.length,0);
  }
 });
+
+test('progress reports actual validated pages, deduplicated candidates and completed body batches without mailbox data',async t=>{
+ const progress=[];let page=0;
+ const h=await fixture(t,{page:url=>{
+  assert.equal(progress.at(-1).phase,'search');
+  if(JSON.parse(url.searchParams.get('$search')).startsWith('sent'))return Response.json({value:[]});
+  page++;
+  if(page===1){const next=new URL(url);next.searchParams.set('$skiptoken','second');return Response.json({value:[...['A','B','C'].map(id=>message(id)),message('PRIVATE-DRAFT',{parentFolderId:'DRAFTS',isDraft:true})],'@odata.nextLink':next.href});}
+  return Response.json({value:['A','D','E','OTHER'].map(id=>message(id))});
+ },body:id=>{
+  const current=progress.at(-1);assert.equal(current.phase,'reading');assert.equal(current.total,6);assert.ok(current.read===(['A','B','C','D'].includes(id)?0:4));
+  return Response.json(message(id,id==='OTHER'?{subject:'Autre projet',uniqueBody:{contentType:'text',content:'Autre projet sans identité recherchée.'}}:{}));
+ }});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope,undefined,value=>progress.push(value));
+ assert.deepEqual(progress.slice(0,3).map(value=>value.phase),['identity','folders','search']);
+ assert.deepEqual(progress.filter(value=>value.phase==='search'&&value.pages>0).map(value=>[value.stream,value.pages,value.candidates]),[['received',1,3],['received',2,6],['sent',3,6]]);
+ assert.deepEqual(progress.filter(value=>value.phase==='reading').map(value=>[value.read,value.total,value.sources]),[[0,6,0],[4,6,4],[6,6,5]]);
+ assert.deepEqual(progress.at(-1),{phase:'complete',pages:3,candidates:6,read:6,sources:5,total:6});assert.equal(sources.length,5);assert.equal(h.bodies.length,6);
+ for(const value of progress){assert.deepEqual(Object.keys(value).sort(),['phase','pages','candidates','read','sources',...('total' in value?['total']:[]),...('stream' in value?['stream']:[])].sort());if(value.phase!=='reading'&&value.phase!=='complete')assert.equal('total' in value,false);}
+ assert.doesNotMatch(JSON.stringify(progress),/TOKEN-PRIVATE|example\.test|PRIVATE-DRAFT|ALFA|subject|sender/);
+});
+
+test('progress-triggered cancellation prevents the next batch and never reports completion',async t=>{
+ const controller=new AbortController(),progress=[];
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?Array.from({length:8},(_,i)=>message('B'+i)):[]})});await h.connect();
+ await assert.rejects(h.api.searchReportOutlook(h.transport,scope,controller.signal,value=>{progress.push(value);if(value.phase==='reading'&&value.read===4)controller.abort(new Error('Cancel from progress'));}),error=>error===controller.signal.reason);
+ assert.equal(h.bodies.length,4);assert.equal(progress.at(-1).read,4);assert.ok(progress.every(value=>value.phase!=='complete'));
+ const before=h.calls.length;progress.length=0;await assert.rejects(h.api.searchReportOutlook(h.transport,scope,controller.signal,value=>progress.push(value)),error=>error===controller.signal.reason);assert.equal(h.calls.length,before);assert.deepEqual(progress,[]);
+});
+
+test('observer errors do not change search results, while invalid scopes and Graph failures never report completion',async t=>{
+ const h=await fixture(t),progress=[];await h.connect();assert.deepEqual(await h.api.searchReportOutlook(h.transport,scope,undefined,value=>{progress.push(value);throw new Error('Broken UI observer');}),[]);assert.deepEqual(progress.at(-1),{phase:'complete',pages:2,candidates:0,read:0,sources:0,total:0});
+ const invalid=[];await assert.rejects(h.api.searchReportOutlook(h.transport,{...scope,start:'2026-02-30'},undefined,value=>invalid.push(value)),/date/);assert.deepEqual(invalid,[]);
+ const broken=await fixture(t,{page:()=>Response.json({error:'fictitious'},{status:403})}),failed=[];await broken.connect();await assert.rejects(broken.api.searchReportOutlook(broken.transport,scope,undefined,value=>failed.push(value)),error=>error.status===403);assert.deepEqual(failed.map(value=>value.phase),['identity','folders','search']);assert.ok(failed.every(value=>value.pages===0&&value.read===0&&value.sources===0));
+});

@@ -1,29 +1,32 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {FolderPlus,Info,Mail,Sparkles,X} from 'lucide-react';
 import type {BillingIntervention,BillingTransport} from '../billing-contracts';
 import type {ReportSearchScope,ReportSource,ReportSuggestion} from '../billing-report-assist';
-import {scoreReportSource,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
+import {reportDateValid,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
 import {connectReportOutlook,disconnectReportOutlook,reportOutlookConnection,searchReportOutlook} from './billing-report-outlook';
-import {searchReportFiles} from './billing-report-local';
+import type {ReportOutlookProgress} from './billing-report-outlook';
+import {loadReportFolder,reportFolderSources} from './billing-report-local';
+import type {ReportLocalDocument} from './billing-report-local';
+import {analyzeReportRows} from './billing-report-batch';
 import {Field} from './billing-fields';
 import './billing-report-assist.css';
 
 type Mailbox={email:string}|null;
 
-export function useReportMailbox(transport:BillingTransport,active:boolean){
+function useReportMailbox(transport:BillingTransport){
  const [account,setAccount]=useState<Mailbox>(null),[busy,setBusy]=useState(false);
  const epoch=useRef(0),working=useRef(false);
  useEffect(()=>{
   const ticket=++epoch.current;
   working.current=false;
-  setAccount(null);setBusy(active);
-  if(active)void reportOutlookConnection(transport)
+  setAccount(null);setBusy(true);
+  void reportOutlookConnection(transport)
    .then(value=>{if(ticket===epoch.current)setAccount(value);})
    .catch(()=>{})
    .finally(()=>{if(ticket===epoch.current)setBusy(false);});
   return ()=>{epoch.current++;};
- },[active,transport]);
+ },[transport]);
 
  async function change(disconnect=false){
   if(working.current)return;
@@ -60,126 +63,262 @@ function SourceTip({sources,index}:{sources:ReportSource[];index:number}){
 }
 
 type ScopeSeed=ReturnType<typeof suggestReportScope>;
-type Result={sources:ReportSource[];suggestions:ReportSuggestion[];chosen:number[]};
+type RowResult={suggestions:ReportSuggestion[];chosen:number[]};
+type Progress={label:string;completed?:number;total?:number};
 
-export function ReportWorkAssist({row,field,onDescription,seed,mailbox,transport}:{
- row:BillingIntervention;field:ReactNode;onDescription:(text:string)=>void;seed:ScopeSeed;mailbox:ReturnType<typeof useReportMailbox>;transport:BillingTransport;
+function ProgressLine({name,progress}:{name:string;progress:Progress}){
+ return <div className="bill-report-progress">
+  <span role="status">{progress.label}</span>
+  <progress aria-label={name} value={progress.completed} max={progress.total}/>
+ </div>;
+}
+
+function outlookProgress(progress:ReportOutlookProgress):Progress{
+ if(progress.phase==='reading')return {label:'Lecture des e-mails Outlook · '+progress.read+' sur '+progress.total};
+ if(progress.phase==='search')return {label:'Recherche dans Outlook · '+progress.candidates+(progress.candidates===1?' e-mail repéré':' e-mails repérés')};
+ return {label:'Préparation de la recherche Outlook…'};
+}
+
+function message(error:unknown,fallback:string){
+ return error instanceof Error&&error.message?error.message:fallback;
+}
+
+export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
+ rows:BillingIntervention[];seed:ScopeSeed;scopeKey:string;transport:BillingTransport;onRows:(rows:BillingIntervention[])=>void;
+ children:(renderWork:(row:BillingIntervention,field:ReactNode)=>ReactNode)=>ReactNode;
 }){
- const [scope,setScope]=useState<ReportSearchScope>(()=>({...seed.scope,intervention:row.label}));
- const [panel,setPanel]=useState(false),[files,setFiles]=useState<File[]>([]),[skipped,setSkipped]=useState(0);
- const [result,setResult]=useState<Result|null>(null),[pending,setPending]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
- const input=useRef<HTMLInputElement>(null),operation=useRef<AbortController|null>(null);
- useEffect(()=>()=>operation.current?.abort(),[]);
- useEffect(()=>{operation.current?.abort();setResult(null);setPending(false);setNotice('');},[mailbox.account?.email]);
+ const mailbox=useReportMailbox(transport);
+ const [scope,setScope]=useState(seed.scope),[panel,setPanel]=useState(false);
+ const [documents,setDocuments]=useState<ReportLocalDocument[]>([]),[folderProgress,setFolderProgress]=useState<Progress|null>(null);
+ const [folderNotice,setFolderNotice]=useState(''),[folderWarnings,setFolderWarnings]=useState<string[]>([]);
+ const [results,setResults]=useState<Record<string,RowResult>>({}),[sources,setSources]=useState<ReportSource[]>([]);
+ const [progress,setProgress]=useState<Progress|null>(null),[running,setRunning]=useState(false);
+ const [notice,setNotice]=useState(''),[error,setError]=useState(''),[insertError,setInsertError]=useState('');
+ const input=useRef<HTMLInputElement>(null),operation=useRef<AbortController|null>(null),folderOperation=useRef<AbortController|null>(null);
+ const panelId=useId(),rowKey=JSON.stringify(rows.map(row=>[row.id,row.label]));
+
+ function clearAnalysis(){
+  operation.current?.abort();operation.current=null;
+  setRunning(false);setProgress(null);setResults({});setSources([]);setError('');setNotice('');setInsertError('');
+ }
+
+ useLayoutEffect(()=>{setScope(seed.scope);},[scopeKey]);
+ useLayoutEffect(()=>{clearAnalysis();},[scopeKey,rowKey,mailbox.account?.email,transport]);
+ useLayoutEffect(()=>{
+  folderOperation.current=null;
+  setDocuments([]);setFolderProgress(null);setFolderNotice('');setFolderWarnings([]);
+  return ()=>{operation.current?.abort();folderOperation.current?.abort();};
+ },[transport]);
 
  function changeScope(patch:Partial<ReportSearchScope>){
-  operation.current?.abort();setPending(false);setResult(null);setError('');setNotice('');
-  setScope(previous=>({...previous,...patch}));
+  clearAnalysis();setScope(previous=>({...previous,...patch}));
  }
 
- function chooseFiles(list:FileList|null){
+ function cancelFolder(){
+  folderOperation.current?.abort();folderOperation.current=null;
+  setFolderProgress(null);setFolderNotice('Chargement du dossier annulé.');
+ }
+
+ async function chooseFiles(list:FileList|null){
   if(!list?.length)return;
-  const chosen=Array.from(list).filter(file=>fileSuffix.test(file.name)&&file.size>0&&file.size<=5*1024*1024).slice(0,15);
-  operation.current?.abort();setPending(false);setResult(null);setNotice('');
-  setFiles(chosen);setSkipped(list.length-chosen.length);
-  setError(chosen.length?'':'Choisissez un dossier contenant des PDF, Word, Excel, TXT ou CSV de 5 Mo maximum.');
-  setPanel(true);
+  const selected=Array.from(list);
+  const files=selected.filter(file=>fileSuffix.test(file.name)&&file.size>0&&file.size<=5*1024*1024).slice(0,15);
+  folderOperation.current?.abort();folderOperation.current=null;
+  clearAnalysis();setDocuments([]);setFolderProgress(null);setFolderWarnings([]);setFolderNotice('');
+  if(!files.length){
+   setFolderWarnings(['Choisissez un dossier contenant des PDF, Word, Excel, TXT ou CSV de 5 Mo maximum.']);return;
+  }
+  const controller=new AbortController(),warnings:string[]=[];
+  folderOperation.current=controller;
+  try{
+   const loaded=await loadReportFolder(files,{
+    signal:controller.signal,
+    onProgress:(completed,total)=>{if(!controller.signal.aborted)setFolderProgress({label:'Lecture du dossier · '+completed+' fichier'+(completed===1?'':'s')+' sur '+total,completed,total});},
+    onWarning:warning=>warnings.push(warning)
+   });
+   if(controller.signal.aborted)return;
+   setDocuments(loaded);
+   const skipped=selected.length-files.length;
+   const readable=loaded.length===1?'1 fichier lu':loaded.length?loaded.length+' fichiers lus':'Aucun fichier lisible';
+   setFolderNotice(readable+(skipped?' · '+skipped+' hors limites':''));
+   setFolderWarnings(warnings);
+  }catch(e){if(!controller.signal.aborted)setFolderWarnings([message(e,'Le dossier n’a pas pu être lu.')]);}
+  finally{if(!controller.signal.aborted){folderOperation.current=null;setFolderProgress(null);}}
  }
 
- async function connect(){
+ async function changeMailbox(disconnect=false){
   setError('');
-  try{await mailbox.change();}catch(e){setError(e instanceof Error?e.message:'La connexion Outlook n’a pas abouti.');}
+  try{await mailbox.change(disconnect);clearAnalysis();}catch(e){setError(message(e,'La connexion Outlook n’a pas abouti.'));}
+ }
+
+ function stopAnalysis(){
+  operation.current?.abort();operation.current=null;
+  setRunning(false);setProgress(null);setNotice('Analyse arrêtée.'+(Object.keys(results).length?' Les propositions déjà reçues restent disponibles.':''));
  }
 
  async function search(){
-  if(pending)return;
-  setNotice('');setError('');setResult(null);
+  if(operation.current||folderOperation.current||mailbox.busy)return;
+  clearAnalysis();
+  const labelled=rows.filter(row=>row.label.trim());
+  if(!labelled.length){setError('Renseignez l’intitulé d’au moins une intervention avant de lancer l’analyse.');return;}
+  if(!mailbox.account&&!documents.length){setError('Connectez Outlook ou chargez un dossier pour rechercher les travaux de la période.');return;}
   let target:ReportSearchScope;
-  try{target=validateReportSearchScope(scope);}catch(e){setError((e as Error).message);return;}
-  if(!mailbox.account&&!files.length){setError('Connectez Outlook ou choisissez un dossier pour rechercher les travaux de la période.');return;}
-  const controller=new AbortController();
-  operation.current=controller;setPending(true);
-  const cancelled=()=>controller.signal.aborted;
+  try{target=validateReportSearchScope(scope);}catch(e){
+   setPanel(true);setError(message(e,'Vérifiez le projet et les dates de recherche.'));return;
+  }
+  const controller=new AbortController(),{signal}=controller;
+  operation.current=controller;setRunning(true);setProgress({label:'Recherche des éléments du dossier…'});
+  const issues:string[]=[],failed=new Set<string>();
+  let withSuggestions=0;
   try{
-   const warnings:string[]=[];
    const reads=await Promise.allSettled([
-    mailbox.account?searchReportOutlook(transport,target,controller.signal):Promise.resolve([]),
-    files.length?searchReportFiles(files,target,controller.signal,message=>warnings.push(message)):Promise.resolve([])
+    mailbox.account?searchReportOutlook(transport,target,signal,update=>{
+     if(!signal.aborted&&update.phase!=='complete')setProgress(outlookProgress(update));
+    }):Promise.resolve([]),
+    documents.length?reportFolderSources(documents,target,signal):Promise.resolve([])
    ]);
-   if(cancelled())return;
-   const issues=[...warnings,...reads.flatMap(read=>read.status==='rejected'?[String((read.reason as Error)?.message||'Une source n’a pas pu être lue.')]:[])];
-   const sources=reads.flatMap(read=>read.status==='fulfilled'?read.value:[])
-    .map(source=>({...source,text:source.text.slice(0,1950)}))
-    .map(source=>({source,relevance:scoreReportSource(target,source).score}))
-    .filter(candidate=>candidate.relevance>0)
-    .sort((a,b)=>b.relevance-a.relevance)
-    .slice(0,30).map(({source})=>source);
-   if(!sources.length){setError(issues.join(' '));setNotice('Aucun élément retrouvé pour ce projet et cette période.');return;}
-   const {suggestions}=await transport.suggestReportWork({scope:target,sources:sources.map(({id,kind,title,text,date,direction})=>({id,kind,title,text,date,...(direction?{direction}:{})}))});
-   if(cancelled())return;
-   if(issues.length)setError(issues.join(' '));
-   if(!suggestions.length){setNotice('Les éléments trouvés ne suffisent pas à proposer des travaux effectués.');return;}
-   setResult({sources,suggestions,chosen:suggestions.flatMap((item,i)=>item.confirmed?[i]:[])});
-  }catch(e){if(!cancelled())setError((e as Error).message);}
-  finally{if(!cancelled())setPending(false);}
+   if(signal.aborted)return;
+   const matching=reads.flatMap(read=>{
+    if(read.status==='fulfilled')return read.value;
+    issues.push(message(read.reason,'Une source n’a pas pu être lue.'));return [];
+   });
+   if(!matching.length){
+    setNotice('Aucun élément retrouvé pour ce projet et cette période.');
+    setProgress(null);return;
+   }
+   setSources(matching);
+   const complete=(completed:number,total:number)=>setProgress({label:'Analyse des interventions · '+completed+' sur '+total,completed,total});
+   await analyzeReportRows({
+    rows:labelled,scope:target,sources:matching,transport,signal,onProgress:complete,
+    onResult:(id,suggestions)=>{
+     if(!suggestions.length)return;
+     withSuggestions++;
+     setResults(previous=>({...previous,[id]:{suggestions,chosen:suggestions.flatMap((item,i)=>item.confirmed?[i]:[])}}));
+    },
+    onError:(id,issue)=>{failed.add(id);issues.push(issue);}
+   });
+   if(signal.aborted)return;
+   const missing=rows.length-labelled.length;
+   const summary=withSuggestions
+    ?'Propositions prêtes pour '+withSuggestions+(withSuggestions===1?' intervention.':' interventions.')
+    :'Les éléments trouvés ne suffisent pas à proposer des travaux effectués.';
+   const skipped=missing===1?' 1 intervention sans intitulé ignorée.':missing?' '+missing+' interventions sans intitulé ignorées.':'';
+   const errors=failed.size===1?' 1 intervention en erreur.':failed.size?' '+failed.size+' interventions en erreur.':'';
+   setNotice(summary+skipped+errors);
+  }catch(e){
+   if(!signal.aborted){
+    issues.push(message(e,'L’analyse a été interrompue.'));
+    setNotice(withSuggestions?'Les propositions déjà reçues restent disponibles.':'');
+    setProgress(null);
+   }
+  }finally{
+   if(!signal.aborted){operation.current=null;setRunning(false);setError([...new Set(issues)].join(' '));}
+  }
  }
 
  function insert(){
-  if(!result?.chosen.length)return;
-  const existing=row.description.trimEnd();
-  const already=new Set(existing.split('\n').map(line=>line.replace(/^\s*[•-]\s*/,'').trim().toLocaleLowerCase('fr')));
-  const added=result.chosen.map(i=>result.suggestions[i].text).filter(text=>!already.has(text.trim().toLocaleLowerCase('fr')));
-  const description=[existing,...added.map(text=>'• '+text)].filter(Boolean).join('\n');
-  if(description.length>4000){setError('La sélection dépasse les 4 000 caractères autorisés. Réduisez-la avant d’insérer.');return;}
-  if(added.length)onDescription(description);
-  setPanel(false);setResult(null);setError('');
-  setNotice(added.length?'Sélection insérée dans le travail effectué.':'Ces propositions figurent déjà dans le travail effectué.');
+  let inserted=0;
+  const next=rows.map(row=>{
+   const result=results[row.id];
+   if(!result?.chosen.length)return row;
+   const existing=row.description.trimEnd();
+   const normalized=(line:string)=>line.replace(/^\s*[•-]\s*/,'').trim().toLocaleLowerCase('fr');
+   const seen=new Set(existing.split('\n').map(normalized));
+   const added=result.chosen.flatMap(index=>{
+    const proposal=result.suggestions[index].text,key=normalized(proposal);
+    if(seen.has(key))return [];
+    seen.add(key);return ['• '+proposal];
+   });
+   if(!added.length)return row;
+   inserted++;
+   return {...row,description:[existing,...added].filter(Boolean).join('\n')};
+  });
+  const oversized=next.findIndex((row,index)=>row!==rows[index]&&row.description.length>4000);
+  if(oversized>=0){setInsertError('La sélection dépasse les 4 000 caractères autorisés pour l’intervention '+(oversized+1)+'. Réduisez-la avant d’insérer.');return;}
+  if(inserted)onRows(next);
+  setResults({});setSources([]);setProgress(null);setInsertError('');
+  setNotice(inserted?'Sélection insérée dans '+inserted+(inserted===1?' intervention.':' interventions.'):'Ces propositions figurent déjà dans les travaux effectués.');
  }
 
- return <div className="bill-report-assist bill-wide">
-  <div className="bill-report-assist-work">
+ function renderWork(row:BillingIntervention,field:ReactNode){
+  const result=results[row.id];
+  return <div className="bill-wide">
    {field}
-   <div className="bill-report-assist-tools">
-    <button type="button" className="bill-button bill-report-outlook" data-connected={!!mailbox.account} disabled={mailbox.busy||pending} onClick={()=>void connect()}>
-     <Mail size={15} aria-hidden="true"/>{mailbox.account?'Outlook connecté':'Connecter Outlook'}
-    </button>
-    {mailbox.account&&<span className="bill-report-mailbox"><span>{mailbox.account.email}</span><button type="button" className="bill-icon-button" aria-label="Déconnecter Outlook" disabled={pending||mailbox.busy} onClick={()=>void mailbox.change(true).catch(e=>setError((e as Error).message))}><X size={13}/></button></span>}
-    <button type="button" className="bill-button bill-report-ai" aria-expanded={panel} disabled={pending} onClick={()=>{setPanel(!panel);setNotice('');}}>
-     <Sparkles size={15} aria-hidden="true"/>Faire remplir par l’IA
-    </button>
-    <button type="button" className="bill-button bill-button-quiet" disabled={pending} onClick={()=>input.current?.click()}>
-     <FolderPlus size={15} aria-hidden="true"/>Ajouter un dossier
-    </button>
-    <input ref={input} hidden type="file" multiple {...{webkitdirectory:''}} onChange={event=>{chooseFiles(event.currentTarget.files);event.currentTarget.value='';}}/>
-   </div>
-  </div>
-  {panel&&<div className="bill-report-assist-panel">
-   <div className="bill-report-assist-scope">
-    <Field label="Projet à rechercher" wide><input value={scope.project} maxLength={180} onChange={e=>changeScope({project:e.target.value,terms:e.target.value===seed.scope.project?seed.scope.terms:[]})}/></Field>
-    <Field label="Début de recherche"><input type="date" value={scope.start} onChange={e=>changeScope({start:e.target.value})}/></Field>
-    <Field label="Fin de recherche"><input type="date" value={scope.end} onChange={e=>changeScope({end:e.target.value})}/></Field>
-   </div>
-   {!!seed.warnings.length&&(!scope.start||!scope.end)&&<p className="bill-report-assist-note">{seed.warnings.join(' ')}</p>}
-   {seed.ranges.length>1&&<div className="bill-report-assist-ranges">
-    {seed.ranges.map(range=><button type="button" className="bill-button bill-button-quiet" key={range.start} onClick={()=>changeScope(range)}>
-     {shortDay.format(new Date(range.start+'T00:00:00Z'))} – {shortDay.format(new Date(range.end+'T00:00:00Z'))}
-    </button>)}
-   </div>}
-   {!!files.length&&<p className="bill-report-assist-note">{files.length} fichier{files.length===1?'':'s'} sélectionné{files.length===1?'':'s'}{skipped?' · '+skipped+' autre(s) hors limites':''}<button type="button" className="bill-button bill-button-quiet" disabled={pending} onClick={()=>{setFiles([]);setSkipped(0);setResult(null);}}>Retirer le dossier</button></p>}
-   <button type="button" className="bill-button bill-report-ai" onClick={()=>void search()} disabled={pending||mailbox.busy}>{pending?'Recherche en cours…':'Rechercher et proposer'}</button>
    {result&&<section aria-label="Propositions" className="bill-report-assist-results">
     <strong>Propositions</strong>
     <ul className="bill-report-suggest-list">{result.suggestions.map((item,index)=><li className="bill-report-suggest-item" key={index}>
-     <label><input type="checkbox" checked={result.chosen.includes(index)} onChange={e=>{
-      const checked=e.currentTarget.checked;
-      setResult({...result,chosen:checked?[...result.chosen,index].sort((a,b)=>a-b):result.chosen.filter(i=>i!==index)});
+     <label><input type="checkbox" checked={result.chosen.includes(index)} onChange={event=>{
+      const checked=event.currentTarget.checked;
+      setInsertError('');
+      setResults(previous=>{
+       const current=previous[row.id];
+       if(!current)return previous;
+       const chosen=checked?[...current.chosen,index].sort((a,b)=>a-b):current.chosen.filter(i=>i!==index);
+       return {...previous,[row.id]:{...current,chosen}};
+      });
      }}/><span>{item.text}{!item.confirmed&&<small>À confirmer</small>}</span></label>
-     <SourceTip sources={result.sources.filter(source=>item.sourceIds.includes(source.id))} index={index}/>
+     <SourceTip sources={sources.filter(source=>item.sourceIds.includes(source.id))} index={index}/>
     </li>)}</ul>
-    <button type="button" className="bill-button bill-button-primary" disabled={!result.chosen.length} onClick={insert}>Insérer la sélection</button>
    </section>}
+  </div>;
+ }
+
+ const resultRows=Object.values(results),selected=resultRows.reduce((count,row)=>count+row.chosen.length,0);
+ const folderBusy=!!folderProgress;
+ return <>
+  <section className="bill-report-assist" aria-label="Assistance du relevé">
+   <div className="bill-report-assist-tools">
+    <button type="button" className="bill-button bill-report-outlook" data-connected={!!mailbox.account} disabled={mailbox.busy||running} title={mailbox.account?'Reconnecter Outlook':undefined} onClick={()=>void changeMailbox()}>
+     <Mail size={15} aria-hidden="true"/>{mailbox.account?'Outlook connecté':'Connecter Outlook'}
+    </button>
+    <button type="button" className="bill-button bill-button-quiet" disabled={running||folderBusy} onClick={()=>input.current?.click()}>
+     <FolderPlus size={15} aria-hidden="true"/>Ajouter un dossier
+    </button>
+    <button type="button" className="bill-button bill-report-ai" disabled={running||folderBusy||mailbox.busy} onClick={()=>void search()}>
+     <Sparkles size={15} aria-hidden="true"/>Faire remplir par l’IA
+    </button>
+    <input ref={input} hidden type="file" multiple {...{webkitdirectory:''}} onChange={event=>{void chooseFiles(event.currentTarget.files);event.currentTarget.value='';}}/>
+   </div>
+   {mailbox.account&&<div className="bill-report-mailbox"><span>{mailbox.account.email}</span><button type="button" className="bill-icon-button" aria-label="Déconnecter Outlook" disabled={running||mailbox.busy} onClick={()=>void changeMailbox(true)}><X size={14} aria-hidden="true"/></button></div>}
+   {folderProgress&&<div className="bill-report-progress-row">
+    <ProgressLine name="Chargement du dossier" progress={folderProgress}/>
+    <button type="button" className="bill-button bill-button-quiet" onClick={cancelFolder}>Annuler le chargement</button>
+   </div>}
+   {folderNotice&&<div className="bill-report-assist-note bill-report-folder-note">
+    <span role="status">{folderNotice}</span>
+    {!!documents.length&&<button type="button" className="bill-button bill-button-quiet" disabled={running} onClick={()=>{
+     clearAnalysis();setDocuments([]);setFolderNotice('');setFolderWarnings([]);
+    }}>Retirer le dossier</button>}
+   </div>}
+   {!!folderWarnings.length&&<p className="bill-report-assist-note" role="status">{folderWarnings.slice(0,3).join(' ')}{folderWarnings.length>3&&' Autres avertissements · '+(folderWarnings.length-3)}</p>}
+   <div className="bill-report-assist-perimeter">
+    <button type="button" className="bill-button bill-button-quiet" aria-expanded={panel} aria-controls={panelId} onClick={()=>setPanel(!panel)}>Périmètre de la recherche</button>
+    {!panel&&scope.project&&reportDateValid(scope.start)&&reportDateValid(scope.end)&&<span>{scope.project} · {shortDay.format(new Date(scope.start+'T00:00:00Z'))} – {shortDay.format(new Date(scope.end+'T00:00:00Z'))}</span>}
+   </div>
+   <div id={panelId} hidden={!panel} className="bill-report-assist-panel">
+    <fieldset disabled={running} className="bill-report-assist-scope">
+     <Field label="Projet à rechercher" wide><input value={scope.project} maxLength={300} onChange={e=>changeScope({project:e.target.value,terms:e.target.value===seed.scope.project?seed.scope.terms:[]})}/></Field>
+     <Field label="Début de recherche"><input type="date" value={scope.start} onChange={e=>changeScope({start:e.target.value})}/></Field>
+     <Field label="Fin de recherche"><input type="date" value={scope.end} onChange={e=>changeScope({end:e.target.value})}/></Field>
+     {!!seed.warnings.length&&(!scope.start||!scope.end)&&<p className="bill-wide bill-report-assist-note">{seed.warnings.join(' ')}</p>}
+     {seed.ranges.length>1&&<div className="bill-wide bill-report-assist-ranges">
+      {seed.ranges.map(range=><button type="button" className="bill-button bill-button-quiet" key={range.start} onClick={()=>changeScope(range)}>
+       {shortDay.format(new Date(range.start+'T00:00:00Z'))} – {shortDay.format(new Date(range.end+'T00:00:00Z'))}
+      </button>)}
+     </div>}
+    </fieldset>
+   </div>
+   {progress&&<div className="bill-report-progress-row">
+    <ProgressLine name="Progression de l’analyse" progress={progress}/>
+    {running&&<button type="button" className="bill-button bill-button-quiet" onClick={stopAnalysis}>Arrêter l’analyse</button>}
+   </div>}
+   {error&&<p className="bill-report-assist-error" role="alert">{error}</p>}
+   {notice&&<p className="bill-report-assist-note" role="status">{notice}</p>}
+  </section>
+  {children(renderWork)}
+  {!!resultRows.length&&<div className="bill-report-assist-insert">
+   <button type="button" className="bill-button bill-button-primary" disabled={running||!selected} onClick={insert}>Insérer la sélection</button>
+   {insertError&&<p className="bill-report-assist-error" role="alert">{insertError}</p>}
   </div>}
-  {error&&<p className="bill-report-assist-error" role="alert">{error}</p>}
-  {notice&&<p className="bill-report-assist-note" role="status">{notice}</p>}
- </div>;
+ </>;
 }
