@@ -4,7 +4,7 @@ import {Plus,ClipboardList,Trash2,Pencil} from 'lucide-react';
 import type {BillingDraft,BillingContext,BillingIntervention} from '../billing-contracts';
 import {blankDocumentDetails} from '../billing-domain';
 import {Field} from './billing-fields';
-export function Interventions({draft:d,context,onChange,reportOnly=false,hideReport=false,renderWork}:{reportOnly?:boolean;hideReport?:boolean;draft:BillingDraft;context:BillingContext|null;onChange:(p:Partial<BillingDraft>)=>void;renderWork?:(row:BillingIntervention,field:ReactNode,change:(description:string)=>void)=>ReactNode}){
+export function Interventions({draft:d,context,onChange,reportOnly=false,hideReport=false,renderWork}:{reportOnly?:boolean;hideReport?:boolean;draft:BillingDraft;context:BillingContext|null;onChange:(p:Partial<BillingDraft>)=>void;renderWork?:(row:BillingIntervention,field:ReactNode)=>ReactNode}){
  const [editingEmail,setEditingEmail]=useState(false);
  const details=d.details||blankDocumentDetails(),rows=details.interventions,prices=context?.markets.find(m=>m.id===d.references.marketId)?.prices||[];
  const finishEmail=()=>{if(!details.returnEmail.trim())onChange({details:{...details,returnEmail:'cdi@cdinnov.com'}});setEditingEmail(false);};
@@ -18,7 +18,7 @@ export function Interventions({draft:d,context,onChange,reportOnly=false,hideRep
    return <section className="bill-line" key={r.id}><div className="bill-line-heading"><b>Intervention {i+1}</b><button type="button" className="bill-icon-button bill-icon-danger" aria-label={'Retirer intervention '+(i+1)} onClick={()=>update(rows.filter(x=>x.id!==r.id))}><Trash2 size={15}/></button></div><div className="bill-fields">
     <Field label={'Prestation du relevé '+(i+1)} wide><select value={r.priceId} onChange={e=>{const p=prices.find(p=>p.id===e.target.value);patch({priceId:e.target.value,label:p?.label||r.label});}}><option value="">Prestation libre</option>{r.priceId&&!prices.some(p=>p.id===r.priceId)&&<option value={r.priceId}>{r.label}</option>}{prices.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
     {!r.priceId&&<Field label={'Intitulé intervention '+(i+1)} wide><input maxLength={300} value={r.label} onChange={e=>patch({label:e.target.value})}/></Field>}
-    {renderWork?renderWork(r,work,changeDescription):work}
+    {renderWork?renderWork(r,work):work}
     <Field path={'details.interventions.'+i+'.days'} label={'Nombre de jours '+(i+1)}><input inputMode="decimal" maxLength={40} value={r.days} onChange={e=>patch({days:e.target.value})}/></Field>
    </div></section>;})}
   </details>}

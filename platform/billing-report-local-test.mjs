@@ -27,7 +27,7 @@ function textPDF(){
 }
 
 test('selected local files produce only dated matching bounded excerpts without upload or timestamp inference',{timeout:90000},async()=>{
- const bundle=await build({stdin:{contents:"import {searchReportFiles} from './platform/client/billing-report-local';window.searchReportFiles=searchReportFiles;",resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'silent'});
+ const bundle=await build({stdin:{contents:"import {loadReportFolder,reportFolderSources,searchReportFiles} from './platform/client/billing-report-local';Object.assign(window,{loadReportFolder,reportFolderSources,searchReportFiles});",resolveDir:root,loader:'ts'},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'silent'});
  const requests=[],external=[],posts=[];
  const server=createServer(async(request,response)=>{
   try{
@@ -70,7 +70,23 @@ test('selected local files produce only dated matching bounded excerpts without 
    const active=new AbortController(),slow=file('EOLE-26.txt','unused');
    slow.text=()=>new Promise(resolve=>setTimeout(()=>{active.abort();resolve('2026-03-02\nEOLE-26 : texte tardif.');},10));
    const during=await caught(()=>search([slow],scope,active.signal));
-   return {named,body,wrong,missing,ambiguous,formats,duplicate,long,many,overCount,overSize,incomplete,warnings,aborted,during};
+   const progress=[],loadWarnings=[];let reads=0;
+   const counted=(name,text)=>{const value=file(name,text);value.text=async()=>{reads++;return text;};return value;};
+   const first=counted('EOLE-26_2026-03-02.txt','Dossier EOLE-26 fictif transmis.');
+   const second=counted('BOREAL_2026-07-04.txt','Dossier BOREAL fictif finalise.');
+   const documents=await window.loadReportFolder([first,new File(['broken'],'fictif.docx'),second,binary('lecture-partielle.docx',partialWord),file('ignore.png','unsupported')],{onProgress:(completed,total)=>progress.push([completed,total]),onWarning:message=>loadWarnings.push(message)});
+   const readAfterLoad=reads;
+   first.text=second.text=async()=>{throw new Error('Un fichier déjà lu ne doit pas être relu.');};
+   const filtered=await window.reportFolderSources(documents,scope);
+   const otherProject=await window.reportFolderSources(documents,{...scope,project:'BOREAL',terms:['BOREAL']});
+   const otherDates=await window.reportFolderSources(documents,{...scope,start:'2027-01-01',end:'2027-12-31'});
+   const repeated=await window.reportFolderSources(documents,scope);
+   const filterAborted=await caught(()=>window.reportFolderSources(documents,scope,controller.signal));
+   const badScope=await caught(()=>search([counted('EOLE-26.txt','Test')],{...scope,start:''}));
+   const cancelLoad=new AbortController(),cancelProgress=[];let cancelReads=0;
+   const cancelFile=file('EOLE-26.txt','Test');cancelFile.text=async()=>{cancelReads++;return '2026-03-02\nEOLE-26 : travail fictif.';};
+   const loadAborted=await caught(()=>window.loadReportFolder([cancelFile,cancelFile],{signal:cancelLoad.signal,onProgress:(completed,total)=>{cancelProgress.push([completed,total]);if(completed===1)cancelLoad.abort();}}));
+   return {named,body,wrong,missing,ambiguous,formats,duplicate,long,many,overCount,overSize,incomplete,warnings,aborted,during,progress,loadWarnings,documents,readAfterLoad,reads,filtered,otherProject,otherDates,repeated,filterAborted,badScope,loadAborted,cancelReads,cancelProgress};
   },{scope,word,partialWord,excel,pdf:textPDF()});
   assert.equal(result.named.length,1);assert.equal(result.named[0].date,'2026-03-02');
   assert.equal(result.body.length,1);assert.equal(result.body[0].date,'2026-01-01');assert.doesNotMatch(result.body[0].text,/hors periode/);
@@ -79,6 +95,11 @@ test('selected local files produce only dated matching bounded excerpts without 
   assert.equal(result.duplicate.length,1);assert.ok(result.long.every(source=>source.text.length<=2000));assert.equal(result.many.length,30);
   assert.match(result.overCount,/15 fichiers/);assert.match(result.overSize,/5 Mo/);assert.equal(result.incomplete.length,1);assert.equal(result.warnings.length,2);assert.match(result.warnings.join(' '),/impossible/);assert.match(result.warnings.join(' '),/incomplète/);
   assert.match(result.aborted,/AbortError/);assert.match(result.during,/AbortError/);
+  assert.deepEqual(result.progress,[[0,4],[1,4],[2,4],[3,4],[4,4]],'Progress advances only after actual per-file reads, including failed/skipped documents');
+  assert.equal(result.loadWarnings.length,2);assert.equal(result.documents.length,2);assert.equal(result.readAfterLoad,2);assert.equal(result.reads,2);
+  assert.ok(result.documents.every(document=>Object.keys(document).sort().join()==='name,text'),'Prepared folder memory carries only name and extracted text');
+  assert.equal(result.filtered.length,1);assert.equal(result.otherProject.length,1);assert.equal(result.otherProject[0].title,'BOREAL_2026-07-04.txt');assert.deepEqual(result.otherDates,[]);assert.deepEqual(result.repeated,result.filtered);
+  assert.match(result.filterAborted,/AbortError/);assert.match(result.badScope,/date/);assert.match(result.loadAborted,/AbortError/);assert.equal(result.cancelReads,1);assert.deepEqual(result.cancelProgress,[[0,2],[1,2]]);
   assert.ok(result.named.every(source=>source.kind==='file'&&/^file:[a-f0-9]{64}$/.test(source.id)));
   assert.deepEqual(external,[]);assert.deepEqual(posts,[]);assert.ok(requests.includes('/marches/reader.mjs'));
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
