@@ -33,7 +33,7 @@ export function InterventionReport({id,number,draft,context,transport,onSaved}:{
  {error&&<p className="bill-report-error" role="alert">{error}</p>}<div className="bill-report-layout" data-editing={editing}><div className="bill-support-body bill-report-fields" hidden={!editing}><p className="bill-support-reference">Relatif à la facture {number}</p>{busy&&!report?<BrandMark/>:report&&<>
  <fieldset disabled={busy} className="bill-fields"><Field label="Date du relevé"><input type="date" value={report.date} onChange={e=>change({date:e.target.value})}/></Field><Field label="Période concernée"><PeriodSelect label="Période du relevé" value={details} onChange={periods=>change({periods})} onCustomChange={customPeriod=>change({customPeriod})}/></Field><Field label="Objet du relevé" wide><input value={report.title} maxLength={300} onChange={e=>change({title:e.target.value})}/></Field></fieldset>
  {scopeSeed&&<fieldset disabled={busy}><ReportAssist key={id} rows={report.rows} seed={scopeSeed} scopeKey={scopeKey} transport={transport} onRows={rows=>change({rows})}>
-  {renderWork=><Interventions draft={{...draft,details}} context={context} reportOnly onChange={p=>change({rows:p.details!.interventions})} renderWork={renderWork}/>}
+  <Interventions draft={{...draft,details}} context={context} reportOnly onChange={p=>change({rows:p.details!.interventions})}/>
  </ReportAssist></fieldset>}
  </>}
  </div><div className="bill-report-preview-pane" aria-label="Aperçu du relevé d’intervention" aria-busy={previewing}>

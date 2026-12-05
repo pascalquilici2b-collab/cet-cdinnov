@@ -1,6 +1,6 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {FolderPlus,Info,Sparkles,X} from 'lucide-react';
+import {Check,FolderPlus,Info,Sparkles,X} from 'lucide-react';
 import type {BillingIntervention,BillingTransport} from '../billing-contracts';
 import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion} from '../billing-report-assist';
 import {reportDateValid,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
@@ -67,9 +67,9 @@ function SourceTip({sources,index}:{sources:ReportSource[];index:number}){
 }
 
 type ScopeSeed=ReturnType<typeof suggestReportScope>;
-type RowResult={suggestions:ReportSuggestion[];chosen:number[]};
 type Progress={label:string;completed?:number;total?:number};
-type LeadEditor={key:string;rowId:string;text:string};
+type Proposal=ReportDraftLead&{key:string;rowId?:string;confirmed?:boolean};
+type ProposalEditor={key:string;rowId:string;text:string};
 const workLineKey=(line:string)=>line.replace(/^\s*[•-]\s*/,'').trim().toLocaleLowerCase('fr');
 
 function ProgressLine({name,progress}:{name:string;progress:Progress}){
@@ -92,23 +92,25 @@ function message(error:unknown,fallback:string){
 
 export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
  rows:BillingIntervention[];seed:ScopeSeed;scopeKey:string;transport:BillingTransport;onRows:(rows:BillingIntervention[])=>void;
- children:(renderWork:(row:BillingIntervention,field:ReactNode)=>ReactNode)=>ReactNode;
+ children:ReactNode;
 }){
  const mailbox=useReportMailbox(transport);
  const [scope,setScope]=useState(seed.scope),[panel,setPanel]=useState(false);
  const [documents,setDocuments]=useState<ReportLocalDocument[]>([]),[folderProgress,setFolderProgress]=useState<Progress|null>(null);
  const [folderNotice,setFolderNotice]=useState(''),[folderWarnings,setFolderWarnings]=useState<string[]>([]);
- const [results,setResults]=useState<Record<string,RowResult>>({}),[sources,setSources]=useState<ReportSource[]>([]);
- const [leads,setLeads]=useState<ReportDraftLead[]>([]),[leadEditor,setLeadEditor]=useState<LeadEditor|null>(null),[leadError,setLeadError]=useState('');
+ const [results,setResults]=useState<Record<string,ReportSuggestion[]>>({}),[sources,setSources]=useState<ReportSource[]>([]);
+ const [leads,setLeads]=useState<ReportDraftLead[]>([]),[editor,setEditor]=useState<ProposalEditor|null>(null);
+ const [proposalError,setProposalError]=useState<{key:string;message:string}|null>(null);
  const [progress,setProgress]=useState<Progress|null>(null),[running,setRunning]=useState(false);
- const [notice,setNotice]=useState(''),[error,setError]=useState(''),[searchWarnings,setSearchWarnings]=useState<string[]>([]),[insertError,setInsertError]=useState('');
+ const [notice,setNotice]=useState(''),[error,setError]=useState(''),[searchWarnings,setSearchWarnings]=useState<string[]>([]);
  const input=useRef<HTMLInputElement>(null),operation=useRef<AbortController|null>(null),folderOperation=useRef<AbortController|null>(null);
- const panelId=useId(),rowKey=JSON.stringify(rows.map(row=>[row.id,row.label]));
+ const proposalList=useRef<HTMLUListElement>(null),searchButton=useRef<HTMLButtonElement>(null);
+ const panelId=useId(),proposalId=useId(),rowKey=JSON.stringify(rows.map(row=>[row.id,row.label]));
 
  function clearAnalysis(){
   operation.current?.abort();operation.current=null;
-  setRunning(false);setProgress(null);setResults({});setSources([]);setError('');setNotice('');setSearchWarnings([]);setInsertError('');
-  setLeads([]);setLeadEditor(null);setLeadError('');
+  setRunning(false);setProgress(null);setResults({});setSources([]);setError('');setNotice('');setSearchWarnings([]);
+  setLeads([]);setEditor(null);setProposalError(null);
  }
 
  useLayoutEffect(()=>{setScope(seed.scope);},[scopeKey]);
@@ -218,7 +220,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
      analyzed++;
      if(!suggestions.length)return;
      withSuggestions++;
-     setResults(previous=>({...previous,[id]:{suggestions,chosen:suggestions.flatMap((item,i)=>item.confirmed?[i]:[])}}));
+     setResults(previous=>({...previous,[id]:suggestions}));
     },
     onError:(id,issue)=>{failed.add(id);issues.push(issue);}
    });
@@ -251,66 +253,41 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
   }
  }
 
- function insert(){
-  let inserted=0;
-  const next=rows.map(row=>{
-   const result=results[row.id];
-   if(!result?.chosen.length)return row;
-   const existing=row.description.trimEnd();
-   const seen=new Set(existing.split('\n').map(workLineKey));
-   const added=result.chosen.flatMap(index=>{
-    const proposal=result.suggestions[index].text,key=workLineKey(proposal);
-    if(seen.has(key))return [];
-    seen.add(key);return ['• '+proposal];
-   });
-   if(!added.length)return row;
-   inserted++;
-   return {...row,description:[existing,...added].filter(Boolean).join('\n')};
-  });
-  const oversized=next.findIndex((row,index)=>row!==rows[index]&&row.description.length>4000);
-  if(oversized>=0){setInsertError('La sélection dépasse les 4 000 caractères autorisés pour l’intervention '+(oversized+1)+'. Réduisez-la avant d’insérer.');return;}
-  if(inserted)onRows(next);
-  setResults({});if(!leads.length)setSources([]);setProgress(null);setInsertError('');
-  setNotice(inserted?'Sélection insérée dans '+inserted+(inserted===1?' intervention.':' interventions.'):'Ces propositions figurent déjà dans les travaux effectués.');
+ function removeProposal(proposal:Proposal,decision:'accept'|'reject'){
+  const {rowId,key,text}=proposal;
+  const index=proposals.findIndex(item=>item.key===key);
+  const list=proposalList.current;
+  if(list?.children[index]?.contains(document.activeElement)){
+   const sibling=list.children[index+1]||list.children[index-1];
+   const next=sibling?.querySelector<HTMLButtonElement>('.bill-report-proposal-'+decision+':enabled')||searchButton.current;
+   next?.focus({preventScroll:true});
+  }
+  if(rowId)setResults(previous=>({...previous,[rowId]:(previous[rowId]||[]).filter(item=>workLineKey(item.text)!==workLineKey(text))}));
+  else setLeads(previous=>previous.filter(item=>workLineKey(item.text)!==workLineKey(text)));
+  setEditor(previous=>previous?.key===key?null:previous);
+  setProposalError(previous=>previous?.key===key?null:previous);
  }
 
- function insertLead(){
-  if(!leadEditor||running)return;
-  const index=rows.findIndex(row=>row.id===leadEditor.rowId),text=leadEditor.text.trim().replace(/^\s*[•-]\s*/,'');
+ function insert(proposal:Proposal,rowId:string,value:string){
+  if(running)return;
+  const index=rows.findIndex(row=>row.id===rowId),text=value.trim().replace(/^\s*[•-]\s*/,'').trim();
   if(index<0||!text)return;
   const row=rows[index],existing=row.description.trimEnd();
-  if(existing.split('\n').some(line=>workLineKey(line)===workLineKey(text))){setLeadError('Ce texte figure déjà dans l’intervention choisie.');return;}
+  if(existing.split('\n').some(line=>workLineKey(line)===workLineKey(text))){setProposalError({key:proposal.key,message:'Ce texte figure déjà dans l’intervention choisie.'});return;}
   const description=[existing,'• '+text].filter(Boolean).join('\n');
-  if(description.length>4000){setLeadError('Le texte dépasse les 4 000 caractères autorisés pour cette intervention.');return;}
+  if(description.length>4000){setProposalError({key:proposal.key,message:'Le texte dépasse les 4 000 caractères autorisés pour cette intervention.'});return;}
   onRows(rows.map((item,position)=>position===index?{...item,description}:item));
-  setLeads(previous=>previous.filter(item=>workLineKey(item.text)!==leadEditor.key));
-  setLeadEditor(null);setLeadError('');setNotice('Piste ajoutée à l’intervention '+(index+1)+'.');
+  removeProposal(proposal,'accept');setNotice('Proposition ajoutée à l’intervention '+(index+1)+'.');
  }
 
- function renderWork(row:BillingIntervention,field:ReactNode){
-  const result=results[row.id];
-  return <div className="bill-wide">
-   {field}
-   {result&&<section aria-label="Propositions" className="bill-report-assist-results">
-    <strong>Propositions</strong>
-    <ul className="bill-report-suggest-list">{result.suggestions.map((item,index)=><li className="bill-report-suggest-item" key={index}>
-     <label><input type="checkbox" checked={result.chosen.includes(index)} onChange={event=>{
-      const checked=event.currentTarget.checked;
-      setInsertError('');
-      setResults(previous=>{
-       const current=previous[row.id];
-       if(!current)return previous;
-       const chosen=checked?[...current.chosen,index].sort((a,b)=>a-b):current.chosen.filter(i=>i!==index);
-       return {...previous,[row.id]:{...current,chosen}};
-      });
-     }}/><span>{item.text}{!item.confirmed&&<small>À confirmer</small>}</span></label>
-     <SourceTip sources={sources.filter(source=>item.sourceIds.includes(source.id))} index={index}/>
-    </li>)}</ul>
-   </section>}
-  </div>;
+ function interventionLabel(row:BillingIntervention,index:number){
+  return 'Intervention '+(index+1)+(row.label.trim()?' · '+row.label:'');
  }
 
- const resultRows=Object.values(results),selected=resultRows.reduce((count,row)=>count+row.chosen.length,0);
+ const proposals:Proposal[]=[
+  ...rows.flatMap(row=>(results[row.id]||[]).map(item=>({...item,rowId:row.id,key:JSON.stringify([row.id,workLineKey(item.text)])}))),
+  ...leads.map(item=>({...item,key:JSON.stringify([null,workLineKey(item.text)])}))
+ ];
  const folderBusy=!!folderProgress;
  return <>
   <section className="bill-report-assist" aria-label="Assistance du relevé">
@@ -321,7 +298,7 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     <button type="button" className="bill-button bill-button-quiet" disabled={running||folderBusy} onClick={()=>input.current?.click()}>
      <FolderPlus size={15} aria-hidden="true"/>Ajouter un dossier
     </button>
-    <button type="button" className="bill-button bill-report-ai" disabled={running||folderBusy||mailbox.busy} onClick={()=>void search()}>
+    <button ref={searchButton} type="button" className="bill-button bill-report-ai" disabled={running||folderBusy||mailbox.busy} onClick={()=>void search()}>
      <Sparkles size={15} aria-hidden="true"/>Faire remplir par l’IA
     </button>
     <input ref={input} hidden type="file" multiple {...{webkitdirectory:''}} onChange={event=>{void chooseFiles(event.currentTarget.files);event.currentTarget.value='';}}/>
@@ -375,39 +352,40 @@ export function ReportAssist({rows,seed,scopeKey,transport,onRows,children}:{
     </li>)}</ul>
    </details>}
   </section>
-  {!running&&!!leads.length&&<section aria-label="Pistes sourcées à vérifier" className="bill-report-draft-leads">
-   <strong>Pistes sourcées à vérifier</strong>
-   <p className="bill-report-assist-note">Vérifiez le travail réalisé dans la source, puis adaptez le texte à l’intervention choisie.</p>
-   <ul className="bill-report-draft-list">{leads.map(lead=>{
-    const key=workLineKey(lead.text),editing=leadEditor?.key===key,related=sources.filter(source=>lead.sourceIds.includes(source.id));
-    return <li key={key} className="bill-report-draft-lead">
-     <span>{lead.text}</span>
-     {!!related.length&&<details className="bill-report-assist-details bill-report-lead-source">
-      <summary>Voir l’extrait source</summary>
-      {related.map(source=><div key={source.id}>
-       <p><strong>{source.title||'Message Outlook'}</strong> · <time dateTime={source.date}>{shortDay.format(new Date(source.date+'T00:00:00Z'))}</time></p>
-       {source.text&&<blockquote>{source.text}</blockquote>}
-      </div>)}
-     </details>}
-     {editing&&leadEditor?<div className="bill-report-draft-editor">
-      <Field label="Intervention à renseigner"><select value={leadEditor.rowId} onChange={event=>{setLeadError('');setLeadEditor({...leadEditor,rowId:event.target.value});}}>
+  {!!proposals.length&&<section aria-label="Propositions de travaux" className="bill-report-proposals">
+   <strong>Propositions de travaux</strong>
+   <ul ref={proposalList} className="bill-report-proposal-list">{proposals.map((proposal,index)=>{
+    const editing=editor?.key===proposal.key?editor:null;
+    const rowIndex=rows.findIndex(row=>row.id===proposal.rowId);
+    const textId=proposalId+'-text-'+index;
+    return <li key={proposal.key} className="bill-report-proposal">
+     <div className="bill-report-proposal-content" id={textId}>
+      <span>{proposal.text}</span>
+      <small>{rowIndex<0?'Piste à affecter':interventionLabel(rows[rowIndex],rowIndex)}{rowIndex>=0&&!proposal.confirmed?' · À confirmer':''}</small>
+     </div>
+     <div className="bill-report-proposal-actions">
+      <SourceTip sources={sources.filter(source=>proposal.sourceIds.includes(source.id))} index={index}/>
+      <button type="button" className="bill-icon-button bill-report-proposal-accept" aria-label="Valider" aria-describedby={textId} title="Valider" disabled={running||!!editing} onClick={()=>{
+       if(proposal.rowId)insert(proposal,proposal.rowId,proposal.text);
+       else {setEditor({key:proposal.key,rowId:'',text:proposal.text});setProposalError(null);}
+      }}><Check size={17} strokeWidth={2.5} aria-hidden="true"/></button>
+      <button type="button" className="bill-icon-button bill-report-proposal-reject" aria-label="Refuser" aria-describedby={textId} title="Refuser" disabled={running} onClick={()=>{removeProposal(proposal,'reject');setNotice('Proposition refusée.');}}><X size={16} strokeWidth={2.5} aria-hidden="true"/></button>
+     </div>
+     {editing&&<div className="bill-report-draft-editor">
+      <Field label="Intervention à renseigner"><select autoFocus value={editing.rowId} onChange={event=>{setProposalError(null);setEditor({...editing,rowId:event.target.value});}}>
        <option value="">Choisir une intervention</option>
-       {rows.map((row,index)=><option key={row.id} value={row.id}>{'Intervention '+(index+1)+(row.label.trim()?' · '+row.label:'')}</option>)}
+       {rows.map((row,position)=><option key={row.id} value={row.id}>{interventionLabel(row,position)}</option>)}
       </select></Field>
-      <Field label="Texte à ajouter"><textarea value={leadEditor.text} rows={2} maxLength={600} onChange={event=>{setLeadError('');setLeadEditor({...leadEditor,text:event.target.value});}}/></Field>
-      {leadError&&<p className="bill-report-assist-error" role="alert">{leadError}</p>}
+      <Field label="Texte à ajouter"><textarea value={editing.text} rows={2} maxLength={600} onChange={event=>{setProposalError(null);setEditor({...editing,text:event.target.value});}}/></Field>
       <div className="bill-report-draft-actions">
-       <button type="button" className="bill-button bill-button-quiet" onClick={()=>{setLeadEditor(null);setLeadError('');}}>Annuler</button>
-       <button type="button" className="bill-button bill-button-primary" disabled={!leadEditor.rowId||!leadEditor.text.trim()} onClick={insertLead}>Ajouter à l’intervention</button>
+       <button type="button" className="bill-button bill-button-quiet" onClick={()=>{setEditor(null);setProposalError(null);}}>Annuler</button>
+       <button type="button" className="bill-button bill-button-primary" disabled={!editing.rowId||!workLineKey(editing.text)} onClick={()=>insert(proposal,editing.rowId,editing.text)}>Ajouter à l’intervention</button>
       </div>
-     </div>:<button type="button" className="bill-button bill-button-quiet" onClick={()=>{setLeadEditor({key,rowId:'',text:lead.text});setLeadError('');}}>Modifier et affecter</button>}
+     </div>}
+     {proposalError?.key===proposal.key&&<p className="bill-report-proposal-error bill-report-assist-error" role="alert">{proposalError.message}</p>}
     </li>;
    })}</ul>
   </section>}
-  {children(renderWork)}
-  {!!resultRows.length&&<div className="bill-report-assist-insert">
-   <button type="button" className="bill-button bill-button-primary" disabled={running||!selected} onClick={insert}>Insérer la sélection</button>
-   {insertError&&<p className="bill-report-assist-error" role="alert">{insertError}</p>}
-  </div>}
+  {children}
  </>;
 }
