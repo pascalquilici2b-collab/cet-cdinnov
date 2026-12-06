@@ -1,6 +1,6 @@
 import {useContext,useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {BookUser,Check,ChevronRight,Plus,RotateCw} from 'lucide-react';
+import {BookUser,Check,ChevronRight,Pencil,Plus,RotateCw} from 'lucide-react';
 import type {BillingClientData,BillingClientDetails,BillingDirectoryRecord,BillingParty,BillingTransport} from '../billing-contracts';
 import {blankClient} from '../billing-directory-domain';
 import {enrichClient,sameClient} from '../billing-client-match';
@@ -14,7 +14,7 @@ interface Props {
  party:BillingParty;clientId:string;transport:BillingTransport;disabled:boolean;
  onOpenDirectory:()=>void;onSelect:(party:BillingParty,clientId:string)=>void;
  onLink:(id:string)=>void;onBusy:(value:string)=>void;onChanged:()=>void;
- children:ReactNode;selectionRevision?:number;
+ children:ReactNode;selectionRevision?:number;showManualEntry?:boolean;
 }
 const copy=<T,>(value:T):T=>structuredClone(value);
 const message=(error:unknown)=>error instanceof Error?error.message:'Le carnet clients est indisponible. Vos coordonnées sont conservées.';
@@ -34,6 +34,7 @@ async function matches(transport:BillingTransport,party:BillingParty,active:()=>
 }
 
 export function BillingClientSelection(props:Props){
+ const section=useRef<HTMLDivElement>(null);
  const [seed,setSeed]=useState<BillingClientData|null>(null),[state,setState]=useState<'idle'|'checking'|'available'|'existing'|'adding'|'added'|'error'>('idle');
  const [matchedClient,setMatchedClient]=useState<ClientRecord|null>(null),logos=useContext(ClientLogosContext);
  const [suggestions,setSuggestions]=useState<ClientRecord[]>([]);
@@ -97,12 +98,19 @@ export function BillingClientSelection(props:Props){
  const displayState=state==='added'&&changedAfterAdd?'existing':state;
  const showAdd=!!seed&&(displayState==='available'||displayState==='adding'||displayState==='added'||displayState==='error'&&failedAction==='add');
  const logo=matchedClient?.id===props.clientId?matchedClient.data:logos.find(row=>row.id===props.clientId);
- return <div className="bill-client-selection">
+ return <div className="bill-client-selection" ref={section}>
+  <div className={props.showManualEntry?'bill-client-choices':undefined}>
   <button type="button" className="bill-client-book" aria-label="Choisir dans le carnet clients" disabled={props.disabled||running.current} onClick={props.onOpenDirectory}>
    {props.clientId?<ClientAvatar name={props.party.name} identifier={props.party.siret||props.party.siren} logoKey={logo?.logoKey} logoData={logo?.logoData}/>:<span className="bill-client-book-icon"><BookUser size={19} aria-hidden="true"/></span>}
    <span className="bill-client-book-copy"><strong title={props.party.name||undefined}>{props.clientId&&props.party.name?props.party.name:'Carnet clients'}</strong><span>{props.clientId?(props.party.siret?'SIRET '+props.party.siret:'Choisir un autre client'):'Choisir un client'}</span></span>
    <ChevronRight size={17} className="bill-client-book-chevron" aria-hidden="true"/>
   </button>
+  {props.showManualEntry&&<button type="button" className="bill-client-book bill-client-manual" disabled={props.disabled||running.current}
+   onClick={()=>section.current?.querySelector<HTMLInputElement>('[data-billing-path="buyer.name"]')?.focus()}>
+   <span className="bill-client-book-icon"><Pencil size={18} aria-hidden="true"/></span>
+   <span className="bill-client-book-copy"><strong>Saisie manuelle</strong></span>
+  </button>}
+  </div>
   <CompanyLookup key={props.selectionRevision} party={props.party} disabled={props.disabled||running.current} onSelect={select}/>
   {props.children}
   {!!seed&&<div className="bill-client-enrollment">
