@@ -8,10 +8,11 @@ import {billingStateLabel,billingDisplayState,invoiceDueDate} from '../billing-d
 import {BillingStateIcon} from './billing-state-icon';
 import {Help} from './billing-help';
 import {billingDocumentNumber} from './billing-document-number';
+import {documentBusinessCode} from './billing-business-code';
 
 const date=(value:string)=>value?value.split('-').reverse().join('/'):'À préciser';
 export function IssuedDocument({record,transport,children,fallback,onDocument}:{onDocument:(d:BillingDocument)=>void;record:BillingDocument;transport:BillingTransport;children:ReactNode;fallback:ReactNode}){
- const d=record.data,ready=record.status==='issued',identity=billingDocumentNumber(record)||(d.kind==='invoice'?'Facture en préparation':'Devis · version '+(record.quote?.revision.ordinal||1));
+ const d=record.data,businessCode=documentBusinessCode(record),ready=record.status==='issued',identity=billingDocumentNumber(record)||(d.kind==='invoice'?'Facture en préparation':'Devis · version '+(record.quote?.revision.ordinal||1));
  const [view,setView]=useState<'summary'|'document'>(ready?'document':'summary');
  useEffect(()=>{if(ready)setView('document');},[ready]);
  return <section className={'bill-issued-layout bill-issued-show-'+view} aria-label="Consultation du document">
@@ -23,7 +24,7 @@ export function IssuedDocument({record,transport,children,fallback,onDocument}:{
    {d.kind==='invoice'&&children}
    <div className="bill-document-customer"><span>CLIENT</span><h3>{d.buyer.name}</h3><p>{d.buyer.addressLine1}<br/>{d.buyer.postalCode} {d.buyer.city}</p>{d.buyer.email&&<p>{d.buyer.email}</p>}</div>
    <dl className="bill-document-dates"><div><dt>Date du document</dt><dd>{date(d.issueDate)}</dd></div><div><dt>{d.kind==='quote'?'Valable jusqu’au':'Échéance'}</dt><dd>{date(d.kind==='quote'?d.validUntil:invoiceDueDate(d.issueDate,d.dueDate))}</dd></div></dl>
-   {(d.references.businessCode||d.references.marketReference)&&<details className="bill-document-details"><summary>Dossier associé</summary><p>{d.references.businessCode}</p><p>{d.references.marketReference}</p></details>}
+   {(businessCode||d.references.marketReference)&&<details className="bill-document-details"><summary>Dossier associé</summary><p>{businessCode}</p><p>{d.references.marketReference}</p></details>}
    {d.kind==='quote'&&children}
   </aside>
   {ready?<PDFPreview record={record} transport={transport}/>:fallback}

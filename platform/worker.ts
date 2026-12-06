@@ -73,6 +73,7 @@ export default {
       if(path==='/api/v1/budget-records' && request.method==='GET') return await readRecords(request,db,reply);
       return reply(405,{error:'Méthode non autorisée.'});
     } catch(error: unknown) {
+      if(String(error).includes('BILLING_BUSINESS_CODE_IMPORT_LOCKED'))return reply(409,{error:'Cette facture importée est déjà rattachée à un code affaire. Actualisez la facture pour consulter son rattachement.'});
       if(String(error).includes('BILLING_ORDER_AMBIGUOUS'))return reply(422,{error:ambiguousOrderMessage});
       if(String(error).includes('BILLING_ORDER_LIMIT'))return reply(422,{error:orderLimitMessage});
       const failure = error as {status?:number;message?:string};
