@@ -30,8 +30,9 @@ function renderBillingWorkspace(){
   });
 }
 function billingWorkspaceProps(){
-  return {transport:billingTransport,onOpenRhDocument:id=>openRhPaymentDocument(id),onFacturX:billingOpenFacturX,imported:{invoices:factures().map(f=>({...f,validFacturx:facturxSnapshotMatches(f)})),act:(action,id)=>{
+  return {transport:billingTransport,onOpenRhDocument:id=>openRhPaymentDocument(id),onFacturX:billingOpenFacturX,imported:{invoices:factures().map(f=>({...f,validFacturx:facturxSnapshotMatches(f)})),act:(action,id,businessCodeAssociation)=>{
     if(!AUTH_USER||!facturierAdmin())return;
+    if(action==='edit'){openFacture(id,businessCodeAssociation);return;}
     const handlers={edit:openFacture,delete:delFacture,pdf:billingImportedPdf,facturx:openFacturX,downloadFacturx:facturxFinal,upload:openFacturePdf};
     handlers[action]?.(id);
   }},onLegacy:section=>setBillingSection(({invoices:'modern',codes:'codes',markets:'marches'})[section])};

@@ -1,6 +1,8 @@
 import {followupRoute,followupJSON} from './billing-followup';
 import {clientFilterProjection} from './billing-client-filter-projection';
 import {billingAttentionCounts} from './billing-attention';
+import {billingBusinessCodeRoute} from './billing-business-code-route';
+import {businessCodeAssociationJSON,effectiveBusinessCodeSQL,readBusinessCodeAssociations} from './billing-business-code-associations';
 import {createMarketOrder} from './billing-market-orders';
 import {documentEngineWakeURL} from './document-engine-config';
 import {selectedLink,syncLinkedDrafts,linkedReferences} from './billing-link-sync';
@@ -48,7 +50,7 @@ interface Row {
  id:string; kind:'invoice'|'quote'; status:'draft'; version:number; data_json:string;
  totals_json:string|null; issues_json:string; create_hash:string; source_document_id:string|null;
  source_version:number|null; created_at:string; updated_at:string; created_by:string; updated_by:string;
- followup_json?:string|null; sent_at?:string|null;
+ followup_json?:string|null; sent_at?:string|null; business_code_association_json?:string|null;
  retired_number_json?:string|null; numbering_review?:number; numbering_review_number?:string|null;
  regularization_json?:string|null;
  linked_quote_id?:string|null;
@@ -71,6 +73,7 @@ function preserveAdditionalReferences(raw:unknown,saved?:Row|null):unknown {
 const document=(r:Row):BillingDocument=>{const issuance:BillingIssuanceSummary|null=r.issuance_json?(typeof r.issuance_json==='string'?JSON.parse(r.issuance_json):r.issuance_json):null;const result:BillingDocument={followup:r.followup_json?JSON.parse(r.followup_json):null,sentAt:r.sent_at||null,id:r.id,version:r.version,status:issuance?(issuance.state==='ready'?'issued':issuance.state==='failed'?'issue_failed':'finalizing'):'draft',issuance,quote:r.quote_json?(typeof r.quote_json==='string'?JSON.parse(r.quote_json):r.quote_json) as BillingQuoteSummary:null,data:normalizeDraft(JSON.parse(r.data_json)),
  ...(r.numbering_review?{numberingReview:true,...(r.numbering_review_number?{numberingReviewNumber:r.numbering_review_number}:{})}:{}),...(r.retired_number_json?{retiredNumber:JSON.parse(r.retired_number_json)}:{}),...(r.regularization_json?{regularization:JSON.parse(r.regularization_json)}:{}),
  ...(r.rectification_json?{rectification:JSON.parse(r.rectification_json)}:{}),reservedNumber:r.reserved_number_json?JSON.parse(r.reserved_number_json):null,settlement:r.settlement_json?JSON.parse(r.settlement_json):null,sourceDocumentId:r.source_document_id||r.linked_quote_id||(r.regularization_json?JSON.parse(r.regularization_json).quoteId:null),createdAt:r.created_at,updatedAt:r.updated_at,createdBy:r.created_by,updatedBy:r.updated_by,
+ ...(r.business_code_association_json?{businessCodeAssociation:typeof r.business_code_association_json==='string'?JSON.parse(r.business_code_association_json):r.business_code_association_json}:{}),
  totals:r.totals_json===null?null:JSON.parse(r.totals_json),issues:JSON.parse(r.issues_json)};if(result.followup?.link&&result.quote?.engagement){result.quote.engagement={...result.quote.engagement,kind:result.followup.link.kind,details:{client:result.data.buyer.name,...result.quote.engagement.details,...result.followup.link},filename:result.followup.link.files[0]?.filename||result.quote.engagement.filename};}return result;};
 const issuanceJSON=`(SELECT json_object('id',i.id,'number',i.number,'state',j.state,'attempts',j.attempts,'errorCode',j.error_code,'createdAt',i.created_at,'updatedAt',j.updated_at,
  'files',json(CASE WHEN j.state='ready' THEN (SELECT json_group_array(json_extract(value,'$.kind')) FROM json_each(j.manifest_json,'$.artifacts')) ELSE '[]' END))
@@ -78,7 +81,7 @@ const issuanceJSON=`(SELECT json_object('id',i.id,'number',i.number,'state',j.st
 const reservedNumberJSON=`(SELECT json_object('number',number,'date',number_date,'seriesId',series_id) FROM billing_draft_numbers WHERE document_id=billing_documents.id AND NOT ${invoiceLegacyNumberResolvedSQL("billing_documents.id")} AND (billing_documents.kind='quote' OR EXISTS(SELECT 1 FROM billing_issuances WHERE document_id=billing_documents.id)))`;
 const retiredNumberJSON=`(SELECT json_object('number',n.number,'date',n.number_date,'seriesId',n.series_id,'retiredAt',r.retired_at) FROM (SELECT document_id,retired_at FROM billing_invoice_number_retirements UNION ALL SELECT document_id,regularized_at FROM billing_invoice_regularization_audits WHERE reservation_action='release') r JOIN billing_draft_numbers n ON n.document_id=r.document_id WHERE r.document_id=billing_documents.id ORDER BY r.retired_at LIMIT 1)`;
 const numberingReviewSQL=`(CASE WHEN billing_documents.kind='invoice' AND NOT EXISTS(SELECT 1 FROM billing_issuances WHERE document_id=billing_documents.id) AND EXISTS(SELECT 1 FROM billing_draft_numbers n WHERE n.document_id=billing_documents.id AND NOT ${invoiceLegacyNumberResolvedSQL("n.document_id")}) THEN 1 ELSE 0 END)`;
-const get=(db:Database,id:string)=>db.prepare(`SELECT *,CASE WHEN billing_documents.kind='invoice' THEN ${invoiceQuoteIdSQL('billing_documents.id')} END AS linked_quote_id,${followupJSON} AS followup_json,${sentAtSQL} AS sent_at,${rectificationJSON()} AS rectification_json,${reservedNumberJSON} AS reserved_number_json,${retiredNumberJSON} AS retired_number_json,${regularizationJSON} AS regularization_json,${numberingReviewSQL} AS numbering_review,(SELECT number FROM billing_draft_numbers WHERE document_id=billing_documents.id) AS numbering_review_number,${issuanceJSON} AS issuance_json,${quoteJSON()} AS quote_json,${settlementJSON()} AS settlement_json FROM billing_documents WHERE id=?`).bind(id).first<Row>();
+const get=(db:Database,id:string)=>db.prepare(`SELECT *,${businessCodeAssociationJSON()} AS business_code_association_json,CASE WHEN billing_documents.kind='invoice' THEN ${invoiceQuoteIdSQL('billing_documents.id')} END AS linked_quote_id,${followupJSON} AS followup_json,${sentAtSQL} AS sent_at,${rectificationJSON()} AS rectification_json,${reservedNumberJSON} AS reserved_number_json,${retiredNumberJSON} AS retired_number_json,${regularizationJSON} AS regularization_json,${numberingReviewSQL} AS numbering_review,(SELECT number FROM billing_draft_numbers WHERE document_id=billing_documents.id) AS numbering_review_number,${issuanceJSON} AS issuance_json,${quoteJSON()} AS quote_json,${settlementJSON()} AS settlement_json FROM billing_documents WHERE id=?`).bind(id).first<Row>();
 const conflict=()=>fail(409,'Ce document a changé ou cet identifiant est déjà utilisé. Rechargez le document avant de continuer.');
 function expectedVersion(request:Request,allowZero=false):number {
  const value=request.headers.get('if-match');
@@ -179,10 +182,10 @@ async function list(request:Request,db:Database,reply:Reply) {
  if([...params.keys()].some(k=>!['kind','q','limit','offset','state','client','project'].includes(k))||[...new Set(params.keys())].some(k=>params.getAll(k).length>1)||
   (kind!==null&&kind!=='quote'&&kind!=='invoice')||q.length>200||client.length>600||project.length>600||!['trash','all','draft','issued','finalizing','issue_failed',...quoteStates,...paymentStates].includes(state)||(quoteStates.includes(state)&&kind!=='quote'&&!(state==='sent'&&kind==='invoice'))||(paymentStates.includes(state)&&kind!=='invoice'))return fail(400,'Filtres de recherche invalides.');
  const limit=pageParameter(params,'limit',25,100,1),offset=pageParameter(params,'offset',0,1000000);
- const clientProjection=await clientFilterProjection(db,kind,state==='trash');
+ const [clientProjection,codeAssociations]=await Promise.all([clientFilterProjection(db,kind,state==='trash'),kind==='quote'?Promise.resolve({imported:new Map()}):readBusinessCodeAssociations(db,'imported')]);
  // Count and page share one snapshot. Search characters remain literal, including SQL wildcards.
  const row=await db.prepare(`WITH client_map AS (SELECT json_extract(value,'$.id') id,json_extract(value,'$.value') client_key,json_extract(value,'$.label') label FROM json_each(?)), enriched AS (
-  SELECT *,coalesce((SELECT client_key FROM client_map WHERE client_map.id=billing_documents.id),CASE WHEN coalesce(json_extract(data_json,'$.clientId'),'')<>'' THEN 'id:'||json_extract(data_json,'$.clientId')
+  SELECT *,${businessCodeAssociationJSON()} AS business_code_association_json,${effectiveBusinessCodeSQL()} AS effective_business_code,coalesce((SELECT client_key FROM client_map WHERE client_map.id=billing_documents.id),CASE WHEN coalesce(json_extract(data_json,'$.clientId'),'')<>'' THEN 'id:'||json_extract(data_json,'$.clientId')
    WHEN coalesce(json_extract(data_json,'$.buyer.siren'),'')<>'' THEN 'siren:'||json_extract(data_json,'$.buyer.siren')
    ELSE 'name:'||coalesce(json_extract(data_json,'$.buyer.name'),'') END) AS client_key,
   coalesce((SELECT label FROM client_map WHERE client_map.id=billing_documents.id),json_extract(data_json,'$.buyer.name')) AS client_label,
@@ -198,15 +201,15 @@ async function list(request:Request,db:Database,reply:Reply) {
   WHEN ?='abandoned' THEN kind='quote' AND json_extract(quote_json,'$.revision.abandoned')=1
   ELSE (kind<>'quote' OR (?='all' AND ?<>'') OR (json_extract(quote_json,'$.revision.currentId')=id AND json_extract(quote_json,'$.revision.abandoned')=0))
    AND (?='all' OR effective_status=? OR (effective_status='issued' AND json_extract(quote_json,'$.state')=?) OR (effective_status='issued' AND (json_extract(settlement_json,'$.state')=? OR (?='overdue' AND json_extract(settlement_json,'$.overdue')=1)))) END)
-  AND (?='' OR instr(lower(coalesce(json_extract(followup_json,'$.title'),json_extract(data_json,'$.title'))),lower(?))>0 OR instr(lower(json_extract(data_json,'$.buyer.name')||' '||client_label),lower(?))>0 OR instr(lower(json_extract(data_json,'$.references.businessCode')),lower(?))>0 OR instr(lower(coalesce(json_extract(issuance_json,'$.number'),'')||' '||coalesce(historical_number,'')),lower(?))>0))
+  AND (?='' OR instr(lower(coalesce(json_extract(followup_json,'$.title'),json_extract(data_json,'$.title'))),lower(?))>0 OR instr(lower(json_extract(data_json,'$.buyer.name')||' '||client_label),lower(?))>0 OR instr(lower(replace(effective_business_code,' ','')),lower(replace(?,' ','')))>0 OR instr(lower(coalesce(json_extract(issuance_json,'$.number'),'')||' '||coalesce(historical_number,'')),lower(?))>0))
  SELECT (SELECT count(*) FROM filtered) AS total,
  (SELECT json_group_array(json(item)) FROM (SELECT json_object('value',client_key,'label',max(client_label)) AS item FROM classified WHERE coalesce(client_label,'')<>'' AND client_key<>'name:' GROUP BY client_key ORDER BY max(client_label) COLLATE NOCASE)) AS clients_json,
  (SELECT json_group_array(json(item)) FROM (SELECT json_object('value',project_key,'label',max(json_extract(data_json,'$.references.project'))) AS item FROM classified WHERE coalesce(json_extract(data_json,'$.references.project'),'')<>'' GROUP BY project_key ORDER BY max(json_extract(data_json,'$.references.project')) COLLATE NOCASE)) AS projects_json,
  (SELECT json_group_array(json(row_json)) FROM (
- SELECT json_object('id',id,'kind',kind,'status',status,'version',version,'data_json',data_json,'totals_json',totals_json,'issues_json',issues_json,'source_document_id',source_document_id,'linked_quote_id',linked_quote_id,'created_at',created_at,'updated_at',updated_at,'created_by',created_by,'updated_by',updated_by,'followup_json',followup_json,'sent_at',sent_at,'rectification_json',rectification_json,'reserved_number_json',reserved_number_json,'retired_number_json',retired_number_json,'regularization_json',regularization_json,'numbering_review',numbering_review,'numbering_review_number',historical_number,'issuance_json',issuance_json,'quote_json',quote_json,'settlement_json',settlement_json) AS row_json
+ SELECT json_object('id',id,'kind',kind,'status',status,'version',version,'data_json',data_json,'business_code_association_json',business_code_association_json,'totals_json',totals_json,'issues_json',issues_json,'source_document_id',source_document_id,'linked_quote_id',linked_quote_id,'created_at',created_at,'updated_at',updated_at,'created_by',created_by,'updated_by',updated_by,'followup_json',followup_json,'sent_at',sent_at,'rectification_json',rectification_json,'reserved_number_json',reserved_number_json,'retired_number_json',retired_number_json,'regularization_json',regularization_json,'numbering_review',numbering_review,'numbering_review_number',historical_number,'issuance_json',issuance_json,'quote_json',quote_json,'settlement_json',settlement_json) AS row_json
  FROM filtered ORDER BY updated_at DESC,id LIMIT ? OFFSET ?)) AS rows_json`).bind(JSON.stringify(clientProjection.native),kind,kind,state==='trash'?1:0,client,client,project,project,state,state,state,state,state,state,q,state,state,state,state,state,q,q,q,q,q,limit,offset).first<{total:number;rows_json:string;clients_json:string;projects_json:string}>();
  const clients=[...new Map([...clientProjection.clients,...JSON.parse(row?.clients_json||'[]')].map(c=>[c.value,c])).values()].sort((a,b)=>a.label.localeCompare(b.label,'fr'));
- return reply(200,{documents:JSON.parse(row?.rows_json||'[]').map(document),total:row?.total||0,limit,offset,filters:{clients,importedClients:clientProjection.imported,projects:JSON.parse(row?.projects_json||'[]')}});
+ return reply(200,{documents:JSON.parse(row?.rows_json||'[]').map(document),total:row?.total||0,limit,offset,filters:{clients,importedClients:clientProjection.imported,importedBusinessCodes:Object.fromEntries(codeAssociations.imported),projects:JSON.parse(row?.projects_json||'[]')}});
 }
 
 /** Dedicated billing API; the reservation ledger controls the effective state of each document. */
@@ -215,6 +218,7 @@ export async function billingRoute(request:Request,env:Environment,reply:Reply):
  if(!session)return reply(401,{error:'Votre connexion CDInnov a expiré. Reconnectez-vous.'});
  if(!hasAccess(session,'facturier'))return reply(403,{error:'Votre compte n’a pas accès à la facturation.'});
  const path=new URL(request.url).pathname,db=env.BUDGETS_DB.withSession('first-primary');
+ if(path.startsWith('/api/v1/billing/business-codes/'))return billingBusinessCodeRoute(request,db,session.email,reply);
  const marketOrder=path.match(/^\/api\/v1\/billing\/markets\/([-\w]{1,80})\/orders$/);
  if(marketOrder)return createMarketOrder(request,db,marketOrder[1],session.email,reply);
  if(path==='/api/v1/billing/document-engine'){

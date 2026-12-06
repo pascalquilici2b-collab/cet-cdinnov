@@ -37,3 +37,19 @@
 .finance-editor .finance-pdf-box input[type=file]{max-width:100%;font:inherit;color:inherit}
 .finance-editor .finance-pdf-box input[type=file]::file-selector-button{margin-right:12px;padding:9px 13px;border:1px solid #b9d6f5;border-radius:9px;background:#e9f3ff;color:#0066cc;font:inherit;cursor:pointer}
 [data-theme=dark] .finance-editor .finance-pdf-box input[type=file]::file-selector-button{background:#1d3b59;border-color:#3c638a;color:#a4d1ff}
+.finance-code-fields{border:0;padding:0;margin:0;min-width:0}
+.finance-code-invoices{margin-top:22px;border-top:1px solid var(--line);padding-top:16px;min-width:0}
+.finance-code-invoices h4{margin:0 0 7px;font-size:15px}.finance-code-invoices h5{margin:12px 0 7px;font-size:13px}
+.finance-code-invoices .hint{font-size:12px;line-height:1.5;color:var(--muted)}
+.finance-invoice-search{display:flex;align-items:flex-end;gap:8px;margin:14px 0}.finance-invoice-search>div{flex:1;min-width:0}.finance-invoice-search label{display:block;font-size:12px;margin-bottom:5px}.finance-invoice-search .inp{width:100%;min-width:0}
+.finance-invoice-options,.finance-invoices-selection ul,.finance-invoices-linked ul{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}
+.finance-invoice-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:9px;cursor:pointer;background:var(--panel)}
+.finance-invoice-option.is-selected{border-color:var(--accent);background:var(--panel-2)}.finance-invoice-option>input{flex:none;margin-top:8px;width:17px;height:17px;accent-color:var(--accent)}
+.finance-code-invoices .bill-directory-monogram{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:7px;overflow:hidden;background:var(--panel-2);color:var(--ink);font-size:12px;font-weight:650}
+.finance-code-invoices .bill-client-logo{background:#fff}.finance-code-invoices .bill-directory-monogram img{display:block;width:100%;height:100%;object-fit:contain;padding:2px;box-sizing:border-box}
+.finance-invoice-copy{display:block;min-width:0;flex:1}.finance-invoice-number{display:inline-block;max-width:100%;box-sizing:border-box;padding:3px 7px;border-radius:5px;background:var(--panel-2);color:var(--accent-strong);font-size:12px;font-weight:650;overflow-wrap:anywhere;line-height:1.3}
+.finance-invoice-description{display:block;margin:5px 0;font-size:13px;overflow-wrap:anywhere}.finance-invoice-meta{display:block;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.finance-invoices-selection li{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;font-size:12px;overflow-wrap:anywhere}.finance-invoices-selection li>span:nth-child(2){flex:1;min-width:80px}
+.finance-invoices-linked li{padding:9px;border:1px solid var(--line);border-radius:7px}.finance-invoices-error{color:var(--warn);font-size:13px;line-height:1.5}
+.finance-code-invoices button:focus-visible,.finance-code-invoices input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:420px){.finance-invoice-search{align-items:stretch;flex-direction:column}.finance-invoice-search>.btn{align-self:flex-start}.finance-invoice-option{padding:9px;gap:7px}.finance-code-invoices .bill-directory-monogram{width:29px;height:29px}.finance-invoice-meta{font-size:11px}}

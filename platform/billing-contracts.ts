@@ -63,7 +63,10 @@ export interface BillingTotals {
 export interface BillingInvoiceRectification {parentId:string|null;parentNumber:string|null;replacementId:string|null;replacementNumber:string|null;replacementState:'draft'|'issued'|null;}
 export interface BillingRegularizationQuote {id:string;version:number;number:string;title:string;issueDate:string;clientName:string;invoiceNumber:string;selectedSource?:boolean;blockedReason?:string;reservationAction?:'preserve'|'release';}
 export interface BillingRegularizationReference {documentVersion:number;quoteNumber:string;invoiceNumber:string;reservationAction?:'preserve'|'release';blockedReason?:string;}
+/** Current administrative attachment; never part of an issued document snapshot. */
+export interface BillingBusinessCodeAssociation {codeId:string;code:string;assignedAt:string;}
 export interface BillingDocument {
+  businessCodeAssociation?:BillingBusinessCodeAssociation|null;
   followup?:{version:number;title:string|null;link:BillingFollowupLink|null}|null;
   sentAt?:string|null;
   rectification?:BillingInvoiceRectification;
@@ -109,7 +112,7 @@ export type BillingDirectoryData=BillingClientData|BillingServiceData;
 export type BillingDirectoryRecord={id:string;version:number;updatedAt:string|null;} & ({kind:'clients';data:BillingClientData;}|{kind:'services';data:BillingServiceData;});
 export interface BillingDirectoryPage {records:BillingDirectoryRecord[];total:number;offset:number;limit:number;}
 export interface BillingFilterOption {value:string;label:string;}
-export interface BillingPage {documents:BillingDocument[]; total:number; limit:number; offset:number; filters?:{clients:BillingFilterOption[];projects:BillingFilterOption[];importedClients?:Record<string,string>};}
+export interface BillingPage {documents:BillingDocument[]; total:number; limit:number; offset:number; filters?:{clients:BillingFilterOption[];projects:BillingFilterOption[];importedClients?:Record<string,string>;importedBusinessCodes?:Record<string,BillingBusinessCodeAssociation>};}
 export interface BillingAttentionCounts {overdue:number;finalized:number;prepared:number;}
 export type BillingContextOrder=import('./client/markets-contracts').MarketOrder & {serviceCode?:string;engagement?:string;otherReference?:string};
 export type BillingOrderInput=Pick<BillingContextOrder,'id'|'reference'|'date'|'amountMinor'|'notes'|'serviceCode'|'engagement'|'otherReference'> & {projectId:string};

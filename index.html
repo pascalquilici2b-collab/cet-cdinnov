@@ -2518,19 +2518,38 @@ function renderFacturier(){if(billingMode==='modern')renderBillingWorkspace();el
 /* ---- CRUD codes affaires ---- */
 function openCodeAffaire(id){
   if(!facturierAdmin())return;
-  const record=id?codesAff().find(c=>c.id===id):{id:'',code1:null,code2:null,progress:0};
+  const record=id?codesAff().find(c=>c.id===id):{id:uid(),code1:null,code2:null,progress:0};
   if(!record){toast('Ce code affaire a été supprimé.');return;}
   return financeOpenEditor('code',record,!!id);
 }
 
-function saveCodeAffaire(id,d){
-  if(!facturierAdmin()||!d)return;
-  if(id&&!codesAff().some(c=>c.id===id))throw new Error('Ce code affaire a été supprimé.');
-
-  if(d.code1==null && d.code2==null && !d.label){ toast('Renseignez au moins un code ou un nom'); return; }
-  if(id){ const c=codesAff().find(x=>x.id===id); if(c) Object.assign(c,d); }
-  else codesAff().push(Object.assign({id:uid()},d));
-  save(); closeModal(); toastSaved('Code affaire enregistré'); renderFacturier();
+async function saveCodeAffaire(id,d,options={}){
+  if(!facturierAdmin()||!d)throw new Error('La session ou les droits ont changé.');
+  options.guard?.();
+  const code=codesAff().find(c=>c.id===id),selection=options.selection;
+  if(options.existing&&!code)throw new Error('Ce code affaire a été supprimé.');
+  if(d.code1==null&&d.code2==null&&!d.label)throw new Error('Renseignez au moins un code ou un nom.');
+  if(selection?.invoices?.length&&d.code1==null&&d.code2==null)throw new Error('Renseignez au moins une partie du code affaire pour rattacher les factures sélectionnées.');
+  const record=code||{id:id||uid()};Object.assign(record,d);
+  if(!code)codesAff().push(record);
+  save();
+  const persisted=await cloudPush();options.guard?.();
+  if(!persisted)throw new Error('Le code affaire n’a pas pu être enregistré sur le serveur. Votre saisie est conservée ; réessayez avant de rattacher les factures.');
+  if(selection?.invoices?.length){
+    let saved=false;
+    try{
+      const current=await financeCodeInvoiceRequest('/business-codes/'+encodeURIComponent(record.id)+'/invoices',{},options);
+      const accepted=current.code?.record;
+      if(!accepted||accepted.id!==record.id||!['code1','code2','pilote','label','client','montantHT','progress'].every(key=>JSON.stringify(accepted[key]??null)===JSON.stringify(d[key]??null))||typeof current.code?.revision!=='string')throw new Error('L’enregistrement du code n’a pas été confirmé par le serveur. Réessayez sans fermer ce formulaire.');
+      saved=true;options.guard?.();
+      await financeCodeInvoiceRequest('/business-codes/'+encodeURIComponent(record.id)+'/invoices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:selection.id,codeRevision:current.code.revision,invoices:selection.invoices})},options);
+      options.guard?.();
+    }catch(error){
+      if(error.name==='AbortError'||error.status===401)throw error;
+      throw new Error((saved?'Le code affaire est enregistré, mais les factures n’ont pas pu être rattachées. Votre sélection est conservée. ':'')+(error.message||'Rattachement impossible.'));
+    }
+  }
+  options.guard?.();closeModal();toastSaved(selection?.invoices?.length?'Code affaire enregistré · '+selection.invoices.length+' facture(s) rattachée(s)':'Code affaire enregistré');renderFacturier();
 }
 function delCodeAffaire(id){
   if(!facturierAdmin())return;
@@ -2540,11 +2559,11 @@ function delCodeAffaire(id){
   });
 }
 /* ---- CRUD factures ---- */
-function openFacture(id){
+function openFacture(id,businessCodeAssociation){
   if(!facturierAdmin())return;
   const record=id?factures().find(f=>f.id===id):{id:''};
   if(!record){toast('Cette facture a été supprimée.');return;}
-  return financeOpenEditor('invoice',record,!!id);
+  return financeOpenEditor('invoice',businessCodeAssociation?{...record,businessCodeAssociation}:record,!!id);
 }
 
 function fvTtcAuto(){ const ht=Number($('#fvHT').value)||0; const t=$('#fvTTC'); if(t && !t.value) t.value=(Math.round(ht*1.2*100)/100); }
@@ -2674,14 +2693,20 @@ function exportFacturesCSV(){
 
 /* React finance screens; persistence and file services keep their existing contracts. */
 let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=null;
-let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
+let financeEditorDispose=null,financeEditorEpoch=0,financeEditorAbort=null,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
   if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=expense-receipt-20261203';document.head.append(link);}
   return financeModulePromise ||= import('./platform/finance.js?v=expense-receipt-20261203').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
-function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
+function financeEditorForget(){financeEditorEpoch++;financeEditorAbort?.abort();financeEditorAbort=null;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
+async function financeCodeInvoiceRequest(path,request={},scope={}){
+  scope.guard?.();
+  const signal=scope.signal?AbortSignal.any([scope.signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000);
+  const response=await portalFetch('/api/v1/billing'+path,{...request,signal});
+  const result=await response.json();scope.guard?.();return result;
+}
 function financeExpenseAllowed(note){return !!(note&&AUTH_USER&&canAccess('notesfrais')&&(isAdmin(AUTH_USER)||AUTH_USER_MAT[AUTH_USER]&&note.matricule===AUTH_USER_MAT[AUTH_USER]));}
 function financeProps(view,user){
   const admin=view==='facturier'?canAccess('facturier'):isAdmin(user),matricule=AUTH_USER_MAT[user]||null;
@@ -2724,7 +2749,10 @@ async function financeOpenEditor(kind,record,existing,restore){
   const expense=kind==='expense',previous=expense&&$('#financeEditorRoot'),overlay=$('#overlay');
   const scroll=restore||(previous&&{overlay:overlay.scrollTop,panel:previous.parentElement.scrollTop,focus:document.activeElement?.id});
   modal('<div id="financeEditorRoot">'+loadingMarkup('Chargement du formulaire…')+'</div>',expense,expense);
-  const element=$('#financeEditorRoot'),epoch=++financeEditorEpoch;
+  const element=$('#financeEditorRoot'),epoch=++financeEditorEpoch,sessionId=getSession()?.budgets?.sessionId,portalAtOpen=portalEpoch;
+  const controller=new AbortController();financeEditorAbort=controller;
+  const guard=()=>{controller.signal.throwIfAborted();if(epoch!==financeEditorEpoch||AUTH_USER!==user||portalAtOpen!==portalEpoch||getSession()?.budgets?.sessionId!==sessionId||!element.isConnected)throw new Error('La session ou le formulaire a changé.');};
+  const scope={guard,signal:controller.signal};
   try{
     const module=await financeModule();if(epoch!==financeEditorEpoch||AUTH_USER!==user||!element.isConnected)return;
     const lockedMat=isAdmin(user)?null:AUTH_USER_MAT[user]||null;
@@ -2734,9 +2762,14 @@ async function financeOpenEditor(kind,record,existing,restore){
     }):[];
     const actions={close:expense?nfCloseEditor:closeModal,projects:nfSetProjects,choosePdf:fvChoosePdf,ttcAuto:fvTtcAuto,lineChanged:nfLineChanged,total:nfTot,lineKm:nfLineKm,address:nfAddrInput,itinerarySync:nfMileageRouteEdited,itinerary:nfCalcItineraire,maps:nfOpenMaps,importMaps:nfImportMaps,mapsDraft:nfSetMapsDraft,duration:nfDureeUpd,addLine:nfAddLine,removeLine:nfRemoveLine,receipt:nfJustif,removeReceipt:nfJustifRemove,previewReceipt:nfJustifPreview,clearSignature:nfSignClear,saveExpense:saveNoteFrais,previewExpense:()=>exportNoteFraisPDF(null,true)};
     const mapsDrafts=expense?(record.lignes||[]).map(line=>nfMapsDrafts.get(line)):[];
-    financeEditorDispose=module.mountFinanceEditor(element,{loadProjects:nfLoadProjects,kind,record:expense?{...record,projects:nfProjects(record)}:record,existing,today:ymd(new Date()),employees,codes:codesAff(),lockedMat,mapsDrafts,paymentLocked:!isAlbert()&&record.statut==='Payée',categories:NF_CATS,statuses:nfStatutOptions(record.statut),vehicles:BAREME_KM,formula:baremeFormule,
+    const codeInvoiceTransport=kind==='code'?{
+      search:(query,offset,signal)=>financeCodeInvoiceRequest('/business-codes/invoice-candidates?'+new URLSearchParams({q:query,limit:'10',offset:String(offset)}),{}, {...scope,signal:AbortSignal.any([controller.signal,signal])}),
+      linked:signal=>financeCodeInvoiceRequest('/business-codes/'+encodeURIComponent(record.id)+'/invoices',{}, {...scope,signal:AbortSignal.any([controller.signal,signal])}),
+      logos:async signal=>{const context=await financeCodeInvoiceRequest('/context',{}, {...scope,signal:AbortSignal.any([controller.signal,signal])});return context.clientLogos||[];}
+    }:undefined;
+    financeEditorDispose=module.mountFinanceEditor(element,{loadProjects:nfLoadProjects,kind,record:expense?{...record,projects:nfProjects(record)}:record,existing,today:ymd(new Date()),employees,codes:codesAff(),lockedMat,mapsDrafts,paymentLocked:!isAlbert()&&record.statut==='Payée',categories:NF_CATS,statuses:nfStatutOptions(record.statut),vehicles:BAREME_KM,formula:baremeFormule,codeInvoiceTransport,codeInvoiceClients:budgetsClients,
       act:(name,...args)=>{if(AUTH_USER===user&&element.isConnected)return actions[name]?.(...args);},
-      save:values=>{if(AUTH_USER!==user||!element.isConnected)throw new Error('La session ou le formulaire a changé.');return kind==='code'?saveCodeAffaire(existing?record.id:'',values):saveFacture(existing?record.id:'',values);},
+      save:(values,selection)=>{if(kind==='code'){guard();return saveCodeAffaire(record.id,values,{...scope,existing,selection});}if(AUTH_USER!==user||!element.isConnected)throw new Error('La session ou le formulaire a changé.');return saveFacture(existing?record.id:'',values);},
       init:()=>{if(kind==='invoice')fvInitPdfForm(existing);if(kind==='expense')nfInitSign();}
     });
     if(expense){
@@ -6701,8 +6734,9 @@ function renderBillingWorkspace(){
   });
 }
 function billingWorkspaceProps(){
-  return {transport:billingTransport,onOpenRhDocument:id=>openRhPaymentDocument(id),onFacturX:billingOpenFacturX,imported:{invoices:factures().map(f=>({...f,validFacturx:facturxSnapshotMatches(f)})),act:(action,id)=>{
+  return {transport:billingTransport,onOpenRhDocument:id=>openRhPaymentDocument(id),onFacturX:billingOpenFacturX,imported:{invoices:factures().map(f=>({...f,validFacturx:facturxSnapshotMatches(f)})),act:(action,id,businessCodeAssociation)=>{
     if(!AUTH_USER||!facturierAdmin())return;
+    if(action==='edit'){openFacture(id,businessCodeAssociation);return;}
     const handlers={edit:openFacture,delete:delFacture,pdf:billingImportedPdf,facturx:openFacturX,downloadFacturx:facturxFinal,upload:openFacturePdf};
     handlers[action]?.(id);
   }},onLegacy:section=>setBillingSection(({invoices:'modern',codes:'codes',markets:'marches'})[section])};
