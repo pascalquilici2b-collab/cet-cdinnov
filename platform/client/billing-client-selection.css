@@ -1,6 +1,14 @@
 .bill-client-selection{--client-book-bg:var(--bill-surface,#fff);--client-book-hover:var(--bill-raised,#fafafc);--client-book-border:var(--bill-line,#e0e0e0);--client-book-text:var(--bill-ink,#1d1d1f);--client-book-muted:var(--bill-muted,#6e6e73);--client-book-accent:#2165b5;margin-bottom:18px}
 .bill-client-selection .bill-client-book{display:flex;align-items:center;gap:11px;width:100%;min-height:58px;padding:10px 13px;text-align:left;background:var(--client-book-bg);color:var(--client-book-text);border:1px solid var(--client-book-border);border-radius:12px;box-shadow:none;cursor:pointer;transition:background .16s,border-color .16s}
 .bill-client-selection .bill-client-book:hover:not(:disabled){background:var(--client-book-hover);border-color:var(--client-book-muted)}
+.bill-client-choices{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;container:billing-client-choices / inline-size}
+.bill-client-choices .bill-client-book{min-width:0}
+@container billing-client-choices (max-width:360px){
+ .bill-client-choices .bill-client-book{gap:6px;padding:8px}
+ .bill-client-choices .bill-client-book-icon{width:26px;height:28px}
+ .bill-client-choices .bill-client-book-chevron{display:none}
+ .bill-client-choices .bill-client-manual .bill-client-book-copy strong{max-width:8ch;white-space:normal}
+}
 .bill-client-selection .bill-client-book:focus-visible{outline:3px solid #6ba5e54f;outline-offset:3px;border-color:var(--client-book-accent)}
 .bill-client-book-icon{display:flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;color:var(--client-book-accent);background:var(--client-book-hover);border-radius:9px}
 .bill-client-selection .bill-client-book>.bill-directory-monogram{width:34px;height:34px;min-width:34px;flex:none;border-radius:9px;font-size:12px}
