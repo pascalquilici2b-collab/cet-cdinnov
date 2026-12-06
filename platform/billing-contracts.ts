@@ -121,7 +121,7 @@ export interface BillingContext {
   documentService:{configured:boolean};
   clients:{id:string; name:string}[];
   businessCodes:{id:string; code:string; label:string; client:string}[];
-  markets:{id:string;consumption?:MarketConsumption;version?:number; title:string; reference:string; clientName:string;clientId?:string;activity?:import('./project-activity').Activity;prices?:import('./client/markets-contracts').Price[];projects?:BillingContextProject[];orders?:BillingContextOrder[]}[];
+  markets:{id:string;consumption?:MarketConsumption;version?:number; title:string; reference:string; clientName:string;clientId?:string;ugap?:boolean|null;fixedFeeMinor?:number|null;activity?:import('./project-activity').Activity;prices?:import('./client/markets-contracts').Price[];projects?:BillingContextProject[];orders?:BillingContextOrder[]}[];
   seller:BillingParty;
   settings:BillingSettings;
 }

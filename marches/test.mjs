@@ -40,7 +40,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
  check('Montants exacts, zéro distinct de manque',()=>{assert.equal(minor('300 000,00'),30000000);assert.equal(minor(''),null);assert.equal(minor('0'),0);assert.throws(()=>minor('12.345'));assert.throws(()=>minor('-5'));});
  check('Aucune période déduite de la notification',()=>{const f=fixture();f.notificationDate='2023-07-25';const m=validateMarket(f);assert.equal(m.periods[0].startDate,'');assert.ok(activationBlockers(m).length);});
  check('Dates réelles et ordre',()=>{const f=fixture();f.periods[0].startDate='2026-02-30';assert.throws(()=>validateMarket(f));f.periods[0].startDate='2026-02-28';f.periods[0].endDate='2026-01-01';assert.throws(()=>validateMarket(f));});
- check('Activation sans preuve refusée',()=>{const f=fixture();f.prices[0].status='validated';assert.throws(()=>validateMarket(f));});
+ check('Plafond validé sans preuve refusé',()=>{const f=fixture();f.ceilings[0].status='validated';assert.throws(()=>validateMarket(f));});
  check('Plafond proposé identifié dans le texte',()=>{assert.equal(suggestFromText('Maximum annuel de 300 000 € HT')[0].value,30000000);});
  const ctx=await testEnvironment();
  try{

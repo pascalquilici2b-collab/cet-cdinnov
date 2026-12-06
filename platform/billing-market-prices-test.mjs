@@ -19,7 +19,7 @@ for(const [i,p] of prices.entries()){
 }
 assert.equal(bpuLine({...prices[0],amountMinor:null}).unitPrice,'');assert.equal(bpuLine({...prices[0],amountMinor:0}).unitPrice,'0.00');
 assert.equal(bpuLine({...prices[0],vatRate:5.5}).vatRate,'5.5');assert.equal(bpuLine({...prices[0],vatRate:0}).vatCategory,'Z');assert.equal(priceTtcMinor({...prices[0],vatRate:null}),null);
-assert.deepEqual(Object.keys(saleUnits),['DAY','HUR','C62']);assert.equal(unitLabels.MON,'mois');assert.equal(bpuLine({...prices[0],unit:'km'}).unitCode,'KMT');
+assert.deepEqual(Object.keys(saleUnits),['DAY','HUR','C62','LS']);assert.equal(unitLabels.MON,'mois');assert.equal(bpuLine({...prices[0],unit:'km'}).unitCode,'KMT');
 const m={...emptyMarket(),title:'Marché test',clientName:'Client Test',prices};assert.equal(validateMarket(m).prices[0].vatRate,20);
 assert.throws(()=>validateMarket({...m,prices:[{...prices[0],vatRate:100.001}]}),/Taux TVA/);
 const rows=prices.map((p,i)=>`${String(i+1).padStart(2,'0')} ${p.label} ${p.amountMinor/100} 20 ${priceTtcMinor(p)/100}`),part={document_id:'bpu',name:'BPU.pdf',text:'[Page 1]\nRéférence Prestation Prix unitaire HT Taux de TVA % Prix unitaire TTC\n'+rows.join('\n')};

@@ -31,7 +31,7 @@ function common(v,documentIds,requireSource=true) {
   return r;
 }
 export function emptyMarket() {
-  return {title:'',reference:'',clientName:'',clientId:'',type:'framework',currency:'EUR',status:'draft',billingMode:'actual',notificationDate:'',startBasis:'',startDate:'',initialDurationMonths:null,maximumMinor:null,periodBasis:'unknown',renewalMode:'unknown',renewalCount:null,noMinimum:false,minimumMinor:null,feesIncluded:false,notes:'',prices:[],ceilings:[],periods:[],issues:[],conditions:[],projects:[]};
+  return {title:'',reference:'',clientName:'',clientId:'',type:'framework',currency:'EUR',status:'draft',billingMode:'actual',ugap:null,fixedFeeMinor:null,notificationDate:'',startBasis:'',startDate:'',initialDurationMonths:null,maximumMinor:null,periodBasis:'unknown',renewalMode:'unknown',renewalCount:null,noMinimum:false,minimumMinor:null,feesIncluded:false,notes:'',prices:[],ceilings:[],periods:[],issues:[],conditions:[],projects:[]};
 }
 export function validateProjects(input=[],documentIds=new Set()){
  if(!Array.isArray(input)||input.length>100)throw new Error('Liste de projets invalide (100 maximum).');
@@ -67,7 +67,7 @@ export function validateProjects(input=[],documentIds=new Set()){
   return project;
  });
 }
-export function validateMarket(input,documents=[]) {
+export function validateMarket(input,documents=[],{checkActivation=true}={}) {
   if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('Fiche de marché invalide.');
   const ids=new Set(documents.map(d=>d.id));
   const m={
@@ -77,13 +77,18 @@ export function validateMarket(input,documents=[]) {
     status:choice(input.status,['draft','validated','archived'],'État du marché'),
     billingMode:choice(input.billingMode,Object.keys(BILLING),'Facturation'),
     notificationDate:date(input.notificationDate,'Date portée sur la notification'),
-    periodBasis:choice(input.periodBasis,['unknown','notification','calendar','custom'],'Périodes'),
+    periodBasis:choice(input.periodBasis,['unknown','notification','calendar','custom','milestones'],'Périodes'),
     renewalMode:choice(input.renewalMode,['unknown','none','tacit','express'],'Reconduction'),
     renewalCount:input.renewalCount===null?null:Number(input.renewalCount),
     noMinimum:input.noMinimum===true,minimumMinor:amount(input.minimumMinor,'Minimum'),
     feesIncluded:input.feesIncluded===true,notes:text(input.notes,'Notes',6000)
   };
   // Optional fields preserve the wire shape of old contract snapshots.
+  if(Object.hasOwn(input,'ugap')){
+    if(input.ugap!==null&&input.ugap!==''&&typeof input.ugap!=='boolean')throw new Error('Classification UGAP : valeur invalide.');
+    m.ugap=input.ugap===''?null:input.ugap;
+  }
+  if(Object.hasOwn(input,'fixedFeeMinor'))m.fixedFeeMinor=amount(input.fixedFeeMinor===''?null:input.fixedFeeMinor,'Montant forfaitaire contractuel');
   if(Object.hasOwn(input,'startBasis'))m.startBasis=choice(input.startBasis,['','notification','first_order','date'],'Démarrage');
   if(Object.hasOwn(input,'startDate'))m.startDate=date(input.startDate,'Date de démarrage');
   if(Object.hasOwn(input,'initialDurationMonths')){
@@ -91,7 +96,7 @@ export function validateMarket(input,documents=[]) {
     if(m.initialDurationMonths!==null&&![6,12,24,36].includes(m.initialDurationMonths))throw new Error('Durée initiale : choisissez 6, 12, 24 ou 36 mois.');
   }
   if(Object.hasOwn(input,'maximumMinor'))m.maximumMinor=amount(input.maximumMinor,'Montant maximum contractuel');
-  if(m.startBasis==='date'&&!m.startDate)throw new Error('Renseignez la date de démarrage du marché.');
+  if(m.periodBasis!=='milestones'&&m.startBasis==='date'&&!m.startDate)throw new Error('Renseignez la date de démarrage du marché.');
   if(m.renewalCount!==null&&(!Number.isInteger(m.renewalCount)||m.renewalCount<0||m.renewalCount>20))throw new Error('Nombre de reconductions invalide.');
   if(m.noMinimum&&m.minimumMinor!==null)throw new Error('Le marché sans minimum ne peut pas avoir un montant minimum.');
   for(const list of ['prices','ceilings','periods','issues']){
@@ -101,14 +106,17 @@ export function validateMarket(input,documents=[]) {
   m.periods=input.periods.map(v=>{
     const r={...common(v,ids,false),label:text(v.label,'Période',180,true),startDate:date(v.startDate,'Début de période'),endDate:date(v.endDate,'Fin de période'),decision:text(v.decision,'Décision de période',1500)};
     if(r.startDate&&r.endDate&&r.endDate<r.startDate)throw new Error('La fin de période précède son début.');
-    if(r.status==='validated'&&(!r.startDate||!r.endDate||!r.decision))throw new Error('Une période validée exige ses deux dates et la justification de sa prise d’effet.');
+    if(r.status==='validated'&&(!r.startDate||!r.endDate))throw new Error('Une période validée exige ses deux dates.');
+    if(r.status==='validated'&&m.periodBasis!=='milestones'&&!r.decision)throw new Error('Une période validée exige la justification de sa prise d’effet.');
     return r;
   });
   for(let i=0;i<m.periods.length;i++)for(let j=i+1;j<m.periods.length;j++){
     if(m.periods[i].status==='validated'&&m.periods[j].status==='validated'&&overlaps(m.periods[i],m.periods[j]))throw new Error('Deux périodes contractuelles validées se chevauchent.');
   }
   m.prices=input.prices.map(v=>{
-    const r={...common(v,ids),label:text(v.label,'Prestation',240,true),profile:text(v.profile,'Profil',120),location:text(v.location,'Lieu / modalité',120),unit:choice(v.unit,Object.keys(UNITS),'Unité'),amountMinor:amount(v.amountMinor,'Tarif'),startDate:date(v.startDate,'Début du tarif'),endDate:date(v.endDate,'Fin du tarif'),notes:text(v.notes,'Note tarif',1500)};
+    const r={...common(v,ids,false),label:text(v.label,'Prestation',240,true),profile:text(v.profile,'Profil',120),location:text(v.location,'Lieu / modalité',120),unit:choice(v.unit,Object.keys(UNITS),'Unité'),amountMinor:amount(v.amountMinor,'Tarif'),startDate:date(v.startDate,'Début du tarif'),endDate:date(v.endDate,'Fin du tarif'),notes:text(v.notes,'Note tarif',1500)};
+    // A milestone is a billing event, not the applicability interval of its tariff.
+    if(Object.hasOwn(v,'milestoneDate'))r.milestoneDate=date(v.milestoneDate,'Échéance de facturation');
     if(Object.hasOwn(v,'vatRate')){
       if(v.vatRate!==null&&(typeof v.vatRate!=='number'||!Number.isFinite(v.vatRate)||v.vatRate<0||v.vatRate>100||Math.abs(Math.round(v.vatRate*100)-v.vatRate*100)>1e-7))throw new Error('Taux TVA : pourcentage entre 0 et 100, avec deux décimales maximum.');
       r.vatRate=v.vatRate;
@@ -144,7 +152,7 @@ export function validateMarket(input,documents=[]) {
     const projectOrderIds=new Set((m.projects||[]).flatMap(p=>p.orders.map(o=>o.id)));
     if(m.orders.some(o=>projectOrderIds.has(o.id)))throw new Error('Un engagement global ne doit pas être dupliqué dans un projet.');
   }
-  if(m.status==='validated'){
+  if(m.status==='validated'&&checkActivation){
     const blockers=activationBlockers(m);
     if(blockers.length)throw new Error('Paramétrage non validable : '+blockers.join(' ; '));
   }
@@ -161,11 +169,11 @@ export function marketTracking(m){
 export function activationBlockers(m) {
   const b=[];
   if(!m.reference)b.push('référence manquante');
-  if(!m.prices.some(r=>r.status==='validated'))b.push('aucun tarif validé');
-  else if(m.prices.some(r=>r.status!=='validated'))b.push('tarifs encore à vérifier');
-  if(!m.periods.some(r=>r.status==='validated'))b.push('aucune période validée');
+  if(!m.prices.some(r=>r.amountMinor!==null))b.push('aucun tarif chiffré');
+  else if(m.prices.some(r=>r.amountMinor===null))b.push('montants des tarifs à compléter');
+  if(m.periodBasis!=='milestones'&&!m.periods.some(r=>r.status==='validated'))b.push('aucune période validée');
   if(m.periodBasis==='unknown')b.push('règle de période à préciser');
-  if(m.renewalMode==='unknown')b.push('reconduction à préciser');
+  if(m.periodBasis!=='milestones'&&m.renewalMode==='unknown')b.push('reconduction à préciser');
   if(m.type==='framework'&&!m.ceilings.some(r=>r.status==='validated'))b.push('plafond à valider');
   else if(m.ceilings.some(r=>r.status!=='validated'))b.push('plafonds encore à vérifier');
   if((m.conditions||[]).some(r=>r.status!=='validated'))b.push('conditions contractuelles encore à vérifier');

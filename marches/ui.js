@@ -25,6 +25,7 @@ let s = {
   uploadStatus: "",
   suggestions: null,
 };
+let clientRefresh=null;
 const el = (id) => document.getElementById(id);
 const uid = () => crypto.randomUUID();
 const allowed = () => canAccess('facturier');
@@ -136,7 +137,20 @@ async function enter() {
     return;
   }
   if (s.loaded) {
-    render();
+    render(true);
+    const epoch=s.epoch,user=AUTH_USER;
+    const message='L’annuaire client n’a pas pu être actualisé. Votre saisie et les choix précédents sont conservés.';
+    if(!clientRefresh||clientRefresh.epoch!==epoch||clientRefresh.user!==user){
+      const request={epoch,user,promise:api()};clientRefresh=request;
+      void request.promise.then(()=>{if(clientRefresh===request)clientRefresh=null;},()=>{if(clientRefresh===request)clientRefresh=null;});
+    }
+    try{
+      const result=await clientRefresh.promise;
+      if(epoch!==s.epoch||user!==AUTH_USER)return;
+      s.clients=result.clients||[];
+      if(s.error===message)s.error='';
+    }catch(e){if(epoch===s.epoch&&user===AUTH_USER&&!s.error)s.error=message;}
+    if(epoch===s.epoch&&user===AUTH_USER&&currentView==='marches')render(true);
     return;
   }
   s.busy = true;
@@ -211,8 +225,18 @@ function assign(path, value) {
 function inputValue(e) {
   const path = e.dataset.path;
   let value = e.type === "checkbox" ? e.checked : e.value;
-  if (path.endsWith("amountMinor") || path === "minimumMinor" || path === "maximumMinor")
+  if (path.endsWith("amountMinor") || path === "minimumMinor" || path === "maximumMinor" || path === "fixedFeeMinor")
     value = minor(value);
+  if(path==='ugap'){
+    if(!['','true','false'].includes(value))throw new Error('Choisissez le rattachement UGAP.');
+    value=value===''?null:value==='true';
+  }
+  if(path==='clientId'){
+    const client=s.clients.find(c=>c.id===value);
+    if(value&&!client&&value!==s.current.clientId)throw new Error('Choisissez un client de l’annuaire ou saisissez un nom hors annuaire.');
+    if(client)s.current.clientName=client.name;
+  }
+  if(path==='clientName'&&value!==s.current.clientName)s.current.clientId='';
   if (path === "renewalCount" || path === "initialDurationMonths") value = value === "" ? null : Number(value);
   if (path.endsWith(".vatRate")) value = value === "" ? null : Number(value.replace(',','.'));
   assign(path, value);
@@ -220,10 +244,7 @@ function inputValue(e) {
     s.current.minimumMinor = null;
     if (el("mk-minimumMinor")) el("mk-minimumMinor").value = "";
   }
-  if (path === "clientName")
-    s.current.clientId = s.clients.find((c) => c.name === value)?.id || "";
-  if (path !== "status" && s.current.status === "validated")
-    s.current.status = "draft";
+  if(path==='billingMode'&&value==='milestone'&&s.current.periodBasis==='unknown'&&!(s.current.periods||[]).length&&['unknown','',undefined].includes(s.current.renewalMode)&&s.current.renewalCount==null)s.current.periodBasis='milestones';
   const parts = path.split(".");
   if (["prices", "ceilings", "periods", "conditions"].includes(parts[0])) {
     s.current[parts[0]][parts[1]].status = "proposed";
@@ -252,7 +273,7 @@ async function save() {
   const form = el("mkForm");
   if (form && !form.reportValidity()) return false;
   try {
-    const m = validateMarket(s.current, s.docs);
+    const m = validateMarket(s.current, s.docs, {checkActivation:false});
     setBusy(true);
     const epoch = s.epoch;
     const r = await api(s.current.version ? "/" + s.current.id : "", {
@@ -287,7 +308,13 @@ async function save() {
     return false;
   }
 }
-function add(list,expense) {
+function add(list,expense,milestone=false) {
+  let milestoneLabel='';
+  if(milestone){
+    const labels=new Set((s.current.prices||[]).map(price=>String(price.label||'').trim().toLocaleLowerCase('fr').replace(/\s+/g,' ')));
+    let number=1;while(labels.has('jalon '+number))number++;
+    milestoneLabel='Jalon '+number;
+  }
   const common = {
     id: uid(),
     status: "proposed",
@@ -297,8 +324,9 @@ function add(list,expense) {
     list === "prices"
       ? {
           ...common,
-          label: expense==='mission'?"Frais de mission":expense==='travel'?"Frais de déplacement":"",
-          unit: expense?'unit':"day",
+          label: milestone?milestoneLabel:expense==='mission'?"Frais de mission":expense==='travel'?"Frais de déplacement":"",
+          unit: milestone||!expense&&s.current.billingMode==='fixed'?'flat':expense?'unit':"day",
+          ...(milestone?{milestoneDate:''}:{}),
           amountMinor: null,
           profile: "",
           location: "",
@@ -420,12 +448,13 @@ function bind() {
     }
   });
   root.addEventListener("change", (e) => {
+    const path=e.target.dataset.path;
+    if(path&&(['billingMode','periodBasis','clientId','ugap','fixedFeeMinor'].includes(path)||/^prices\.\d+\.(?:amountMinor|unit)$/.test(path)))render(true);
     if (e.target.dataset.review) {
       const [list, index] = e.target.dataset.review.split(".");
       s.current[list][index].status = e.target.checked
         ? "validated"
         : "proposed";
-      if (s.current.status === "validated") s.current.status = "draft";
       dirty();
     }
   });
@@ -445,6 +474,7 @@ function bind() {
     if(b.dataset.action==='import'){el('mkImportFiles')?.click();return;}
     if(b.dataset.action==='analyse-all'){await runAnalysis(s.docs.map(d=>d.id),true);return;}
     if(b.dataset.action==='resume-analysis'){await runAnalysis(s.analysis?.documentIds||s.docs.map(d=>d.id),true);return;}
+    if (b.dataset.addMilestone!==undefined) {add('prices',undefined,true);return;}
     if (b.dataset.addExpense) {add('prices',b.dataset.addExpense);return;}
     if (b.dataset.action === "add-project") {
       s.current.projects ||= [];
@@ -646,8 +676,6 @@ async function resolveIssue(index) {
     return;
   }
   item.status = item.status === "resolved" ? "open" : "resolved";
-  if (item.status === "open" && s.current.status === "validated")
-    s.current.status = "draft";
   dirty();
   if (await save()) {
     s.notice = "";
@@ -750,8 +778,9 @@ async function runAnalysis(documentIds,autoApply=true,refreshReading=false) {
       const run=s.analysis;
       if(run.baseVersion!==s.current.version)throw new Error('La fiche a changé. Relancez la lecture pour préserver vos modifications.');
       const candidate=mergeProposal(s.current,run.result);
-      candidate.clientId=s.clients.find(c=>c.name.toLocaleLowerCase('fr')===candidate.clientName.toLocaleLowerCase('fr'))?.id||candidate.clientId;
-      validateMarket(candidate,s.docs);
+      candidate.status=s.current.status;
+      if(candidate.clientName!==s.current.clientName)candidate.clientId='';
+      validateMarket(candidate,s.docs,{checkActivation:false});
       s.current=candidate;s.dirty=true;
       // Reset controls to the populated values before reportValidity checks the form.
       s.tab='documents';render();
@@ -806,7 +835,9 @@ async function applyAnalysis() {
   ].map((e) => e.dataset.aiReplace);
   try {
     const candidate = mergeProposal(s.current, run.result, replace);
-    validateMarket(candidate, s.docs);
+    candidate.status=s.current.status;
+    if(candidate.clientName!==s.current.clientName)candidate.clientId='';
+    validateMarket(candidate, s.docs, {checkActivation:false});
     s.current = candidate;
     dirty();
     s.tab = "summary";

@@ -7,7 +7,7 @@ import './activity-select.css';
 
 export function ActivityBadge({activity}:{activity?:Activity}){
  const state=activity?.state||'unknown';
- return <span className="cdi-activity" data-state={state} title={activity?.reason}>{state==='active'?<CheckCircle2 size={13} aria-hidden="true"/>:state==='inactive'?<MinusCircle size={13} aria-hidden="true"/>:<Clock3 size={13} aria-hidden="true"/>}{state==='active'?'Actif':state==='inactive'?'Inactif':'Dates à renseigner'}</span>;
+ return <span className="cdi-activity" data-state={state} title={activity?.reason}>{state==='active'?<CheckCircle2 size={13} aria-hidden="true"/>:state==='inactive'?<MinusCircle size={13} aria-hidden="true"/>:<Clock3 size={13} aria-hidden="true"/>}{state==='active'?'Actif':state==='inactive'?'Inactif':activity?.label || 'Dates à renseigner'}</span>;
 }
 export type ActivityOption={value:string;label:string;detail?:string;activity?:Activity;name?:string;visual?:ReactNode;action?:boolean};
 // The shadcn/Radix Select pattern supports rich options, keyboard navigation,

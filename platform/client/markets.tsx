@@ -25,7 +25,6 @@ import {
   UNITS,
   BILLING,
   CONDITIONS,
-  activationBlockers,
   money,
   marketTracking,
 } from "../../marches/domain.mjs";
@@ -196,9 +195,9 @@ function RuleCard({
   index,
   docs,
   children,
-  hideSource = false,
+  review = "source",
 }: {
-  hideSource?: boolean;
+  review?: "source" | "checkbox" | "none";
   prefix: string;
   row: Rule & { label: string };
   index: number;
@@ -217,7 +216,7 @@ function RuleCard({
         </Button>
       </div>
       <div className="mk-fields">{children}</div>
-      {!hideSource?<details className="mk-proof" open={initiallyOpen || undefined}>
+      {review === "source" && <details className="mk-proof" open={initiallyOpen || undefined}>
         <summary>
           Source et validation{" "}
           {row.status === "validated" ? "· vérifiée" : "· à vérifier"}
@@ -233,7 +232,8 @@ function RuleCard({
           />{" "}
           J’ai vérifié cette règle dans la pièce source
         </label>
-      </details>:<label className="mk-review"><input type="checkbox" data-review={prefix} defaultChecked={row.status==='validated'} key={row.status} disabled={busy}/>Information vérifiée</label>}
+      </details>}
+      {review === "checkbox" && <label className="mk-review"><input type="checkbox" data-review={prefix} defaultChecked={row.status==='validated'} key={row.status} disabled={busy}/>Information vérifiée</label>}
     </article>
   );
 }
@@ -245,46 +245,49 @@ function Section({ title, children }: { title: string; children?: ReactNode }) {
     </div>
   );
 }
-function Summary({ s, m }: { s: MarketsSnapshot; m: Market }) {
-  const clients = [
-    ...new Set([
-      ...s.clients.map((c) => c.name),
-      ...s.rows.map((r) => r.clientName),
-    ]),
-  ];
-  return (
-    <>
-      <MarketTracking m={m}/>
-      <Section title="Identité et règles générales" />
-      <div className="mk-fields">
-        <Field
-          path="title"
-          label="Objet du marché"
-          value={m.title}
-          wide
-          required
-        />
-        <Field
-          path="reference"
-          label="Référence du marché"
-          value={m.reference}
-          placeholder="Référence de l’acte d’engagement"
-        />
-        <Field
-          path="clientName"
-          label="Client contractant"
-          value={m.clientName}
-          required
-          list="mkClients"
-        />
-        <Field
-          path="type"
-          label="Type de contrat"
-          value={m.type}
-          options={TYPES}
-        />
+function ContractClient({ s, m }: { s: MarketsSnapshot; m: Market }) {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const client of s.clients) {
+    if (names.has(client.name)) duplicates.add(client.name);
+    names.add(client.name);
+  }
+
+  const options: Record<string, string> = { "": "Choisir un client ou saisir un nom" };
+  for (const client of s.clients) {
+    const identifier = client.siret || client.siren || client.id;
+    options[client.id] = duplicates.has(client.name) ? client.name + " · " + identifier : client.name;
+  }
+  if (m.clientId && !Object.hasOwn(options, m.clientId)) {
+    options[m.clientId] = (m.clientName || m.clientId) + " (hors annuaire actif)";
+  }
+  return <>
+    <Field path="clientId" label="Client contractant" value={m.clientId} options={options} />
+    {!m.clientId && <Field path="clientName" label="Nom du client hors annuaire" value={m.clientName} />}
+  </>;
+}
+function Circuit({ m }: { m: Market }) {
+  return <Field path="ugap" label="Circuit du marché" value={m.ugap == null ? "" : String(m.ugap)}
+    options={{ "": "À renseigner", true: "UGAP", false: "Non-UGAP" }} />;
+}
+function BillingMode({ m }: { m: Market }) {
+  return <Field path="billingMode" label="Mode de facturation" value={m.billingMode}
+    options={{ ...BILLING, milestone: "Forfait par jalons" }} />;
+}
+function CalendarMode({ m }: { m: Market }) {
+  return <Field key={m.periodBasis} path="periodBasis" label="Calendrier du marché" value={m.periodBasis}
+    options={{
+      unknown: "À confirmer",
+      notification: "Anniversaires de notification / réception",
+      calendar: "Années civiles",
+      custom: "Dates contractuelles spécifiques",
+      milestones: "Échéances de facturation uniquement",
+    }} />;
+}
+function ContractDuration({m}:{m:Market}){
+  return <>
         <Field path="startBasis" label="Démarrage du marché" value={m.startBasis||''} options={{'':'Choisir',notification:'À notification',first_order:'Au premier bon de commande',date:'Date de démarrage'}}/>
-        {m.startBasis==='date'&&<Field path="startDate" label="Date de démarrage" type="date" value={m.startDate} required/>}
+        {m.startBasis==='date'&&<Field path="startDate" label="Date de démarrage" type="date" value={m.startDate} required={m.periodBasis!=='milestones'}/>}
         <Field path="initialDurationMonths" label="Durée initiale du marché" value={m.initialDurationMonths} options={{'':'Choisir','6':'6 mois','12':'12 mois','24':'24 mois','36':'36 mois'}}/>
         <Field
           path="notificationDate"
@@ -292,17 +295,6 @@ function Summary({ s, m }: { s: MarketsSnapshot; m: Market }) {
           value={m.notificationDate}
           type="date"
           help="À distinguer de la date de réception et du début d’exécution."
-        />
-        <Field
-          path="periodBasis"
-          label="Définition des périodes"
-          value={m.periodBasis}
-          options={{
-            unknown: "À confirmer",
-            notification: "Anniversaires de notification / réception",
-            calendar: "Années civiles",
-            custom: "Dates contractuelles spécifiques",
-          }}
         />
         <Field
           path="renewalMode"
@@ -324,6 +316,41 @@ function Summary({ s, m }: { s: MarketsSnapshot; m: Market }) {
           max={20}
           step="1"
         />
+  </>;
+}
+function Summary({ s, m }: { s: MarketsSnapshot; m: Market }) {
+  return (
+    <>
+      <MarketTracking m={m}/>
+      <Section title="Identité et règles générales" />
+      <div className="mk-fields">
+        <Field
+          path="title"
+          label="Objet du marché"
+          value={m.title}
+          wide
+          required
+        />
+        <Field
+          path="reference"
+          label="Référence du marché"
+          value={m.reference}
+          placeholder="Référence de l’acte d’engagement"
+        />
+        <ContractClient s={s} m={m}/>
+        <Circuit m={m}/>
+        <Field
+          path="type"
+          label="Type de contrat"
+          value={m.type}
+          options={TYPES}
+        />
+        <BillingMode m={m}/>
+        <CalendarMode m={m}/>
+        {m.periodBasis==='milestones'?<details className="mk-proof mk-wide">
+          <summary>Durée et reconduction (facultatif)</summary>
+          <div className="mk-fields"><ContractDuration m={m}/></div>
+        </details>:<ContractDuration m={m}/>}
         <Field
           wide
           path="noMinimum"
@@ -352,25 +379,54 @@ function Summary({ s, m }: { s: MarketsSnapshot; m: Market }) {
           wide
         />
       </div>
-      <datalist id="mkClients">
-        {clients.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
     </>
   );
 }
+function isMilestone(market: Market, price: Market["prices"][number]) {
+  return price.unit === "flat" && (price.milestoneDate !== undefined || market.billingMode === "milestone");
+}
 function Prices({ s, m }: { s: MarketsSnapshot; m: Market }) {
-  const [selected,setSelected]=useState(()=>m.prices.find(p=>!p.label)?.id||m.prices.at(-1)?.id||'');
+  const entries = m.prices.map((price, index) => ({ price, index }));
+  const milestones = entries.filter(({ price }) => isMilestone(m, price));
+  const ordinary = entries.filter(({ price }) => !isMilestone(m, price));
+  const [selected, setSelected] = useState(() => ordinary.find(({ price }) => !price.label)?.price.id || ordinary.at(-1)?.price.id || "");
+  const active = ordinary.find(({ price }) => price.id === selected)?.price.id || ordinary.at(-1)?.price.id;
+  const showSchedule = m.periodBasis === "milestones" || milestones.length > 0 || ["milestone", "mixed", "schedule"].includes(m.billingMode);
+  const complete = milestones.length > 0 && milestones.every(({ price }) => price.amountMinor != null);
+  const total = milestones.reduce((sum, { price }) => sum + (price.amountMinor ?? 0), 0);
+  const difference = complete && m.fixedFeeMinor != null ? total - m.fixedFeeMinor : 0;
   return (
     <>
-      <Section title="Grille des tarifs" />
-      {!!m.prices.length&&<label className="mk-field">Tarif<select aria-label="Tarif du BPU" value={selected} onChange={e=>setSelected(e.target.value)}>{m.prices.map((p,i)=><option key={p.id} value={p.id}>{p.label||'Nouveau tarif'}{p.profile?' · '+p.profile:''} · {money(p.amountMinor)}</option>)}</select></label>}
-      {m.prices.map((r, i) => {
-        if(r.id!==selected)return null;
+      <Section title="Tarification du marché" />
+      <div className="mk-fields">
+        <BillingMode m={m}/>
+        {(showSchedule||m.billingMode==='fixed'||m.fixedFeeMinor!=null)&&<Field path="fixedFeeMinor" label="Montant du forfait HT (€)" value={amount(m.fixedFeeMinor??null)}/>}
+      </div>
+      {showSchedule&&<section aria-label="Échéancier de facturation" className="mk-milestones">
+        <Section title="Échéancier de facturation"/>
+        {milestones.map(({price,index},position)=>{
+          const path='prices.'+index;
+          return <RuleCard key={price.id} prefix={path} row={price} index={position} docs={s.docs} review="none">
+            <Field path={path+'.label'} label="Intitulé du jalon" value={price.label} required wide/>
+            <Field path={path+'.amountMinor'} label="Montant du jalon HT (€)" value={amount(price.amountMinor)}/>
+            <Field path={path+'.milestoneDate'} label="Échéance de facturation" type="date" value={price.milestoneDate}/>
+            <Field path={path+'.vatRate'} label="Taux TVA (%)" value={price.vatRate} placeholder="À renseigner"/>
+            <Field path={path+'.notes'} label="Livrable ou condition de facturation" value={price.notes} type="textarea" wide/>
+          </RuleCard>;
+        })}
+        <Button className="mk-secondary" data-add-milestone="true" disabled={m.prices.length>=150}><Plus size={16}/> Ajouter un jalon</Button>
+        {!!milestones.length&&<div className="mk-schedule-total" role="status">
+          <strong>{complete?'Total des jalons HT':'Sous-total des jalons renseignés HT'} · {money(total)}</strong>
+          {difference!==0&&<span>Écart avec le forfait contractuel · {money(Math.abs(difference))} {difference<0?'en moins':'en plus'}</span>}
+        </div>}
+      </section>}
+      {(m.billingMode!=='milestone'||ordinary.length>0)&&<Section title="Grille des tarifs"/>}
+      {!!ordinary.length&&<label className="mk-field">Tarif<select aria-label="Tarif du BPU" value={active} onChange={e=>setSelected(e.target.value)}>{ordinary.map(({price:p})=><option key={p.id} value={p.id}>{p.label||'Nouveau tarif'}{p.profile?' · '+p.profile:''} · {money(p.amountMinor)}</option>)}</select></label>}
+      {ordinary.map(({price:r,index:i}) => {
+        if(r.id!==active)return null;
         const p = "prices." + i;
         return (
-          <RuleCard key={r.id} prefix={p} row={r} index={i} docs={s.docs}>
+          <RuleCard key={r.id} prefix={p} row={r} index={i} docs={s.docs} review="none">
             <Field
               path={p + ".label"}
               label="Prestation"
@@ -395,7 +451,7 @@ function Prices({ s, m }: { s: MarketsSnapshot; m: Market }) {
               value={r.unit}
               options={Object.fromEntries(Object.entries(UNITS).filter(([unit])=>unit!=='km'||r.unit==='km'))}
             />
-            <Field
+            {(r.unit!=='flat'||!!r.profile||!!r.location)&&<><Field
               path={p + ".profile"}
               label="Profil"
               value={r.profile}
@@ -406,7 +462,7 @@ function Prices({ s, m }: { s: MarketsSnapshot; m: Market }) {
               label="Lieu / modalité"
               value={r.location}
               placeholder="Corse, étranger, distance…"
-            />
+            /></>}
             <Field
               path={p + ".startDate"}
               label="Valable à partir du"
@@ -430,9 +486,9 @@ function Prices({ s, m }: { s: MarketsSnapshot; m: Market }) {
           </RuleCard>
         );
       })}
-      <Button className="mk-secondary" data-add="prices">
+      {m.billingMode!=='milestone'&&<Button className="mk-secondary" data-add="prices">
         + Ajouter un tarif
-      </Button>
+      </Button>}
       <Button className="mk-secondary" data-add-expense="mission">+ Frais de mission</Button>
       <Button className="mk-secondary" data-add-expense="travel">+ Frais de déplacement</Button>
     </>
@@ -525,15 +581,11 @@ function Ceilings({ s, m }: { s: MarketsSnapshot; m: Market }) {
 function Periods({ s, m }: { s: MarketsSnapshot; m: Market }) {
   return (
     <>
-      <Section title="Périodes contractuelles">
-        Renseignez les dates effectives et leur justification. Une notification
-        datée ne prouve pas sa date de réception. Aucune reconduction
-        automatique.
-      </Section>
+      <Section title="Périodes contractuelles" />
       {m.periods.map((r, i) => {
         const p = "periods." + i;
         return (
-          <RuleCard key={r.id} prefix={p} row={r} index={i} docs={s.docs} hideSource>
+          <RuleCard key={r.id} prefix={p} row={r} index={i} docs={s.docs} review="checkbox">
             <Field
               path={p + ".label"}
               label="Période"
@@ -555,7 +607,7 @@ function Periods({ s, m }: { s: MarketsSnapshot; m: Market }) {
             />
             <Field
               path={p + ".decision"}
-              label="Justification de prise d’effet / reconduction"
+              label={m.periodBasis==='milestones'?'Précision sur la période (facultatif)':'Justification de prise d’effet / reconduction'}
               value={r.decision}
               type="textarea"
               wide
@@ -579,7 +631,7 @@ function Conditions({ s, m }: { s: MarketsSnapshot; m: Market }) {
       {(m.conditions || []).map((r, i) => {
         const p = "conditions." + i;
         return (
-          <RuleCard key={r.id} prefix={p} row={r} index={i} docs={s.docs} hideSource>
+          <RuleCard key={r.id} prefix={p} row={r} index={i} docs={s.docs} review="checkbox">
             <Field
               path={p + ".category"}
               label="Rubrique"
@@ -609,7 +661,23 @@ function Conditions({ s, m }: { s: MarketsSnapshot; m: Market }) {
     </>
   );
 }
-function Information(props:{s:MarketsSnapshot;m:Market}){return <div className="mk-diverse"><Periods {...props}/><hr/><Conditions {...props}/></div>;}
+function Information({s,m}:{s:MarketsSnapshot;m:Market}){
+  return <div className="mk-diverse">
+    <CalendarMode m={m}/>
+    {m.periodBasis==='milestones'?<>
+      <Section title="Échéances de facturation"/>
+      {m.prices.map((price,index)=>isMilestone(m,price)&&<div className="mk-fields mk-due-row" key={price.id}>
+        <div><strong>{price.label}</strong><small>{money(price.amountMinor)} HT</small></div>
+        <Field path={'prices.'+index+'.milestoneDate'} label={'Échéance de facturation · '+price.label} type="date" value={price.milestoneDate}/>
+      </div>)}
+      <Button className="mk-secondary" data-tab="prices">Modifier les jalons</Button>
+      <details className="mk-proof"><summary>Périodes d’exécution facultatives{m.periods.length?' · '+m.periods.length:''}</summary>
+        <Periods s={s} m={m}/>
+      </details>
+    </>:<Periods s={s} m={m}/>}
+    <hr/><Conditions s={s} m={m}/>
+  </div>;
+}
 function Issues({ s, m }: { s: MarketsSnapshot; m: Market }) {
   return (
     <>
@@ -1002,11 +1070,8 @@ function Setup({ s, m }: { s: MarketsSnapshot; m: Market }) {
           <summary>Identifier le dossier maintenant (facultatif)</summary>
           <div className="mk-fields">
             <Field path="title" label="Objet du marché" value={m.title} />
-            <Field
-              path="clientName"
-              label="Client contractant"
-              value={m.clientName}
-            />
+            <ContractClient s={s} m={m}/>
+            <Circuit m={m}/>
           </div>
         </details>
       )}
@@ -1102,7 +1167,6 @@ function Markets(props: MarketsProps) {
   const s = props.state,
     m = s.current,
     clientLabel=marketClientGroups(s.clients,s.rows).find(group=>group.value===client)?.label,
-    blockers = m ? activationBlockers(m) : [],
     Content =
       (
         {
@@ -1183,22 +1247,6 @@ function Markets(props: MarketsProps) {
                 <Content s={s} m={m} />
               </div>
             </form>
-            <div className="mk-validation">
-              <div>
-                <strong>{m.status==='validated'&&<Check size={17}/>} Validation du paramétrage</strong>
-                <Help label="Validation du paramétrage" text={blockers.length?'À compléter : '+blockers.join(' ; '):'Les règles indispensables sont renseignées. Vérifiez les sources avant validation.'}/>
-
-              </div>
-              <div>
-                <Field
-                  key={m.status}
-                  path="status"
-                  label="État de la fiche"
-                  value={m.status}
-                  options={labels}
-                />
-              </div>
-            </div>
           </>
         ) : (
           <MarketList {...props} client={client} onClient={setClient} />

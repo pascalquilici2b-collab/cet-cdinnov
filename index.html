@@ -4023,7 +4023,7 @@ function agendaNotificationHTML(t){
     return r;
   }
   function emptyMarket() {
-    return { title: "", reference: "", clientName: "", clientId: "", type: "framework", currency: "EUR", status: "draft", billingMode: "actual", notificationDate: "", startBasis: "", startDate: "", initialDurationMonths: null, maximumMinor: null, periodBasis: "unknown", renewalMode: "unknown", renewalCount: null, noMinimum: false, minimumMinor: null, feesIncluded: false, notes: "", prices: [], ceilings: [], periods: [], issues: [], conditions: [], projects: [] };
+    return { title: "", reference: "", clientName: "", clientId: "", type: "framework", currency: "EUR", status: "draft", billingMode: "actual", ugap: null, fixedFeeMinor: null, notificationDate: "", startBasis: "", startDate: "", initialDurationMonths: null, maximumMinor: null, periodBasis: "unknown", renewalMode: "unknown", renewalCount: null, noMinimum: false, minimumMinor: null, feesIncluded: false, notes: "", prices: [], ceilings: [], periods: [], issues: [], conditions: [], projects: [] };
   }
   function validateProjects(input = [], documentIds = /* @__PURE__ */ new Set()) {
     if (!Array.isArray(input) || input.length > 100) throw new Error("Liste de projets invalide (100 maximum).");
@@ -4064,7 +4064,7 @@ function agendaNotificationHTML(t){
       return project;
     });
   }
-  function validateMarket(input, documents = []) {
+  function validateMarket(input, documents = [], { checkActivation = true } = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Fiche de march\xE9 invalide.");
     const ids = new Set(documents.map((d) => d.id));
     const m = {
@@ -4077,7 +4077,7 @@ function agendaNotificationHTML(t){
       status: choice(input.status, ["draft", "validated", "archived"], "\xC9tat du march\xE9"),
       billingMode: choice(input.billingMode, Object.keys(BILLING), "Facturation"),
       notificationDate: date(input.notificationDate, "Date port\xE9e sur la notification"),
-      periodBasis: choice(input.periodBasis, ["unknown", "notification", "calendar", "custom"], "P\xE9riodes"),
+      periodBasis: choice(input.periodBasis, ["unknown", "notification", "calendar", "custom", "milestones"], "P\xE9riodes"),
       renewalMode: choice(input.renewalMode, ["unknown", "none", "tacit", "express"], "Reconduction"),
       renewalCount: input.renewalCount === null ? null : Number(input.renewalCount),
       noMinimum: input.noMinimum === true,
@@ -4085,6 +4085,11 @@ function agendaNotificationHTML(t){
       feesIncluded: input.feesIncluded === true,
       notes: text(input.notes, "Notes", 6e3)
     };
+    if (Object.hasOwn(input, "ugap")) {
+      if (input.ugap !== null && input.ugap !== "" && typeof input.ugap !== "boolean") throw new Error("Classification UGAP : valeur invalide.");
+      m.ugap = input.ugap === "" ? null : input.ugap;
+    }
+    if (Object.hasOwn(input, "fixedFeeMinor")) m.fixedFeeMinor = amount(input.fixedFeeMinor === "" ? null : input.fixedFeeMinor, "Montant forfaitaire contractuel");
     if (Object.hasOwn(input, "startBasis")) m.startBasis = choice(input.startBasis, ["", "notification", "first_order", "date"], "D\xE9marrage");
     if (Object.hasOwn(input, "startDate")) m.startDate = date(input.startDate, "Date de d\xE9marrage");
     if (Object.hasOwn(input, "initialDurationMonths")) {
@@ -4092,7 +4097,7 @@ function agendaNotificationHTML(t){
       if (m.initialDurationMonths !== null && ![6, 12, 24, 36].includes(m.initialDurationMonths)) throw new Error("Dur\xE9e initiale : choisissez 6, 12, 24 ou 36 mois.");
     }
     if (Object.hasOwn(input, "maximumMinor")) m.maximumMinor = amount(input.maximumMinor, "Montant maximum contractuel");
-    if (m.startBasis === "date" && !m.startDate) throw new Error("Renseignez la date de d\xE9marrage du march\xE9.");
+    if (m.periodBasis !== "milestones" && m.startBasis === "date" && !m.startDate) throw new Error("Renseignez la date de d\xE9marrage du march\xE9.");
     if (m.renewalCount !== null && (!Number.isInteger(m.renewalCount) || m.renewalCount < 0 || m.renewalCount > 20)) throw new Error("Nombre de reconductions invalide.");
     if (m.noMinimum && m.minimumMinor !== null) throw new Error("Le march\xE9 sans minimum ne peut pas avoir un montant minimum.");
     for (const list of ["prices", "ceilings", "periods", "issues"]) {
@@ -4102,14 +4107,16 @@ function agendaNotificationHTML(t){
     m.periods = input.periods.map((v) => {
       const r = { ...common(v, ids, false), label: text(v.label, "P\xE9riode", 180, true), startDate: date(v.startDate, "D\xE9but de p\xE9riode"), endDate: date(v.endDate, "Fin de p\xE9riode"), decision: text(v.decision, "D\xE9cision de p\xE9riode", 1500) };
       if (r.startDate && r.endDate && r.endDate < r.startDate) throw new Error("La fin de p\xE9riode pr\xE9c\xE8de son d\xE9but.");
-      if (r.status === "validated" && (!r.startDate || !r.endDate || !r.decision)) throw new Error("Une p\xE9riode valid\xE9e exige ses deux dates et la justification de sa prise d\u2019effet.");
+      if (r.status === "validated" && (!r.startDate || !r.endDate)) throw new Error("Une p\xE9riode valid\xE9e exige ses deux dates.");
+      if (r.status === "validated" && m.periodBasis !== "milestones" && !r.decision) throw new Error("Une p\xE9riode valid\xE9e exige la justification de sa prise d\u2019effet.");
       return r;
     });
     for (let i2 = 0; i2 < m.periods.length; i2++) for (let j = i2 + 1; j < m.periods.length; j++) {
       if (m.periods[i2].status === "validated" && m.periods[j].status === "validated" && overlaps(m.periods[i2], m.periods[j])) throw new Error("Deux p\xE9riodes contractuelles valid\xE9es se chevauchent.");
     }
     m.prices = input.prices.map((v) => {
-      const r = { ...common(v, ids), label: text(v.label, "Prestation", 240, true), profile: text(v.profile, "Profil", 120), location: text(v.location, "Lieu / modalit\xE9", 120), unit: choice(v.unit, Object.keys(UNITS), "Unit\xE9"), amountMinor: amount(v.amountMinor, "Tarif"), startDate: date(v.startDate, "D\xE9but du tarif"), endDate: date(v.endDate, "Fin du tarif"), notes: text(v.notes, "Note tarif", 1500) };
+      const r = { ...common(v, ids, false), label: text(v.label, "Prestation", 240, true), profile: text(v.profile, "Profil", 120), location: text(v.location, "Lieu / modalit\xE9", 120), unit: choice(v.unit, Object.keys(UNITS), "Unit\xE9"), amountMinor: amount(v.amountMinor, "Tarif"), startDate: date(v.startDate, "D\xE9but du tarif"), endDate: date(v.endDate, "Fin du tarif"), notes: text(v.notes, "Note tarif", 1500) };
+      if (Object.hasOwn(v, "milestoneDate")) r.milestoneDate = date(v.milestoneDate, "\xC9ch\xE9ance de facturation");
       if (Object.hasOwn(v, "vatRate")) {
         if (v.vatRate !== null && (typeof v.vatRate !== "number" || !Number.isFinite(v.vatRate) || v.vatRate < 0 || v.vatRate > 100 || Math.abs(Math.round(v.vatRate * 100) - v.vatRate * 100) > 1e-7)) throw new Error("Taux TVA : pourcentage entre 0 et 100, avec deux d\xE9cimales maximum.");
         r.vatRate = v.vatRate;
@@ -4145,7 +4152,7 @@ function agendaNotificationHTML(t){
       const projectOrderIds = new Set((m.projects || []).flatMap((p) => p.orders.map((o) => o.id)));
       if (m.orders.some((o) => projectOrderIds.has(o.id))) throw new Error("Un engagement global ne doit pas \xEAtre dupliqu\xE9 dans un projet.");
     }
-    if (m.status === "validated") {
+    if (m.status === "validated" && checkActivation) {
       const blockers = activationBlockers(m);
       if (blockers.length) throw new Error("Param\xE9trage non validable : " + blockers.join(" ; "));
     }
@@ -4154,11 +4161,11 @@ function agendaNotificationHTML(t){
   function activationBlockers(m) {
     const b = [];
     if (!m.reference) b.push("r\xE9f\xE9rence manquante");
-    if (!m.prices.some((r) => r.status === "validated")) b.push("aucun tarif valid\xE9");
-    else if (m.prices.some((r) => r.status !== "validated")) b.push("tarifs encore \xE0 v\xE9rifier");
-    if (!m.periods.some((r) => r.status === "validated")) b.push("aucune p\xE9riode valid\xE9e");
+    if (!m.prices.some((r) => r.amountMinor !== null)) b.push("aucun tarif chiffr\xE9");
+    else if (m.prices.some((r) => r.amountMinor === null)) b.push("montants des tarifs \xE0 compl\xE9ter");
+    if (m.periodBasis !== "milestones" && !m.periods.some((r) => r.status === "validated")) b.push("aucune p\xE9riode valid\xE9e");
     if (m.periodBasis === "unknown") b.push("r\xE8gle de p\xE9riode \xE0 pr\xE9ciser");
-    if (m.renewalMode === "unknown") b.push("reconduction \xE0 pr\xE9ciser");
+    if (m.periodBasis !== "milestones" && m.renewalMode === "unknown") b.push("reconduction \xE0 pr\xE9ciser");
     if (m.type === "framework" && !m.ceilings.some((r) => r.status === "validated")) b.push("plafond \xE0 valider");
     else if (m.ceilings.some((r) => r.status !== "validated")) b.push("plafonds encore \xE0 v\xE9rifier");
     if ((m.conditions || []).some((r) => r.status !== "validated")) b.push("conditions contractuelles encore \xE0 v\xE9rifier");
@@ -5019,6 +5026,7 @@ function agendaNotificationHTML(t){
     uploadStatus: "",
     suggestions: null
   };
+  var clientRefresh = null;
   var el = (id) => document.getElementById(id);
   var uid = () => crypto.randomUUID();
   var allowed = () => canAccess("facturier");
@@ -5123,7 +5131,27 @@ function agendaNotificationHTML(t){
       return;
     }
     if (s.loaded) {
-      render();
+      render(true);
+      const epoch2 = s.epoch, user = AUTH_USER;
+      const message = "L\u2019annuaire client n\u2019a pas pu \xEAtre actualis\xE9. Votre saisie et les choix pr\xE9c\xE9dents sont conserv\xE9s.";
+      if (!clientRefresh || clientRefresh.epoch !== epoch2 || clientRefresh.user !== user) {
+        const request = { epoch: epoch2, user, promise: api() };
+        clientRefresh = request;
+        void request.promise.then(() => {
+          if (clientRefresh === request) clientRefresh = null;
+        }, () => {
+          if (clientRefresh === request) clientRefresh = null;
+        });
+      }
+      try {
+        const result = await clientRefresh.promise;
+        if (epoch2 !== s.epoch || user !== AUTH_USER) return;
+        s.clients = result.clients || [];
+        if (s.error === message) s.error = "";
+      } catch (e) {
+        if (epoch2 === s.epoch && user === AUTH_USER && !s.error) s.error = message;
+      }
+      if (epoch2 === s.epoch && user === AUTH_USER && currentView === "marches") render(true);
       return;
     }
     s.busy = true;
@@ -5198,8 +5226,18 @@ function agendaNotificationHTML(t){
   function inputValue(e) {
     const path = e.dataset.path;
     let value = e.type === "checkbox" ? e.checked : e.value;
-    if (path.endsWith("amountMinor") || path === "minimumMinor" || path === "maximumMinor")
+    if (path.endsWith("amountMinor") || path === "minimumMinor" || path === "maximumMinor" || path === "fixedFeeMinor")
       value = minor(value);
+    if (path === "ugap") {
+      if (!["", "true", "false"].includes(value)) throw new Error("Choisissez le rattachement UGAP.");
+      value = value === "" ? null : value === "true";
+    }
+    if (path === "clientId") {
+      const client = s.clients.find((c) => c.id === value);
+      if (value && !client && value !== s.current.clientId) throw new Error("Choisissez un client de l\u2019annuaire ou saisissez un nom hors annuaire.");
+      if (client) s.current.clientName = client.name;
+    }
+    if (path === "clientName" && value !== s.current.clientName) s.current.clientId = "";
     if (path === "renewalCount" || path === "initialDurationMonths") value = value === "" ? null : Number(value);
     if (path.endsWith(".vatRate")) value = value === "" ? null : Number(value.replace(",", "."));
     assign(path, value);
@@ -5207,10 +5245,7 @@ function agendaNotificationHTML(t){
       s.current.minimumMinor = null;
       if (el("mk-minimumMinor")) el("mk-minimumMinor").value = "";
     }
-    if (path === "clientName")
-      s.current.clientId = s.clients.find((c) => c.name === value)?.id || "";
-    if (path !== "status" && s.current.status === "validated")
-      s.current.status = "draft";
+    if (path === "billingMode" && value === "milestone" && s.current.periodBasis === "unknown" && !(s.current.periods || []).length && ["unknown", "", void 0].includes(s.current.renewalMode) && s.current.renewalCount == null) s.current.periodBasis = "milestones";
     const parts = path.split(".");
     if (["prices", "ceilings", "periods", "conditions"].includes(parts[0])) {
       s.current[parts[0]][parts[1]].status = "proposed";
@@ -5235,7 +5270,7 @@ function agendaNotificationHTML(t){
     const form = el("mkForm");
     if (form && !form.reportValidity()) return false;
     try {
-      const m = validateMarket(s.current, s.docs);
+      const m = validateMarket(s.current, s.docs, { checkActivation: false });
       setBusy(true);
       const epoch2 = s.epoch;
       const r = await api(s.current.version ? "/" + s.current.id : "", {
@@ -5268,7 +5303,14 @@ function agendaNotificationHTML(t){
       return false;
     }
   }
-  function add(list, expense) {
+  function add(list, expense, milestone = false) {
+    let milestoneLabel = "";
+    if (milestone) {
+      const labels = new Set((s.current.prices || []).map((price) => String(price.label || "").trim().toLocaleLowerCase("fr").replace(/\s+/g, " ")));
+      let number = 1;
+      while (labels.has("jalon " + number)) number++;
+      milestoneLabel = "Jalon " + number;
+    }
     const common2 = {
       id: uid(),
       status: "proposed",
@@ -5276,8 +5318,9 @@ function agendaNotificationHTML(t){
     };
     const row = list === "prices" ? {
       ...common2,
-      label: expense === "mission" ? "Frais de mission" : expense === "travel" ? "Frais de d\xE9placement" : "",
-      unit: expense ? "unit" : "day",
+      label: milestone ? milestoneLabel : expense === "mission" ? "Frais de mission" : expense === "travel" ? "Frais de d\xE9placement" : "",
+      unit: milestone || !expense && s.current.billingMode === "fixed" ? "flat" : expense ? "unit" : "day",
+      ...milestone ? { milestoneDate: "" } : {},
       amountMinor: null,
       profile: "",
       location: "",
@@ -5425,10 +5468,11 @@ function agendaNotificationHTML(t){
       }
     });
     root.addEventListener("change", (e) => {
+      const path = e.target.dataset.path;
+      if (path && (["billingMode", "periodBasis", "clientId", "ugap", "fixedFeeMinor"].includes(path) || /^prices\.\d+\.(?:amountMinor|unit)$/.test(path))) render(true);
       if (e.target.dataset.review) {
         const [list, index] = e.target.dataset.review.split(".");
         s.current[list][index].status = e.target.checked ? "validated" : "proposed";
-        if (s.current.status === "validated") s.current.status = "draft";
         dirty();
       }
     });
@@ -5471,6 +5515,10 @@ function agendaNotificationHTML(t){
       }
       if (b.dataset.action === "resume-analysis") {
         await runAnalysis(s.analysis?.documentIds || s.docs.map((d) => d.id), true);
+        return;
+      }
+      if (b.dataset.addMilestone !== void 0) {
+        add("prices", void 0, true);
         return;
       }
       if (b.dataset.addExpense) {
@@ -5691,8 +5739,6 @@ function agendaNotificationHTML(t){
       return;
     }
     item.status = item.status === "resolved" ? "open" : "resolved";
-    if (item.status === "open" && s.current.status === "validated")
-      s.current.status = "draft";
     dirty();
     if (await save()) {
       s.notice = "";
@@ -5784,8 +5830,9 @@ function agendaNotificationHTML(t){
         const run = s.analysis;
         if (run.baseVersion !== s.current.version) throw new Error("La fiche a chang\xE9. Relancez la lecture pour pr\xE9server vos modifications.");
         const candidate = mergeProposal(s.current, run.result);
-        candidate.clientId = s.clients.find((c) => c.name.toLocaleLowerCase("fr") === candidate.clientName.toLocaleLowerCase("fr"))?.id || candidate.clientId;
-        validateMarket(candidate, s.docs);
+        candidate.status = s.current.status;
+        if (candidate.clientName !== s.current.clientName) candidate.clientId = "";
+        validateMarket(candidate, s.docs, { checkActivation: false });
         s.current = candidate;
         s.dirty = true;
         s.tab = "documents";
@@ -5842,7 +5889,9 @@ function agendaNotificationHTML(t){
     ].map((e) => e.dataset.aiReplace);
     try {
       const candidate = mergeProposal(s.current, run.result, replace);
-      validateMarket(candidate, s.docs);
+      candidate.status = s.current.status;
+      if (candidate.clientName !== s.current.clientName) candidate.clientId = "";
+      validateMarket(candidate, s.docs, { checkActivation: false });
       s.current = candidate;
       dirty();
       s.tab = "summary";
