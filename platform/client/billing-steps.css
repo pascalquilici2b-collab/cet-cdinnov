@@ -42,3 +42,12 @@
 @keyframes bill-check-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @media(max-width:600px){.bill-step>summary{padding:14px 12px;gap:9px}.bill-step-body{padding:0 12px 14px}.bill-step-actions{flex-wrap:wrap}.bill-step-actions>[role=alert]{flex-basis:100%}.bill-reference-tools .bill-button{font-size:12px}.bill-step-caption b{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.bill-step-body,.bill-blue-check svg,.bill-blue-check path{animation:none}}
+.bill-custom-references{display:grid;gap:12px;margin-top:16px;container:invoice-references / inline-size}
+.bill-custom-references>.bill-button{justify-self:start}
+.bill-custom-reference{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px}
+.bill-custom-reference .bill-field{min-width:0}
+@container invoice-references (max-width:400px){
+ .bill-custom-reference{grid-template-columns:minmax(0,1fr) auto}
+ .bill-custom-reference .bill-field{grid-column:1}
+ .bill-custom-reference>.bill-icon-button{grid-column:2;grid-row:1;align-self:end}
+}

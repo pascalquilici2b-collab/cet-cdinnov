@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react';
+import {useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {referencesForProject} from '../billing-reference-selection';
 import {MarketMeter} from './billing-market-meter';
@@ -6,14 +6,57 @@ import {ProjectAvatar} from './project-logo';
 import {ActivitySelect} from './activity-select';
 import {projectActivity} from '../project-activity';
 import type {BillingReferences,BillingContext,BillingContextOrder,BillingTransport} from '../billing-contracts';
+import {additionalReferenceLimits} from '../billing-domain';
 import {OrderPreview} from './billing-order-preview';
 import {OrderCreate} from './billing-order-create';
 import type {OrderTarget} from './billing-order-create';
 import {Field} from './billing-fields';
 import {Help} from './billing-help';
-import {RefreshCw,ExternalLink,Plus} from 'lucide-react';
+import {RefreshCw,ExternalLink,Plus,Trash2} from 'lucide-react';
 
 const addOrderOption=':add-order:';
+
+type ReferenceRows = NonNullable<BillingReferences['additionalReferences']>;
+
+export function AdditionalReferenceFields({rows = [], onChange}: {
+ rows?: ReferenceRows;
+ onChange: (rows: ReferenceRows) => void;
+}){
+ const choices = useId();
+ const list = useRef<HTMLDivElement>(null);
+ const addButton = useRef<HTMLButtonElement>(null);
+ const focusRow = useRef<number | null>(null);
+ useLayoutEffect(() => {
+  const index = focusRow.current;
+  if (index === null) return;
+  focusRow.current = null;
+  const field = list.current?.querySelector<HTMLInputElement>(`[data-billing-path="references.additionalReferences.${index}.label"]`);
+  (field || addButton.current)?.focus();
+ }, [rows.length]);
+
+ function edit(index: number, patch: Partial<ReferenceRows[number]>) {
+  onChange(rows.map((row, i) => i === index ? {...row, ...patch} : row));
+ }
+ return <div className="bill-custom-references" ref={list}>
+  <datalist id={choices}><option value="N° de Chrono"/><option value="N° OTP"/></datalist>
+  {rows.map((row, index) => <div className="bill-custom-reference" role="group" aria-label={`Référence ${index + 1}`} key={index}>
+   <Field label="Intitulé de la référence" path={`references.additionalReferences.${index}.label`}>
+    <input list={choices} value={row.label} maxLength={additionalReferenceLimits.label} placeholder="Choisir ou saisir un intitulé" onChange={e => edit(index, {label: e.target.value})}/>
+   </Field>
+   <Field label="Valeur de la référence" path={`references.additionalReferences.${index}.value`}>
+    <input value={row.value} maxLength={additionalReferenceLimits.value} onChange={e => edit(index, {value: e.target.value})}/>
+   </Field>
+   <button type="button" className="bill-icon-button" aria-label={`Supprimer la référence ${index + 1}`} onClick={() => {
+    focusRow.current = Math.min(index, rows.length - 2);
+    onChange(rows.filter((_, i) => i !== index));
+   }}><Trash2 size={16} aria-hidden="true"/></button>
+  </div>)}
+  <button type="button" ref={addButton} className="bill-button bill-button-quiet" disabled={rows.length >= additionalReferenceLimits.count} onClick={() => {
+   focusRow.current = rows.length;
+   onChange([...rows, {label:'', value:''}]);
+  }}><Plus size={16} aria-hidden="true"/> Ajouter une référence</button>
+ </div>;
+}
 
 export function ReferenceFields({kind,value:r,context,transport,onChange,onRefresh,onMarkets,amount=0,documentId='',quoteLinked=false,quoteRegularized=false}:{quoteRegularized?:boolean;quoteLinked?:boolean;amount?:number;documentId?:string;kind:'quote'|'invoice';value:BillingReferences;context:BillingContext|null;transport:BillingTransport;onChange:(r:BillingReferences)=>void;onRefresh:()=>void;onMarkets:()=>void}){
  const market=context?.markets.find(m=>m.id===r.marketId),project=market?.projects?.find(p=>p.id===r.projectId),orders=project?.orders||market?.orders||[];

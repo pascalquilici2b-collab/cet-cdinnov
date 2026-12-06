@@ -10,7 +10,9 @@ from stdnum.eu import vat
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 LongDescription = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
-DocumentDescription = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
+# The portal's bounded title/description/notes/legal text, credit reason and
+# twenty 80/300-character labelled references fit without truncating XML notes.
+DocumentDescription = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30000)]
 Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2, allow_inf_nan=False)]
 SignedMoney = Annotated[Decimal, Field(max_digits=16, decimal_places=2, allow_inf_nan=False)]
 Quantity = Annotated[Decimal, Field(gt=0, max_digits=16, decimal_places=6, allow_inf_nan=False)]

@@ -102,7 +102,8 @@ def invoice_from_document(d, number):
         'Mentions du client : ' + d.buyer.legal if d.buyer.legal else '',
         'Code affaire : ' + d.references.businessCode if d.references.businessCode else '',
         'Projet : ' + d.references.project if d.references.project else '',
-        'Engagement : ' + d.references.engagement if d.references.engagement else ''] if v)
+        'Engagement : ' + d.references.engagement if d.references.engagement else '',
+        *[reference.label.strip() + ' : ' + reference.value.strip() for reference in d.references.additionalReferences if reference.label.strip() and reference.value.strip()]] if v)
     return Invoice.model_validate({'number': number, 'issue_date': d.issueDate, 'type_code': '381' if d.creditNote else '380', 'currency': d.currency,
         **({'preceding_invoice': d.creditNote.invoiceNumber.strip(), 'preceding_invoice_date': d.creditNote.invoiceDate} if d.creditNote else {}),
         'business_process': d.businessProcess, 'seller': party(d.seller), 'buyer': party(d.buyer), 'lines': [mapped_line(line) for line in d.lines],
@@ -114,6 +115,9 @@ def invoice_from_document(d, number):
 
 
 def validate_document(d, number='PREFLIGHT', *, electronic=True):
+    for reference in d.references.additionalReferences:
+        if bool(reference.label.strip()) != bool(reference.value.strip()):
+            raise ValueError('Complétez le libellé et la valeur de chaque référence personnalisée.')
     if d.creditNote and (not d.creditNote.reason.strip() or d.issueDate < d.creditNote.invoiceDate):
         raise ValueError('Précisez le motif de l’avoir et une date au moins égale à celle de la facture corrigée.')
     for field in ('issueDate', 'dueDate', 'validUntil'):

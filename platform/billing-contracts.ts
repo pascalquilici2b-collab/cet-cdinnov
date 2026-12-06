@@ -14,6 +14,7 @@ export interface BillingReferences {
   businessCode:string; marketId:string; marketReference:string; orderReference:string;
   project:string; serviceCode:string; engagement:string;
   projectId?:string; orderId?:string; quoteNumber?:string; otherReference?:string;
+  additionalReferences?:{label:string;value:string}[];
 }
 export interface BillingDraft {
   annotations?:BillingAnnotation[];
