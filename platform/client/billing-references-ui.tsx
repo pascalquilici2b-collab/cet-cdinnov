@@ -1,4 +1,5 @@
 import {useId,useLayoutEffect,useRef,useState} from 'react';
+import type {ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {referencesForProject} from '../billing-reference-selection';
 import {MarketMeter} from './billing-market-meter';
@@ -58,7 +59,7 @@ export function AdditionalReferenceFields({rows = [], onChange}: {
  </div>;
 }
 
-export function ReferenceFields({kind,value:r,context,transport,onChange,onRefresh,onMarkets,amount=0,documentId='',quoteLinked=false,quoteRegularized=false}:{quoteRegularized?:boolean;quoteLinked?:boolean;amount?:number;documentId?:string;kind:'quote'|'invoice';value:BillingReferences;context:BillingContext|null;transport:BillingTransport;onChange:(r:BillingReferences)=>void;onRefresh:()=>void;onMarkets:()=>void}){
+export function ReferenceFields({businessCodeField,businessCodeEditable=false,businessCodeHelp,kind,value:r,context,transport,onChange,onRefresh,onMarkets,amount=0,documentId='',quoteLinked=false,quoteRegularized=false}:{businessCodeField?:ReactNode;businessCodeEditable?:boolean;businessCodeHelp?:string;quoteRegularized?:boolean;quoteLinked?:boolean;amount?:number;documentId?:string;kind:'quote'|'invoice';value:BillingReferences;context:BillingContext|null;transport:BillingTransport;onChange:(r:BillingReferences)=>void;onRefresh:()=>void;onMarkets:()=>void}){
  const market=context?.markets.find(m=>m.id===r.marketId),project=market?.projects?.find(p=>p.id===r.projectId),orders=project?.orders||market?.orders||[];
  const fields=useRef<HTMLDivElement>(null);
  const [creation,setCreation]=useState<{target:OrderTarget;container:Element}|null>(null);
@@ -86,7 +87,8 @@ export function ReferenceFields({kind,value:r,context,transport,onChange,onRefre
      ...(canCreate?[{value:addOrderOption,label:'Ajouter un bon de commande',action:true,visual:<span className="cdi-select-action-icon"><Plus size={16} aria-hidden="true"/></span>}]:[])
     ]}/>
    </Field>}
-   <Field label="Code affaire"><input list="bill-business-codes" value={r.businessCode} maxLength={300} onChange={e=>onChange({...r,businessCode:e.target.value})}/><datalist id="bill-business-codes">{context?.businessCodes.map(c=><option key={c.id} value={c.code}>{c.label}</option>)}</datalist></Field>
+   {(!businessCodeField||businessCodeEditable)&&<Field label="Code affaire"><input list="bill-business-codes" value={r.businessCode} maxLength={300} onChange={e=>onChange({...r,businessCode:e.target.value})}/><datalist id="bill-business-codes">{context?.businessCodes.map(c=><option key={c.id} value={c.code}>{c.label}</option>)}</datalist>{businessCodeHelp&&<small>{businessCodeHelp}</small>}</Field>}
+   {businessCodeField}
    {(!r.marketId)&&<Field label="Référence marché / contrat"><input value={r.marketReference} maxLength={300} onChange={e=>onChange({...r,marketReference:e.target.value})}/></Field>}
    {!r.projectId&&<Field label="Projet libre"><input value={r.project} maxLength={300} onChange={e=>onChange({...r,project:e.target.value})}/></Field>}
    {kind==='invoice'&&!r.orderId&&<Field label="Référence de commande libre"><input value={r.orderReference} maxLength={300} onChange={e=>onChange({...r,orderReference:e.target.value})}/></Field>}

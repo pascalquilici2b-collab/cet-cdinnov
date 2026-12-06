@@ -19,7 +19,7 @@ Depuis le 5 novembre 2026, le frontal de production est le projet Cloudflare Pag
 
 ## Publier
 
-Pour le rattachement des factures aux codes affaires, appliquer `billingBusinessCodeSchema` de `billing-business-code-schema.mjs` sur `BUDGETS_DB` avant de publier le Worker. Vérifier la création des tables de rattachement et d’historique, puis la conservation des factures, des émissions et des codes affaires existants. L’utilisateur choisit les factures à rattacher depuis la fiche du code affaire.
+Le sélecteur de code affaire sur la facture réutilise les tables de rattachement existantes. Pour une première installation, appliquer `billingBusinessCodeSchema` de `billing-business-code-schema.mjs` sur `BUDGETS_DB` avant de publier le Worker. Vérifier la création des tables de rattachement et d’historique, puis la conservation des factures, des émissions et des codes affaires existants. L’utilisateur affecte le code affaire depuis la facture. Le sélecteur recherche les codes existants par numéro ou par nom.
 
 Numérotation des factures (3 décembre 2026) : appliquer explicitement `billingInvoiceChronologySchema` de `billing-invoice-chronology-schema.mjs` en un seul batch D1 avant le Worker. Cette migration remplace les gardes de numérotation et marque la politique active ; elle ne modifie aucun document, numéro émis, compteur ou historique. Sauvegarder les triggers et les empreintes des données avant, puis vérifier leur conservation après. Le Worker refuse les nouvelles finalisations tant que cette politique n'est pas activée. Les factures futures consomment le compteur courant des factures ; le numéro du devis reste une référence indépendante.
 

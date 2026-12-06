@@ -1,7 +1,7 @@
 import {followupRoute,followupJSON} from './billing-followup';
 import {clientFilterProjection} from './billing-client-filter-projection';
 import {billingAttentionCounts} from './billing-attention';
-import {billingBusinessCodeRoute} from './billing-business-code-route';
+import {billingBusinessCodeRoute,billingBusinessCodeAssignment} from './billing-business-code-route';
 import {businessCodeAssociationJSON,effectiveBusinessCodeSQL,readBusinessCodeAssociations} from './billing-business-code-associations';
 import {createMarketOrder} from './billing-market-orders';
 import {documentEngineWakeURL} from './document-engine-config';
@@ -218,6 +218,7 @@ export async function billingRoute(request:Request,env:Environment,reply:Reply):
  if(!session)return reply(401,{error:'Votre connexion CDInnov a expiré. Reconnectez-vous.'});
  if(!hasAccess(session,'facturier'))return reply(403,{error:'Votre compte n’a pas accès à la facturation.'});
  const path=new URL(request.url).pathname,db=env.BUDGETS_DB.withSession('first-primary');
+ if(path==='/api/v1/billing/business-code-assignment')return billingBusinessCodeAssignment(request,db,reply);
  if(path.startsWith('/api/v1/billing/business-codes/'))return billingBusinessCodeRoute(request,db,session.email,reply);
  const marketOrder=path.match(/^\/api\/v1\/billing\/markets\/([-\w]{1,80})\/orders$/);
  if(marketOrder)return createMarketOrder(request,db,marketOrder[1],session.email,reply);
