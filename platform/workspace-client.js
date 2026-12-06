@@ -24,6 +24,7 @@ var CDIPlatform = (() => {
     accessModules: () => accessModules,
     accountAccess: () => accountAccess,
     createBudgetTransport: () => createBudgetTransport,
+    createBusinessCodeAssignmentAPI: () => createBusinessCodeAssignmentAPI,
     recordChanges: () => recordChanges
   });
 
@@ -120,6 +121,36 @@ var CDIPlatform = (() => {
     }, success: (label) => show(anchor, label) };
   }
   var feedback = typeof window === "undefined" ? null : window.CDIActionFeedback ||= install();
+
+  // platform/client/billing-code-assignment-api.ts
+  function createBusinessCodeAssignmentAPI(portalFetch) {
+    async function request(path, signal, options = {}) {
+      const timeout = AbortSignal.timeout(3e4);
+      try {
+        const response = await portalFetch("/api/v1/billing/" + path, {
+          ...options,
+          signal: AbortSignal.any([signal, timeout])
+        });
+        return await response.json();
+      } catch (error) {
+        if (timeout.aborted && !signal.aborted) throw new Error("Le service des codes affaires met du temps \xE0 r\xE9pondre. R\xE9essayez dans un instant.");
+        throw error;
+      }
+    }
+    return {
+      search(key, query, offset, signal) {
+        const params = new URLSearchParams({ key, q: query, limit: "20", offset: String(offset) });
+        return request("business-code-assignment?" + params, signal);
+      },
+      assign(codeId, input, signal) {
+        return request("business-codes/" + encodeURIComponent(codeId) + "/invoices", signal, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input)
+        });
+      }
+    };
+  }
 
   // platform/access.ts
   var accessModules = [

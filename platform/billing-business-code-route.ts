@@ -41,6 +41,38 @@ async function codeRecord(db:Database,id:string){
  const row=rows[0];return {raw:row.data_json,public:{id,code:row.code,revision:digest(row.data_json),record:JSON.parse(row.data_json)}};
 }
 function pagination(params:URLSearchParams,name:string,fallback:number,max:number,min=0){const value=params.get(name);if(value===null)return fallback;if(!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<min||Number(value)>max)return fail(400,'Pagination des factures invalide.');return Number(value);}
+const codeNameSQL=(alias='c')=>`coalesce(nullif(json_extract(${alias}.data_json,'$.label'),''),nullif(json_extract(${alias}.data_json,'$.name'),''),nullif(json_extract(${alias}.data_json,'$.nom'),''),'')`;
+const searchCodeKey=(v:string)=>v.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr').replace(/\s+/g,' ').trim();
+type CodeChoiceRow={id:string;code:string;label:string;part1:string|number|null;part2:string|number|null};
+const codePart=(v:CodeChoiceRow['part1'])=>v!==null&&String(v).trim()&&Number.isFinite(Number(v))?Number(v):Number.NEGATIVE_INFINITY;
+const compareCodes=(a:CodeChoiceRow,b:CodeChoiceRow)=>{
+ for(const field of ['part1','part2'] as const){const av=codePart(a[field]),bv=codePart(b[field]);if(av!==bv)return av>bv?-1:1;}
+ return a.label.localeCompare(b.label,'fr')||a.id.localeCompare(b.id);
+};
+const matchesCode=(row:Pick<CodeChoiceRow,'code'|'label'>,q:string)=>!q||searchCodeKey(row.code).includes(q)||searchCodeKey(row.code).replace(/\s/g,'').includes(q.replace(/\s/g,''))||searchCodeKey(row.label).includes(q);
+
+/** Read the selected invoice directly; it need not appear in a recent candidate page. */
+export async function billingBusinessCodeAssignment(request:Request,db:Database,reply:Reply):Promise<Response>{
+ if(request.method!=='GET')return reply(405,{error:'Méthode non autorisée.'});
+ const p=new URL(request.url).searchParams;
+ if([...p.keys()].some(k=>!['key','q','limit','offset'].includes(k))||[...new Set(p.keys())].some(k=>p.getAll(k).length!==1)||(p.get('q')||'').length>200)return fail(400,'Recherche des codes affaires invalide.');
+ const selected=(p.get('key')||'').match(/^(native|imported):(.+)$/);
+ if(!selected||!identity(selected[2])||selected[1]==='native'&&!billingId(selected[2]))return fail(400,'Identifiant de facture invalide.');
+ const limit=pagination(p,'limit',20,100,1),offset=pagination(p,'offset',0,1000000),q=(p.get('q')||'').trim();
+ const source=await db.prepare(`WITH sources AS (${sourcesSQL}) SELECT * FROM sources WHERE source_kind=? AND source_id=?`).bind(selected[1],selected[2]).first<SourceRow>();
+ if(!source)return fail(409,'Cette facture n’est plus disponible pour un rattachement. Actualisez la liste des factures.');
+ const canAttach=!String(source.stored_code??'').trim()&&!source.association_code_id,invoice=candidate(source,canAttach);
+ if(!canAttach)return reply(200,{invoice,codes:[],total:0,limit,offset});
+ // Only small catalogue columns are read for French matching/sorting. Raw records are fetched for this page alone.
+ const metadata=(await db.prepare(`SELECT json_extract(c.data_json,'$.id') id,${businessCodeTextSQL('c')} code,${codeNameSQL('c')} label,json_extract(c.data_json,'$.code1') part1,json_extract(c.data_json,'$.code2') part2
+ FROM portal_business_codes c WHERE typeof(json_extract(c.data_json,'$.id'))='text' AND length(json_extract(c.data_json,'$.id')) BETWEEN 1 AND 200 AND ${businessCodeTextSQL('c')}<>''
+ AND (SELECT count(*) FROM portal_business_codes other WHERE other.business_id=c.business_id AND json_extract(other.data_json,'$.id')=json_extract(c.data_json,'$.id'))=1`).all<CodeChoiceRow>()).results;
+ const query=searchCodeKey(q),filtered=metadata.filter(row=>matchesCode(row,query)).sort(compareCodes),page=filtered.slice(offset,offset+limit);
+ const raw=page.length?(await db.prepare(`SELECT json_extract(c.data_json,'$.id') id,${businessCodeTextSQL('c')} code,${codeNameSQL('c')} label,c.data_json raw
+ FROM portal_business_codes c JOIN json_each(?) selected ON c.business_id=selected.value WHERE json_extract(c.data_json,'$.id')=selected.value AND ${businessCodeTextSQL('c')}<>'' AND (SELECT count(*) FROM portal_business_codes other WHERE other.business_id=c.business_id AND json_extract(other.data_json,'$.id')=json_extract(c.data_json,'$.id'))=1`).bind(JSON.stringify(page.map(row=>row.id))).all<{id:string;code:string;label:string;raw:string}>()).results:[];
+ const codes=page.flatMap(row=>{const current=raw.find(r=>r.id===row.id);return current&&matchesCode(current,query)?[{id:current.id,code:current.code,label:current.label,revision:digest(current.raw)}]:[];});
+ return reply(200,{invoice,codes,total:filtered.length,limit,offset});
+}
 
 /** Facturier authentication is checked by billingRoute before entering this route. */
 export async function billingBusinessCodeRoute(request:Request,db:Database,email:string,reply:Reply):Promise<Response>{

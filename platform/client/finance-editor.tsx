@@ -1,3 +1,5 @@
+import type {BusinessCodeAssignmentAPI,BusinessCodeOption} from './billing-code-assignment-api';
+import {InvoiceBusinessCodeAssignment,businessCodeName} from './billing-code-assignment';
 import {ActivitySelect} from './activity-select';
 import {projectActivity} from '../project-activity';
 import {useEffect,useLayoutEffect,useState} from 'react';
@@ -7,35 +9,39 @@ import {flushSync} from 'react-dom';
 import type {BusinessCode,Invoice,Expense,ExpenseLine,ExpenseProject,Employee} from './finance-domain';
 import {codeInput,invoiceInput,codeKey,codeLabel,money,expenseTotal,expenseRefund,expenseStatus} from './finance-domain';
 import {displayedKilometres,sharedGoogleRoute} from './expense-itinerary';
-import {CodeInvoicePicker} from './finance-code-invoices';
-import type {CodeInvoiceCandidate,CodeInvoiceSelection,CodeInvoiceTransport,CodeInvoiceClient} from './finance-code-invoices';
 
 type MapsDraft = {open?:boolean;link?:string;distance?:string};
 export interface EditorProps {
+  codeAssignmentApi?:BusinessCodeAssignmentAPI;
   loadProjects:()=>Promise<{projects:{id:string;name:string;clientName:string;archived:boolean;startDate?:string;endDate?:string}[]}>;
   kind:'code'|'invoice'|'expense';record:BusinessCode|Invoice|Expense;existing:boolean;today:string;
   employees:Employee[];codes:BusinessCode[];lockedMat:string|null;paymentLocked:boolean;
   mapsDrafts:(MapsDraft|undefined)[];
   categories:string[];statuses:string[];vehicles:Record<string,{label:string;cv:Record<string,unknown>}>;
   formula:(vehicle:string,cv:string,km:unknown)=>string;
-  act:(name:string,...args:any[])=>any;save:(value:unknown,selection?:CodeInvoiceSelection)=>Promise<void>|void;init:()=>void;
-  codeInvoiceTransport?:CodeInvoiceTransport;codeInvoiceClients?:CodeInvoiceClient[];
+  act:(name:string,...args:any[])=>any;save:(value:unknown)=>Promise<void>|void;init:()=>void;
 }
 const value=(v:unknown)=>v==null?'':String(v);
 function Field({id,label,initial,full=false,...props}:Omit<InputHTMLAttributes<HTMLInputElement>,'value'|'defaultValue'> & {id:string;label:string;initial?:unknown;full?:boolean}){
   return <div className={'form-row'+(full?' full':'')}><label htmlFor={id}>{label}</label><input className="inp" id={id} name={id} defaultValue={value(initial)} {...props}/></div>;
 }
 function Buttons({children}:{children:ReactNode}){return <div className="modal-foot">{children}</div>;}
-function CodeEditor({record,act,existing,codeInvoiceTransport,codeInvoiceClients,pending,selected,change}:EditorProps & {pending:boolean;selected:CodeInvoiceCandidate[];change:(invoices:CodeInvoiceCandidate[])=>void}){const c=record as BusinessCode;return <><header className="modal-head"><h3 id="financeEditorTitle">{existing?'Modifier le code affaire':'Nouveau code affaire'}</h3></header><div className="modal-body"><fieldset className="finance-code-fields" disabled={pending}><div className="form-grid">
+function CodeEditor({record,act,existing,pending}:EditorProps & {pending:boolean}){const c=record as BusinessCode;return <><header className="modal-head"><h3 id="financeEditorTitle">{existing?'Modifier le code affaire':'Nouveau code affaire'}</h3></header><div className="modal-body"><div className="form-grid">
   <Field id="caC1" label="Code (1re partie)" type="number" initial={c.code1} placeholder="ex. 23"/><Field id="caC2" label="Code (2e partie)" type="number" initial={c.code2} placeholder="ex. 145"/>
   <Field id="caPil" label="Pilotage" initial={c.pilote} placeholder="ex. PQ"/><Field id="caProg" label="Avancement (%)" type="number" min={0} max={100} initial={c.progress??0}/>
   <Field id="caLabel" label="Nom de l’affaire" initial={c.label} full/><Field id="caClient" label="Client" initial={c.client} list="cdiClientsList"/><Field id="caHT" label="Montant HT (€)" type="number" step="0.01" initial={c.montantHT}/>
-  </div></fieldset>{codeInvoiceTransport&&<CodeInvoicePicker transport={codeInvoiceTransport} existing={existing} clients={codeInvoiceClients} selected={selected} change={change} disabled={pending}/>}</div><Buttons><button type="button" className="btn btn-ghost" disabled={pending} onClick={()=>act('close')}>Annuler</button><button type="submit" className="btn btn-primary" disabled={pending}>{pending?'Enregistrement…':'Enregistrer'}</button></Buttons></>;}
-function InvoiceEditor(p:EditorProps){const f=p.record as Invoice;return <><header className="modal-head"><h3 id="financeEditorTitle">{p.existing?'Modifier la facture':'Nouvelle facture'}</h3></header><div className="modal-body"><div className="form-grid">
+  </div></div><Buttons><button type="button" className="btn btn-ghost" disabled={pending} onClick={()=>act('close')}>Annuler</button><button type="submit" className="btn btn-primary" disabled={pending}>{pending?'Enregistrement…':'Enregistrer'}</button></Buttons></>;}
+function InvoiceEditor(p:EditorProps & {pending:boolean}){
+ const f=p.record as Invoice;
+ const [assigned,setAssigned]=useState<BusinessCodeOption|null>(null),[manualCode,setManualCode]=useState(f.code||'');
+ const associated=!!f.businessCodeAssociation||!!assigned;
+ const currentCode=f.businessCodeAssociation?.code||assigned?.code||manualCode;
+ const currentLabel=assigned?.label||businessCodeName(p.codes.map(c=>({id:c.id,code:codeLabel(c),label:c.label})),currentCode,f.businessCodeAssociation?.codeId);
+ return <><header className="modal-head"><h3 id="financeEditorTitle">{p.existing?'Modifier la facture':'Nouvelle facture'}</h3></header><div className="modal-body"><div className="form-grid">
   {!p.existing&&<div className="form-row full finance-pdf-box"><label htmlFor="fvPdfInput">Déposer le PDF pour préremplir la facture</label><input className="inp" id="fvPdfInput" type="file" accept="application/pdf,.pdf" onChange={e=>p.act('choosePdf',e.currentTarget)}/><div className="hint" id="fvPdfStatus" role="status">{f.pdfSource?f.pdfSource.name+' · PDF déjà joint. Vous pouvez le remplacer.':'Le numéro, la date, le client, le code affaire et les montants reconnus seront proposés ci-dessous. Vous pourrez les modifier avant de créer la facture.'}</div></div>}
   <Field id="fvDate" label="Date de facture" type="date" initial={p.existing?f.dateFacture:p.today}/><Field id="fvNum" label="N° de facture" initial={f.number} placeholder="ex. 26 03 012"/>
-  {f.businessCodeAssociation&&<div className="form-row full"><span>Code affaire de rattachement</span><strong>{f.businessCodeAssociation.code}</strong></div>}
-  <Field id="fvCode" label={f.businessCodeAssociation?'Code affaire d’origine':'Code affaire'} initial={f.code} list={f.businessCodeAssociation?undefined:'fvCodeList'} readOnly={!!f.businessCodeAssociation} placeholder={f.businessCodeAssociation?'Non renseigné':'ex. 23145'}/><datalist id="fvCodeList">{p.codes.slice().sort((a,b)=>codeKey(a).localeCompare(codeKey(b))).map(c=><option key={c.id} value={codeKey(c)}>{codeLabel(c)} — {(c.label||'').slice(0,50)}</option>)}</datalist>
+  {(p.existing||associated)&&<InvoiceBusinessCodeAssignment api={p.existing?p.codeAssignmentApi:undefined} invoiceKey={'imported:'+f.id} code={currentCode} label={currentLabel} disabled={p.pending} onAssigned={option=>setAssigned(option)}/>}
+  <Field id="fvCode" label={associated?'Code affaire d’origine':'Code affaire'} initial={f.code} list={associated?undefined:'fvCodeList'} readOnly={associated} onInput={event=>setManualCode(event.currentTarget.value)} placeholder={associated?'Non renseigné':'ex. 23145'}/><datalist id="fvCodeList">{p.codes.slice().sort((a,b)=>codeKey(a).localeCompare(codeKey(b))).map(c=><option key={c.id} value={codeKey(c)}>{codeLabel(c)} — {(c.label||'').slice(0,50)}</option>)}</datalist>
   <Field id="fvClient" label="Client" initial={f.client} list="cdiClientsList"/><Field id="fvHT" label="Montant HT (€)" type="number" step="0.01" initial={f.ht} onInput={()=>p.act('ttcAuto')}/><Field id="fvTTC" label="Montant TTC (€)" type="number" step="0.01" initial={f.ttc}/>
   <Field id="fvSent" label="Envoyée le" type="date" initial={f.dateEnvoi} min={f.dateFacture||undefined} max={p.today}/><Field id="fvPay" label="Date de paiement" type="date" initial={f.datePaiement}/>
   </div></div><Buttons><button type="button" className="btn btn-ghost" onClick={()=>p.act('close')}>Annuler</button><button type="submit" className="btn btn-primary" id="fvSave">{p.existing?'Enregistrer':'Créer la facture'}</button></Buttons></>;}
@@ -197,19 +203,17 @@ function ExpenseEditor(p:EditorProps){const n=p.record as Expense;return <>
   </>;
 }
 function Editor(p:EditorProps){
-  const [error,setError]=useState(''),[pending,setPending]=useState(false),[selected,setSelected]=useState<CodeInvoiceCandidate[]>([]),[selectionId,setSelectionId]=useState('');
+  const [error,setError]=useState(''),[pending,setPending]=useState(false);
   useLayoutEffect(()=>{p.init();},[]);
-  const change=(invoices:CodeInvoiceCandidate[])=>{setSelected(invoices);setSelectionId(crypto.randomUUID());setError('');};
   return <form className="finance-editor" data-react-editor={p.kind} noValidate aria-labelledby="financeEditorTitle" aria-busy={pending} onSubmit={async e=>{
     e.preventDefault();if(p.kind==='expense'||pending)return;
     setError('');
     try{
       const input=p.kind==='code'?codeInput(e.currentTarget):invoiceInput(e.currentTarget);
-      if(p.kind==='code'&&selected.length&&(input as ReturnType<typeof codeInput>).code1==null&&(input as ReturnType<typeof codeInput>).code2==null)throw new Error('Renseignez au moins une partie du code affaire pour rattacher les factures sélectionnées.');
       setPending(true);
-      await p.save(input,p.kind==='code'&&selected.length?{id:selectionId,invoices:selected.map(({key,revision})=>({key,revision}))}:undefined);
+      await p.save(input);
     }catch(err){setError(err instanceof Error?err.message:'Enregistrement impossible.');}
     finally{setPending(false);}
-  }}>{p.kind==='code'?<CodeEditor {...p} pending={pending} selected={selected} change={change}/>:p.kind==='invoice'?<InvoiceEditor {...p}/>:<ExpenseEditor {...p}/ >}{error&&<div className="finance-error" role="alert">{error}</div>}</form>;
+  }}>{p.kind==='code'?<CodeEditor {...p} pending={pending}/>:p.kind==='invoice'?<InvoiceEditor {...p} pending={pending}/>:<ExpenseEditor {...p}/ >}{error&&<div className="finance-error" role="alert">{error}</div>}</form>;
 }
 export function mountFinanceEditor(element:HTMLElement,props:EditorProps){const root=createRoot(element);flushSync(()=>root.render(<Editor {...props}/>));return ()=>root.unmount();}

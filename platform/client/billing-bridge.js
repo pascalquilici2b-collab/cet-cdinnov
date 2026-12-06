@@ -3,8 +3,8 @@ let billingMode='modern',billingModulePromise=null,billingMounted=null,billingTr
 function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=true;}
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
-  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=security-contrast-20261030';document.head.append(link);}
-  return billingModulePromise ||= import('./platform/billing.js?v=security-contrast-20261030').catch(error=>{billingModulePromise=null;throw error;});
+  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=invoice-code-20261206';document.head.append(link);}
+  return billingModulePromise ||= import('./platform/billing.js?v=invoice-code-20261206').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
 function billingForget(){
@@ -30,7 +30,7 @@ function renderBillingWorkspace(){
   });
 }
 function billingWorkspaceProps(){
-  return {transport:billingTransport,onOpenRhDocument:id=>openRhPaymentDocument(id),onFacturX:billingOpenFacturX,imported:{invoices:factures().map(f=>({...f,validFacturx:facturxSnapshotMatches(f)})),act:(action,id,businessCodeAssociation)=>{
+  return {transport:billingTransport,codeAssignmentApi:invoiceBusinessCodeAPI,onOpenRhDocument:id=>openRhPaymentDocument(id),onFacturX:billingOpenFacturX,imported:{invoices:factures().map(f=>({...f,validFacturx:facturxSnapshotMatches(f)})),act:(action,id,businessCodeAssociation)=>{
     if(!AUTH_USER||!facturierAdmin())return;
     if(action==='edit'){openFacture(id,businessCodeAssociation);return;}
     const handlers={edit:openFacture,delete:delFacture,pdf:billingImportedPdf,facturx:openFacturX,downloadFacturx:facturxFinal,upload:openFacturePdf};
