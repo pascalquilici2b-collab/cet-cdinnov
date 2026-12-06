@@ -5,6 +5,7 @@ import {validateMarket,suggestFromText} from './domain.mjs';
 import {linkedEngagements} from '../platform/billing-engagement-tracking.ts';
 import {quoteConsumption} from './tracking.mjs';
 import {readClientDirectoryChoices} from '../platform/client-directory-projection.ts';
+import {canonicalMarketClient} from '../platform/market-client-identity.ts';
 import {readLinkedMarketProjects} from '../platform/project-links.ts';
 import {MAX_FILE,MAX_MARKET,bytes,fileType} from './document-storage.mjs';
 
@@ -28,7 +29,7 @@ export async function handleMarkets(request,db,email,admin,reply,jsonBody,env={}
     if(request.method!=='POST')return reply(405,{error:'Méthode non autorisée.'});
     const data=await jsonBody(request,1500000);
     if(!validId(data?.id))return reply(400,{error:'Identifiant de création requis.'});
-    let market;try{market=validateMarket(data.market,[]);}catch(e){return reply(400,{error:e.message});}
+    let market;try{market=validateMarket(data.market,[]);await canonicalMarketClient(db,market);}catch(e){return reply(400,{error:e.message});}
     if(market.status!=='draft')return reply(400,{error:'Créez d’abord le marché en préparation, puis ajoutez ses pièces.'});
     const current=await db.prepare('SELECT * FROM markets WHERE id=?').bind(data.id).first();
     if(current)return JSON.stringify(JSON.parse(current.payload))===JSON.stringify(market)?reply(200,{market:unpack(current),documents:(await getDocs(data.id)).map(doc)}):reply(409,{error:'Cette création a déjà été enregistrée. Actualisez la liste.'});
@@ -48,17 +49,21 @@ export async function handleMarkets(request,db,email,admin,reply,jsonBody,env={}
     const raw=request.headers.get('if-match');
     if(!raw||!/^[1-9]\d*$/.test(raw)||!Number.isSafeInteger(Number(raw)))return reply(428,{error:'Version de la fiche requise.'});
     const input=await jsonBody(request,1500000);
-    // Older tabs do not know the project tree: omission must never delete it.
+    const previous=JSON.parse(current.payload);
+    // Older tabs do not know optional contract fields: omission must never delete them.
     if(input&&typeof input==='object'){
-      const previous=JSON.parse(current.payload);
-      for(const key of ['projects','orders','startBasis','startDate','initialDurationMonths','maximumMinor'])
+      for(const key of ['projects','orders','startBasis','startDate','initialDurationMonths','maximumMinor','ugap','fixedFeeMinor','clientId'])
         if(!Object.hasOwn(input,key)&&Object.hasOwn(previous,key))input[key]=previous[key];
+      if(Array.isArray(input.prices))for(const price of input.prices){
+        const old=previous.prices?.find(p=>p.id===price?.id);
+        if(old&&price&&!Object.hasOwn(price,'milestoneDate')&&Object.hasOwn(old,'milestoneDate'))price.milestoneDate=old.milestoneDate;
+      }
       if(Array.isArray(input.projects))for(const project of input.projects){
         const old=previous.projects?.find(p=>p.id===project?.id);
         for(const key of ['logoData','marketIds','clientIds'])if(old&&project&&!Object.hasOwn(project,key)&&Object.hasOwn(old,key))project[key]=old[key];
       }
     }
-    let market;try{market=validateMarket(input,await getDocs(id));}catch(e){return reply(400,{error:e.message});}
+    let market;try{market=validateMarket(input,await getDocs(id),{checkActivation:input?.status==='validated'&&previous.status!=='validated'});await canonicalMarketClient(db,market,previous.clientId);}catch(e){return reply(400,{error:e.message});}
     const row=await db.prepare('UPDATE markets SET payload=?,version=version+1,updated_at=?,updated_by=? WHERE id=? AND version=? RETURNING *').bind(JSON.stringify(market),new Date().toISOString(),email,id,Number(raw)).first();
     if(!row)return reply(409,{error:'Un collègue a modifié ce marché. Votre saisie est conservée : exportez-la avant de recharger la fiche.'});
     return reply(200,{market:{...unpack(row),linkedProjects:(await readLinkedMarketProjects(db,id)).get(id)||[],linkedEngagements:await linkedEngagements(db,id),tracking:(await quoteConsumption(db)).get(id)||{sentQuoteCount:0,quotedMinor:0}},documents:(await getDocs(id)).map(doc)});

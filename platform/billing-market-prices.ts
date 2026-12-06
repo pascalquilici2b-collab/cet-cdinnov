@@ -6,9 +6,10 @@ export type BpuMarket=BillingContext['markets'][number];
 const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 export const clientMarkets=(context:BillingContext|null,d:BillingDraft)=>{
  const markets=context?.markets||[];
+ const compatible=(m:BpuMarket)=>!d.clientId||!m.clientId||m.clientId===d.clientId;
  // An explicit contract always takes precedence over other contracts of this client.
  if(d.references.marketId)return markets.filter(m=>m.id===d.references.marketId);
- return markets.filter(m=>(d.clientId&&m.clientId===d.clientId)||(d.buyer.name&&normalize(m.clientName)===normalize(d.buyer.name)));
+ return markets.filter(m=>compatible(m)&&((d.clientId&&m.clientId===d.clientId)||(d.buyer.name&&normalize(m.clientName)===normalize(d.buyer.name))));
 };
 export function priceDescription(price:Price){
  const parts=[price.label];

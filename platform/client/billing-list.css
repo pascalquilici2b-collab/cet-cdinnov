@@ -18,6 +18,9 @@
 .bill-app .bill-list-table th:nth-child(5) {text-align:left}
 .bill-app .bill-list-table th.bill-amount {text-align:right}
 .bill-app .bill-table-scroll {position:relative;max-width:100%;overflow-x:auto}
+.bill-app .bill-list-table [data-column=business-code] {width:1%;min-width:0;padding-left:12px;padding-right:10px;white-space:nowrap}
+.bill-app .bill-list-table [data-column=business-code] abbr {text-decoration:none}
+.bill-app .bill-business-code-value {display:block;max-width:9ch;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .bill-app .bill-list-table td[data-column=document] {min-width:180px;max-width:370px}
 .bill-app .bill-document-link {max-width:340px}
 .bill-app .bill-document-link:active:not(:disabled) {transform:none}
@@ -38,6 +41,12 @@
  .bill-app .bill-list-table tbody tr {position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:20px;border-top:1px solid var(--bill-line)}
  .bill-app .bill-list-table td[data-column] {display:block;padding:0;border:0;min-width:0;max-width:none;font-size:13px}
  .bill-app .bill-list-table td[data-column=document] {grid-column:1/-1;padding-right:0}
+ .bill-app .bill-list-table[data-kind=invoice] tbody tr {grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
+ .bill-app .bill-list-table[data-kind=invoice] td[data-column=business-code] {grid-column:1;align-self:start;width:auto;padding:0;max-width:9ch;white-space:normal}
+ .bill-app .bill-list-table[data-kind=invoice] .bill-business-code-value {overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+ .bill-app .bill-list-table[data-kind=invoice] td[data-column=document] {grid-column:2;min-width:0}
+ .bill-app .bill-list-table[data-kind=invoice] td[data-column=document] .bill-document-link {max-width:100%;overflow-wrap:anywhere}
+ .bill-app .bill-list-table[data-kind=invoice] td[data-column=amount] {grid-column:2}
  .bill-app .bill-list-table td[data-column=client] {grid-column:1/-1}
  .bill-app .bill-list-client {max-width:none}
  .bill-app .bill-list-table td[data-column=date],.bill-app .bill-list-table td[data-column=reference] {color:var(--bill-muted);font-size:12px}

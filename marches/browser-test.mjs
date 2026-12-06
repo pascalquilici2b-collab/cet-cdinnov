@@ -35,10 +35,7 @@ try{
  assert.equal(await page.locator('#mk-periods-0-startDate').inputValue(),'');
  assert.equal(await page.locator('#mk-periods-0-endDate').inputValue(),'');
  await page.screenshot({path:path.join(out,'03-periodes.png'),fullPage:true});
- await page.locator('#mk-status').selectOption('validated');
- await page.locator('[data-action="save"]').click();
- await page.locator('.mk-error').waitFor();assert.match(await page.locator('.mk-error').innerText(),/Paramétrage non validable/);
- await page.locator('#mk-status').selectOption('draft');
+ assert.equal(await page.locator('#mk-status').count(),0);
  await page.locator('[data-tab="documents"]').click();
  assert.equal(await page.locator('.mk-doc-list article').count(),4);
  const downloadWait=page.waitForEvent('download');await page.locator('[data-download]').first().click();const download=await downloadWait;

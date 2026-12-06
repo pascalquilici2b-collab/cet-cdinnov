@@ -55,13 +55,18 @@ export async function listWithImports(transport:BillingTransport,query:Parameter
  return {...first,documents:documents.slice(query.offset,needed),total:first.total+rows.length,offset:query.offset,limit:query.limit,filters:{clients:clients.sort((a,b)=>a.label.localeCompare(b.label,'fr')),projects:projects.sort((a,b)=>a.label.localeCompare(b.label,'fr'))}};
 }
 
+export function BusinessCodeCell({code}:{code?:string}){
+ return <td data-column="business-code" aria-label={'Code affaire : '+(code||'non renseigné')}><span className="bill-business-code-value" title={code||undefined}>{code||'—'}</span></td>;
+}
+
 export function ImportedInvoiceRow({invoice:f,act,label,report}:{report?:ReactNode;invoice:Invoice;act:ImportedInvoices['act'];label?:string}){
  const state=importedInvoiceState(f);
  return <tr data-imported-invoice={f.id} {...documentRow(()=>act('edit',f.id))}>
+  <BusinessCodeCell code={f.code}/>
   <td data-column="document"><button className="bill-document-link" onClick={()=>act('edit',f.id)}><span><strong>{invoiceDisplayNumber(f.number)}</strong><small>Importée</small></span></button></td>
   <td data-column="label">{importedInvoiceLabel(f)||label||'—'}</td>
   <td data-column="client"><div className="bill-list-client"><ClientAvatar name={f.client||''}/><span>{f.client||'—'}</span></div></td>
-  <td data-column="date">{date(f.dateFacture||'')}</td><td data-column="reference">{f.code||'—'}</td>
+  <td data-column="date">{date(f.dateFacture||'')}</td>
   <td data-column="status"><span className="bill-badge" data-status={state}><BillingStateIcon state={state} size={15}/> {state==='paid'?'Réglée':state==='overdue'?'En retard d’encaissement':state==='sent'?'Envoyée':'Finalisé'}</span></td>
   <td data-column="amount" className="bill-amount">{formatMinor(minor(f.ttc))}</td>
   <td data-column="action"><div className="bill-import-actions">

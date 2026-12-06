@@ -9,6 +9,7 @@ export interface Rule {
   source: RuleSource;
 }
 export interface Price extends Rule {
+  milestoneDate?: string;
   label: string;
   amountMinor: number | null;
   vatRate?: number | null;
@@ -60,6 +61,8 @@ export interface Market {
   currency: string;
   status: string;
   billingMode: string;
+  ugap?: boolean | null;
+  fixedFeeMinor?: number | null;
   notificationDate: string;
   startBasis?: ''|'notification'|'first_order'|'date';
   startDate?: string;

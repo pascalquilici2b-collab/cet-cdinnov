@@ -28,3 +28,9 @@
 .content #marketRoot.mk-root .mk-client-row .bill-directory-monogram{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:10px;background:#fff;overflow:hidden}.content #marketRoot.mk-root .mk-client-row img{max-width:38px;max-height:38px;object-fit:contain}
 .content #marketRoot.mk-root .mk-contract-row{padding:16px 18px;border:1px solid var(--mk-border);border-radius:15px;background:var(--mk-surface)}.content #marketRoot.mk-root .mk-contract-main{display:flex;align-items:center;justify-content:space-between;gap:16px}.content #marketRoot.mk-root .mk-contract-main .mk-card-title{min-height:0}.content #marketRoot.mk-root .mk-contract-main .mk-card-title strong{font-size:14px;line-height:1.4}.content #marketRoot.mk-root .mk-contract-foot{display:flex;align-items:center;gap:20px;margin-top:10px}.content #marketRoot.mk-root .mk-contract-foot>.cdi-consumption{flex:1;margin:0}.content #marketRoot.mk-root .mk-contract-foot button{border:0;background:var(--mk-soft);border-radius:50%}
 @media(max-width:650px){.content #marketRoot.mk-root .mk-contract-main{align-items:flex-start;flex-direction:column;gap:8px}}
+.content #marketRoot .mk-milestones{margin-block:20px}
+.content #marketRoot .mk-milestones .mk-rule{margin-block:12px}
+.content #marketRoot .mk-schedule-total{display:grid;gap:4px;margin-top:12px;padding:12px 14px;border:1px solid var(--mk-border);border-radius:12px;background:var(--mk-surface);font-variant-numeric:tabular-nums}
+.content #marketRoot .mk-schedule-total span{font-size:13px;color:var(--mk-muted)}
+.content #marketRoot .mk-due-row{align-items:center;margin-bottom:12px}
+.content #marketRoot .mk-due-row small{display:block;color:var(--mk-muted)}

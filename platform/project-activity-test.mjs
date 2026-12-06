@@ -6,6 +6,10 @@ const project={id:'project-dates',name:'Projet dates',code:'DATES',notes:'',arch
 for(const [day,state] of [['2026-09-30','inactive'],['2026-10-01','active'],['2026-10-31','active'],['2026-11-01','inactive']])assert.equal(projectActivity(project,day).state,state);
 assert.equal(projectActivity({...project,endDate:''}).state,'unknown');assert.equal(projectActivity({...project,archived:true}).state,'inactive');
 assert.throws(()=>validateProjects([{...project,endDate:'2026-09-30'}]),/précède/);assert.throws(()=>validateProjects([{...project,startDate:'2026-02-30'}]),/invalide/);
+const schedule={...emptyMarket(),periodBasis:'milestones'};
+assert.equal(marketActivity(schedule).label,'Sur échéancier');
+assert.equal(marketActivity(schedule).state,'unknown');
+assert.equal(marketActivity({...schedule,status:'archived'}).state,'inactive');
 const market={...emptyMarket(),title:'Marché test',clientName:'Client dates',startBasis:'notification',notificationDate:'2026-10-01',initialDurationMonths:12,projects:[project]};
 assert.equal(marketActivity(market,'2027-09-30').state,'active');assert.equal(marketActivity(market,'2027-10-01').state,'inactive');
 assert.equal(marketActivity({...market,startBasis:'first_order'},'2026-10-23').state,'unknown');
