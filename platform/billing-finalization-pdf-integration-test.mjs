@@ -114,11 +114,11 @@ test('invoice number is assigned at finalization and the real frozen PDF survive
    invoice=await ok(await call('/documents/'+invoice.id+'/number','POST',{}, {'If-Match':String(invoice.version)}));
    assert.equal(invoice.reservedNumber,null);assert.equal(invoice.issuance,null);assert.equal(await counter(),41);
   }
-  const edited={...invoice.data,description:'DESCRIPTION-FIGEE-AVANT-FINALISATION',references:{...invoice.data.references,serviceCode:'00123',engagement:'ENG-FIGEE'}};
+  const edited={...invoice.data,description:'DESCRIPTION-FIGEE-AVANT-FINALISATION',references:{...invoice.data.references,serviceCode:'00123',engagement:'ENG-FIGEE',additionalReferences:[{label:'N° de Chrono',value:'CHRONO-ÉTÉ-0007'},{label:'N° OTP',value:'0.9876543.001'},{label:'Référence libre <A>',value:'DOSSIER-FIGÉ & CONTRÔLÉ'}]}};
   invoice=await ok(await call('/documents/'+invoice.id,'PUT',{data:edited},{'If-Match':String(invoice.version)}));
   const draft=await call('/documents/'+invoice.id+'/preview.pdf','GET',undefined,{'If-Match':String(invoice.version)});
   assert.equal(draft.status,200);const provisional=inspectPDF(Buffer.from(await draft.arrayBuffer()));
-  assertSubjects(provisional,invoice.data);
+  assertSubjects(provisional,invoice.data);for(const reference of invoice.data.references.additionalReferences)assert.ok(provisional.text.includes(reference.label)&&provisional.text.includes(reference.value));
   assert.match(provisional.text,/BROUILLON/);assert.match(provisional.text,/Numéro attribué à la finalisation/);assert.doesNotMatch(provisional.text,/PDF-FACT-0041/);
   assert.equal(await counter(),41);assert.equal((await ctx.db.prepare('SELECT count(*) n FROM billing_draft_numbers WHERE document_id=?').bind(invoice.id).first()).n,0);
 
@@ -144,7 +144,7 @@ test('invoice number is assigned at finalization and the real frozen PDF survive
   assert.equal(invoice.status,'issued');assert.equal(invoice.issuance.attempts,3);assert.equal(invoice.issuance.number,reserved.number);assert.equal(await counter(),42);
   const response=await call('/documents/'+invoice.id+'/files/pdf');assert.equal(response.status,200);
   const finalBytes=Buffer.from(await response.arrayBuffer()),final=inspectPDF(finalBytes);
-  assertSubjects(final,invoice.data);
+  assertSubjects(final,invoice.data);for(const reference of invoice.data.references.additionalReferences)assert.ok(final.text.includes(reference.label)&&final.text.includes(reference.value));
   assert.equal(final.title,'FACTURE '+reserved.number);assert.match(final.text,/PDF-FACT-0041/);assert.match(final.text,/720,00/);assert.match(final.text,/DESCRIPTION-FIGEE-AVANT-FINALISATION/);
   assert.ok(final.text.includes(quoteNumber));assert.match(final.text,/00123/);assert.match(final.text,/ENG-FIGEE/);assert.doesNotMatch(final.text,/BROUILLON|Numéro attribué à la finalisation/);assert.deepEqual(final.attachments,[]);
   const generationCalls=calls.filter(value=>value.path.endsWith('/generate-issued-pdf')&&value.payload.documentId===invoice.id);

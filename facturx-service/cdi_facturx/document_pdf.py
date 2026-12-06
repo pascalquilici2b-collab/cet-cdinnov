@@ -265,6 +265,16 @@ def render_document(document: dict, totals: dict | None, number: str | None = No
     for optional_object in ("references", "legalNotes"):
         if optional_object in document and not isinstance(document[optional_object], dict):
             raise DocumentPDFError(f"{optional_object}: un objet est attendu.")
+    additional_references = (document.get("references") or {}).get("additionalReferences", [])
+    if not isinstance(additional_references, list) or len(additional_references) > 20:
+        raise DocumentPDFError("Références personnalisées : 20 lignes maximum.")
+    for reference in additional_references:
+        if (not isinstance(reference, dict) or set(reference) != {"label", "value"}
+                or any(not isinstance(reference[key], str)
+                       or len(unicodedata.normalize("NFC", reference[key])) > limit
+                       or re.search(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]', reference[key])
+                       for key, limit in (("label", 80), ("value", 300)))):
+            raise DocumentPDFError("Référence personnalisée invalide.")
     if _check_tree(document) + _check_tree(totals, "totals") > 300_000:
         raise DocumentPDFError("Le contenu du document dépasse la taille autorisée.")
     if number is not None:
@@ -400,6 +410,8 @@ def render_document(document: dict, totals: dict | None, number: str | None = No
     details = document.get("details") or {}
     ref_labels = (("quoteNumber", "Référence devis"), ("businessCode", "Code affaire"), ("marketReference", "Marché / contrat"), ("orderReference", "N°"), ("project", "Projet"), ("serviceCode", "Service destinataire"), ("engagement", "Engagement"), ("otherReference", "Autre référence"))
     shown_refs = [(label, _text(references.get(key)), 'references.'+key) for key, label in ref_labels if _text(references.get(key)) and (key != 'orderReference' or document['kind'] == 'invoice')]
+    extra_refs = [(reference["label"].strip() or "Référence supplémentaire", reference["value"].strip() or "À compléter")
+                  for reference in additional_references if reference["label"].strip() or reference["value"].strip()]
     shown_refs += [(label, _text(details.get(key)), 'details.'+key) for key, label in (("marketObject", "Objet du marché"), ("personInCharge", "Personne en charge"), ("fundingProgramme", "Programme")) if _text(details.get(key))]
     periods = details.get('periods', [details['period']] if details.get('period') else [])
     numbers = [str(number) for number in range(1, 9) if f'S{number}' in periods]
@@ -410,7 +422,7 @@ def render_document(document: dict, totals: dict | None, number: str | None = No
     if numbers:
         label = ('Semestre ' + numbers[0]) if len(numbers) == 1 else ('Semestres ' + ', '.join(numbers[:-1]) + ' et ' + numbers[-1])
         shown_refs.append(('Périodes concernées' if len(numbers) > 1 else 'Période concernée', label, None))
-    if shown_refs:
+    if shown_refs or extra_refs:
         story.append(heading("Références"))
         # Subjects are entered by the user for both invoices and quotes. Keep
         # their complete text in full-width, splittable paragraphs; the compact
@@ -423,6 +435,11 @@ def render_document(document: dict, totals: dict | None, number: str | None = No
             ref_table = Table([ref_cells[i:i+2] for i in range(0, len(ref_cells), 2)], colWidths=[_WIDTH/2, _WIDTH/2], splitByRow=1, splitInRow=1)
             ref_table.setStyle(_table_style([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),10),('TOPPADDING',(0,0),(-1,-1),2),('BOTTOMPADDING',(0,0),(-1,-1),2)]))
             story.append(ref_table)
+        # A labelled identifier is a single item. Its bounded80+300characters
+        # wrap at full width and stay on one page, rather than being split
+        # between two page/column fragments of the compact historical grid.
+        for label, value in extra_refs:
+            story.append(KeepTogether([p(value, "small", label=label)]))
         for label, value, field in shown_refs:
             if label in full_width_labels:
                 story.append(p(value, "small", field, label=label))

@@ -76,6 +76,16 @@ function documentDetails(raw:unknown):NonNullable<BillingDraft['details']>{
  return {...(Object.hasOwn(v,'customPeriod')?{customPeriod:textField(v,'customPeriod',300)}:{}),marketObject:textField(v,'marketObject',500),period:periods?periods[0]||'':v.period as NonNullable<BillingDraft['details']>['period'],...(periods?{periods}:{}),personInCharge:textField(v,'personInCharge',300),fundingProgramme:textField(v,'fundingProgramme',160),validityMonths:textField(v,'validityMonths',3),returnEmail:textField(v,'returnEmail',300),interventions};
 }
 const referenceKeys=['businessCode','marketId','marketReference','orderReference','project','serviceCode','engagement'];
+export const additionalReferenceLimits={count:20,label:80,value:300} as const;
+function additionalReferences(raw:unknown):NonNullable<BillingReferences['additionalReferences']>{
+ if(!Array.isArray(raw)||raw.length>additionalReferenceLimits.count)fail('Références personnalisées : 20 lignes maximum.');
+ return (raw as unknown[]).map(entry=>{
+  const row=object(entry,['label','value'],'Référence personnalisée');
+  const label=textField(row,'label',additionalReferenceLimits.label),value=textField(row,'value',additionalReferenceLimits.value);
+  if(/[\p{Cc}\u2028\u2029]/u.test(label+value))fail('Référence personnalisée : libellé et valeur sur une seule ligne.');
+  return {label,value};
+ });
+}
 const lineKeys=['id','description','quantity','unitCode','unitPrice','discountPercent','vatRate','vatCategory','exemptionReason'];
 const categories:VatCategory[]=['S','Z','E','AE','O'];
 /** Validate the storage boundary, independently of whether an unfinished draft can be issued. */
@@ -103,7 +113,7 @@ export function normalizeDraft(raw:unknown):BillingDraft {
     if(!categories.includes(row.vatCategory as VatCategory))fail('Catégorie de TVA non reconnue.');
     return {...Object.fromEntries(lineKeys.map(k=>[k,textField(row,k,k==='description'?4000:k==='exemptionReason'?1000:k==='id'?36:k==='unitCode'?3:40)])),id} as unknown as BillingLine;
   });
-  const references=object(value.references,[...referenceKeys,'projectId','orderId','quoteNumber','otherReference'],'Références');
+  const references=object(value.references,[...referenceKeys,'projectId','orderId','quoteNumber','otherReference','additionalReferences'],'Références');
   return {
     schemaVersion:credit?3:2,kind:value.kind as BillingKind,currency:'EUR',...(creditNote?{creditNote}:{}),
     ...(Object.hasOwn(value,'details')?{details:documentDetails(value.details)}:{}),
@@ -111,7 +121,7 @@ export function normalizeDraft(raw:unknown):BillingDraft {
     ...(Object.hasOwn(value,'annotations')?{annotations:normalizeAnnotations(value.annotations)}:{}),
     title:textField(value,'title',300),issueDate:textField(value,'issueDate',10),dueDate:textField(value,'dueDate',10),validUntil:textField(value,'validUntil',10),clientId:textField(value,'clientId',200),
     seller:party(value.seller,legacy),buyer:party(value.buyer,legacy),lines,
-    references:Object.fromEntries([...referenceKeys,...['projectId','orderId','quoteNumber','otherReference'].filter(k=>Object.hasOwn(references,k))].map(k=>[k,textField(references,k,300)])) as unknown as BillingReferences,
+    references:{...Object.fromEntries([...referenceKeys,...['projectId','orderId','quoteNumber','otherReference'].filter(k=>Object.hasOwn(references,k))].map(k=>[k,textField(references,k,300)])),...(Object.hasOwn(references,'additionalReferences')?{additionalReferences:additionalReferences(references.additionalReferences)}:{})} as unknown as BillingReferences,
     paymentTerms:textField(value,'paymentTerms',4000),iban:textField(value,'iban',50),bic:textField(value,'bic',20),notes:textField(value,'notes',10000),
     ...commercial(legacy?{paymentMeans:'30',vatDue:'',legalNotes:blankLegal(),businessProcess:''}:value)
   };
@@ -163,6 +173,11 @@ export const validBillingDate=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number(
 /** Guidance for incomplete drafts. Issuance and legal qualification require additional server gates. */
 export function inspectDraft(d:BillingDraft):BillingIssue[] {
   const issues:BillingIssue[]=[],add=(path:string,message:string)=>issues.push({path,message});
+  d.references.additionalReferences?.forEach((reference,index)=>{
+    const path='references.additionalReferences.'+index;
+    if(reference.value.trim()&&!reference.label.trim())add(path+'.label','Précisez le libellé de cette référence.');
+    if(reference.label.trim()&&!reference.value.trim())add(path+'.value','Précisez la valeur de cette référence.');
+  });
   if(d.details?.validityMonths&&(!/^\d{1,2}$/.test(d.details.validityMonths)||Number(d.details.validityMonths)<1||Number(d.details.validityMonths)>36))add('details.validityMonths','Choisissez une durée de 1 à 36 mois.');
   if(d.kind==='quote'&&d.details?.validityMonths&&d.validUntil!==addBillingMonths(d.issueDate,d.details.validityMonths))add('validUntil','La date doit correspondre à la durée de validité.');
   if(d.details?.returnEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.details.returnEmail))add('details.returnEmail','Vérifiez l’adresse de retour.');

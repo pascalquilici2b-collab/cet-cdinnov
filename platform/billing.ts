@@ -61,6 +61,13 @@ const object=(v:unknown):v is ObjectValue=>!!v&&typeof v==='object'&&!Array.isAr
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const text=(v:unknown)=>typeof v==='string'?v:'';
+/** Old clients omit new optional references. Only an explicit [] removes them. */
+function preserveAdditionalReferences(raw:unknown,saved?:Row|null):unknown {
+ if(!saved||!object(raw)||!object(raw.references)||Object.hasOwn(raw.references,'additionalReferences'))return raw;
+ const previous=JSON.parse(saved.data_json);
+ if(!object(previous.references)||!Object.hasOwn(previous.references,'additionalReferences'))return raw;
+ return {...raw,references:{...raw.references,additionalReferences:previous.references.additionalReferences}};
+}
 const document=(r:Row):BillingDocument=>{const issuance:BillingIssuanceSummary|null=r.issuance_json?(typeof r.issuance_json==='string'?JSON.parse(r.issuance_json):r.issuance_json):null;const result:BillingDocument={followup:r.followup_json?JSON.parse(r.followup_json):null,sentAt:r.sent_at||null,id:r.id,version:r.version,status:issuance?(issuance.state==='ready'?'issued':issuance.state==='failed'?'issue_failed':'finalizing'):'draft',issuance,quote:r.quote_json?(typeof r.quote_json==='string'?JSON.parse(r.quote_json):r.quote_json) as BillingQuoteSummary:null,data:normalizeDraft(JSON.parse(r.data_json)),
  ...(r.numbering_review?{numberingReview:true,...(r.numbering_review_number?{numberingReviewNumber:r.numbering_review_number}:{})}:{}),...(r.retired_number_json?{retiredNumber:JSON.parse(r.retired_number_json)}:{}),...(r.regularization_json?{regularization:JSON.parse(r.regularization_json)}:{}),
  ...(r.rectification_json?{rectification:JSON.parse(r.rectification_json)}:{}),reservedNumber:r.reserved_number_json?JSON.parse(r.reserved_number_json):null,settlement:r.settlement_json?JSON.parse(r.settlement_json):null,sourceDocumentId:r.source_document_id||r.linked_quote_id||(r.regularization_json?JSON.parse(r.regularization_json).quoteId:null),createdAt:r.created_at,updatedAt:r.updated_at,createdBy:r.created_by,updatedBy:r.updated_by,
@@ -244,10 +251,11 @@ export async function billingRoute(request:Request,env:Environment,reply:Reply):
  if(path==='/api/v1/billing/context')return request.method==='GET'?reply(200,await context(db,env)):reply(405,{error:'Méthode non autorisée.'});
  if(path==='/api/v1/billing/preview.pdf'){
   if(request.method!=='POST')return reply(405,{error:'Méthode non autorisée.'});
-  const input=await body(request,['data'],['documentId']),p=prepared(input.data);
+  const input=await body(request,['data'],['documentId']);
   if(input.documentId!==undefined&&!uuid(input.documentId))return fail(400,'Identifiant de document invalide.');
   const saved=input.documentId?await get(db,String(input.documentId)):null;
   if(input.documentId&&!saved)return fail(404,'Document introuvable.');
+  const p=prepared(preserveAdditionalReferences(input.data,saved));
   return draftPDF({id:'preview',version:0,data:p.data,reservedNumber:saved?document(saved).reservedNumber:null},env,reply,true);
  }
  if(path==='/api/v1/billing/order-budget'&&request.method==='POST'){const input=await body(request,['id','data']);if(!uuid(input.id))return fail(400,'Identifiant invalide.');return reply(200,await checkOrderBudget(db,input.id,prepared(input.data).data));}
@@ -432,8 +440,8 @@ export async function billingRoute(request:Request,env:Environment,reply:Reply):
   const row=await get(db,id);return row?reply(200,document(row)):reply(404,{error:'Document introuvable.'});
  }
  if(!match[2]&&request.method==='PUT') {
-  const expected=expectedVersion(request),input=await body(request,['data']),p=prepared(input.data);
-  const before=await get(db,id);if(!before)return reply(404,{error:'Document introuvable.'});
+  const expected=expectedVersion(request),input=await body(request,['data']),before=await get(db,id),p=prepared(preserveAdditionalReferences(input.data,before));
+  if(!before)return reply(404,{error:'Document introuvable.'});
   if(before.version!==expected)return conflict();
   const previous=document(before);
   if(previous.issuance)return fail(409,'Ce document est figé et ne peut plus être modifié. Créez un document correctif.');

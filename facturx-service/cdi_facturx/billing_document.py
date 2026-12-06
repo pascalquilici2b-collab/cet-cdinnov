@@ -61,6 +61,18 @@ class DraftLine(StrictModel):
         return value.lower()
 
 
+class DraftAdditionalReference(StrictModel):
+    label: text(80)
+    value: text(300)
+
+    @field_validator('label', 'value')
+    @classmethod
+    def single_line(cls, value):
+        if re.search(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]', value):
+            raise ValueError('Référence personnalisée : libellé et valeur sur une seule ligne.')
+        return value
+
+
 class DraftReferences(StrictModel):
     businessCode: text(300)
     marketId: text(300)
@@ -73,11 +85,12 @@ class DraftReferences(StrictModel):
     orderId: text(300) = ""
     quoteNumber: text(300) = ""
     otherReference: text(300) = ""
+    additionalReferences: Annotated[list[DraftAdditionalReference], Field(max_length=20)] = Field(default_factory=list)
 
     @model_serializer(mode='wrap')
     def original_shape(self, handler):
         value = handler(self)
-        for key in ("projectId", "orderId", "quoteNumber", "otherReference"):
+        for key in ("projectId", "orderId", "quoteNumber", "otherReference", "additionalReferences"):
             if key not in self.model_fields_set:
                 value.pop(key, None)
         return value

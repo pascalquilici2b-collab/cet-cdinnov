@@ -24,7 +24,8 @@ export function facturXSeed(raw:BillingDraft,number:string){
   const description=[d.title,d.description?.trim()?d.description:'',d.creditNote&&'Motif de l’avoir : '+d.creditNote.reason,d.notes,
     d.seller.legal&&'Mentions de l’émetteur : '+d.seller.legal,d.buyer.legal&&'Mentions du client : '+d.buyer.legal,
     d.references.businessCode&&'Code affaire : '+d.references.businessCode,d.references.project&&'Projet : '+d.references.project,
-    d.references.engagement&&'Engagement : '+d.references.engagement].filter(Boolean).join('\n\n');
+    d.references.engagement&&'Engagement : '+d.references.engagement,
+    ...(d.references.additionalReferences||[]).filter(r=>r.label.trim()&&r.value.trim()).map(r=>r.label.trim()+' : '+r.value.trim())].filter(Boolean).join('\n\n');
   return {number:number.trim(),issue_date:d.issueDate,type_code:d.creditNote?'381' as const:'380' as const,currency:d.currency,business_process:d.businessProcess,seller:party(d.seller),buyer:party(d.buyer),
     ...(d.creditNote?{preceding_invoice:d.creditNote.invoiceNumber.trim(),preceding_invoice_date:d.creditNote.invoiceDate}:{}),
     lines:d.lines.map(l=>({description:l.description.trim(),quantity:decimal(l.quantity),unit_price:decimal(l.unitPrice),discount_percent:decimal(l.discountPercent),unit:l.unitCode,vat_category:l.vatCategory,vat_rate:decimal(l.vatRate),exemption_reason:optional(l.exemptionReason)})),
