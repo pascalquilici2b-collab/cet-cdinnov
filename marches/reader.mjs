@@ -742,13 +742,14 @@ function xml(text) {
   return d;
 }
 var elements = (node, name) => [...node.getElementsByTagNameNS("*", name)];
-function unpack(bytes) {
+var wordAncillaryPart = /^word\/(?:header\d+|footer\d+|endnotes|footnotes)\.xml$/;
+function unpack(bytes, reportText) {
   const files = {};
   let total = 0, count = 0;
   files.skippedParts = [];
   const unzip = new Unzip((file) => {
     if (/^(word\/(media|header|footer|footnotes|endnotes|embeddings)|xl\/(media|drawings|embeddings))/.test(file.name)) files.skippedParts.push(file.name);
-    if (!/^(word\/document\.xml|xl\/(workbook\.xml|_rels\/workbook\.xml.rels|sharedStrings\.xml|styles\.xml|worksheets\/sheet\d+\.xml))$/.test(file.name)) return;
+    if (!(reportText && wordAncillaryPart.test(file.name)) && !/^(word\/document\.xml|xl\/(workbook\.xml|_rels\/workbook\.xml.rels|sharedStrings\.xml|styles\.xml|worksheets\/sheet\d+\.xml))$/.test(file.name)) return;
     if (++count > 200) throw new Error("Trop de feuilles dans ce document.");
     const chunks = [];
     file.ondata = (error, data, final) => {
@@ -775,8 +776,22 @@ function unpack(bytes) {
   for (let offset = 0; offset < bytes.length; offset += 4096) unzip.push(bytes.subarray(offset, offset + 4096), offset + 4096 >= bytes.length);
   return files;
 }
-function office(bytes, name) {
-  const files = unpack(bytes);
+function reportLetterhead(files, body) {
+  if (elements(body, "drawing").length || elements(body, "pict").length || elements(body, "object").length || elements(body, "altChunk").length) return null;
+  const headerText = [], footerText = [];
+  for (const name of files.skippedParts) {
+    if (name.startsWith("word/media/")) continue;
+    if (!wordAncillaryPart.test(name) || !files[name]) return null;
+    const root = xml(files[name]).documentElement;
+    const text = elements(root, "p").map((p) => elements(p, "t").map((t) => t.textContent).join("")).filter(Boolean).join("\n");
+    if (name.startsWith("word/header") && root.localName === "hdr") headerText.push(text);
+    else if (name.startsWith("word/footer") && root.localName === "ftr") footerText.push(text);
+    else if (!["endnotes", "footnotes"].includes(root.localName) || text.trim()) return null;
+  }
+  return { header: headerText.filter(Boolean).join("\n"), footer: footerText.filter(Boolean).join("\n") };
+}
+function office(bytes, name, reportText) {
+  const files = unpack(bytes, reportText);
   const warnings = [];
   if (files.skippedParts.length) warnings.push("Le texte et les tableaux ont \xE9t\xE9 lus. V\xE9rifiez aussi les images, notes, en-t\xEAtes et objets int\xE9gr\xE9s dans l\u2019original.");
   let text = "", pages = 1;
@@ -787,6 +802,13 @@ function office(bytes, name) {
     for (const node of body.children) {
       if (node.localName === "p") text += elements(node, "t").map((x2) => x2.textContent).join("") + "\n";
       else if (node.localName === "tbl") for (const row of elements(node, "tr")) text += elements(row, "tc").map((c) => elements(c, "t").map((t) => t.textContent).join(" ")).join(" | ") + "\n";
+    }
+    if (reportText && files.skippedParts.length) {
+      const parts = reportLetterhead(files, body);
+      if (parts) {
+        text = [parts.header, text, parts.footer].filter(Boolean).join("\n");
+        warnings.length = 0;
+      }
     }
     text = "[Document Word \u2014 paragraphes et tableaux]\n" + text;
   } else {
@@ -896,7 +918,7 @@ async function readDocument(file, progress = () => {
   try {
     if (file.size > 5 * 1024 * 1024) throw new Error("Maximum 5 Mo par pi\xE8ce.");
     check();
-    if (/\.(docx|xlsx)$/i.test(file.name)) return office(new Uint8Array(await file.arrayBuffer()), file.name);
+    if (/\.(docx|xlsx)$/i.test(file.name)) return office(new Uint8Array(await file.arrayBuffer()), file.name, ocrOptions.reportText === true);
     if (/\.(txt|csv)$/i.test(file.name)) {
       const text = await file.text();
       if (text.length > MAX_TEXT) throw new Error("Texte trop long (500 000 caract\xE8res).");
@@ -918,7 +940,8 @@ async function readDocument(file, progress = () => {
     try {
       const document2 = await task.promise;
       if (document2.numPages > MAX_PAGES) throw new Error("Maximum 150 pages par pi\xE8ce ; d\xE9coupez le PDF en plusieurs pi\xE8ces.");
-      let text = "";
+      const maxOcrPages = ocrOptions.maxOcrPages ?? MAX_PAGES;
+      let scanPages = 0, text = "";
       for (let i2 = 1; i2 <= document2.numPages; i2++) {
         check();
         progress("Page " + i2 + " / " + document2.numPages);
@@ -930,6 +953,7 @@ async function readDocument(file, progress = () => {
           visual = substantialPdfRaster(operators, pdf.OPS, page.view) || hasPdfWrittenAnnotations(annotations);
         }
         if (visual) {
+          if (++scanPages > maxOcrPages) throw new Error("Ce document d\xE9passe la limite de pages scann\xE9es de la recherche cibl\xE9e.");
           progress("Reconnaissance du scan \xB7 page " + i2 + " / " + document2.numPages);
           const viewport = page.getViewport({ scale: 3 }), canvas = documentGlobalCanvas();
           const size = typeof ocrOptions.ocrPage === "function" ? ocrRasterSize(viewport.width, viewport.height) : { width: viewport.width * Math.min(1, 3e3 / Math.max(viewport.width, viewport.height)), height: viewport.height * Math.min(1, 3e3 / Math.max(viewport.width, viewport.height)) }, scale = Math.min(size.width / viewport.width, size.height / viewport.height), vp = page.getViewport({ scale: 3 * scale });

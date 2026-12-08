@@ -1,5 +1,5 @@
 import type {ReportSearchScope} from '../billing-report-assist';
-import {hasConflictingReportProject,projectReference,reportActivityScore,validateReportSearchScope} from '../billing-report-scope';
+import {hasConflictingReportProject,projectReference,reportActivityScore,reportProjectPassages,validateReportSearchScope} from '../billing-report-scope';
 
 export const REPORT_ATTACHMENT_LIMITS={listings:10,metadata:30,perMessage:3,files:8,fileBytes:5*1024*1024,bytes:20*1024*1024,text:40000,documentText:500000,excerpt:4000,addresses:20} as const;
 export const REPORT_ATTACHMENT_LIMIT_WARNING='La lecture des pièces jointes est partielle : limite de cette recherche atteinte.';
@@ -17,7 +17,7 @@ export interface ReportAttachmentOptions {
  signal:AbortSignal;
  budget:ReportAttachmentBudget;
 }
-type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean)=>Promise<{text:string;complete:boolean;warnings:string[]}>};
+type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean,options:{reportText:boolean})=>Promise<{text:string;complete:boolean;warnings:string[]}>};
 const externalLinks=/\b(?:https?:\/\/|ftp:\/\/|file:\/\/|www\.)[^\s<>"']+/gi;
 const emails=/[\p{L}\p{M}\p{N}_.+%-]+@[\p{L}\p{M}\p{N}.-]+\.[\p{L}\p{N}-]{2,}/gu;
 const masked=(value:string)=>value.replace(externalLinks,'[lien masqué]').replace(emails,'[adresse masquée]');
@@ -131,17 +131,24 @@ export async function readReportAttachments(input:ReportSearchScope,{list,downlo
   let reading:Awaited<ReturnType<LocalReader['readDocument']>>;
   try{
    if(!reader){const readerURL='/marches/reader.mjs';reader=await cancellable(()=>import(/* @vite-ignore */ readerURL) as Promise<LocalReader>,signal);}
-   reading=await localRead(budget,signal,()=>reader!.readDocument(new File([typeof content==='string'?content:new Uint8Array(content)],a.name,{type:a.contentType||''}),()=>signal.throwIfAborted(),()=>signal.aborted));
+   reading=await localRead(budget,signal,()=>reader!.readDocument(new File([typeof content==='string'?content:new Uint8Array(content)],a.name,{type:a.contentType||''}),()=>signal.throwIfAborted(),()=>signal.aborted,{reportText:true}));
   }catch(error){fatal(error,signal);warnings.push('Une pièce jointe n’a pas pu être lue localement.');continue;}
   signal.throwIfAborted();
   if(reading.complete!==true||typeof reading.text!=='string'){warnings.push('Une pièce jointe n’a pas été entièrement lue ; elle n’est pas utilisée pour les suggestions.');continue;}
   if(reading.text.length>REPORT_ATTACHMENT_LIMITS.documentText){warnings.push('Une pièce jointe dépasse la limite de lecture documentaire.');continue;}
-  const text=masked(reading.text),reference=projectReference(scope,name+'\n'+text);
-  if(hasConflictingReportProject(scope,name+'\n'+text)){conflicting=true;warnings.push('Une pièce jointe d’un autre projet a été exclue.');continue;}
-  const maximum=Math.min(REPORT_ATTACHMENT_LIMITS.excerpt,REPORT_ATTACHMENT_LIMITS.text-budget.text),summary=excerpt(text,scope,maximum);
-  if(!summary.trim()){warnings.push('Une pièce jointe ne contient pas de passage complet dans la limite d’extrait.');continue;}
-  budget.text+=summary.length;
-  attachments.push({id:a.id,name,text:summary,...(reference?{reference}:{}),addresses:contacts(reading.text)});
+  const text=masked(reading.text),passages=reportProjectPassages(scope,name,text);
+  if(hasConflictingReportProject(scope,text)){
+   conflicting=true; // Never use a mixed document to infer contacts or the project of its parent mail.
+   if(!passages.length)warnings.push('Une pièce jointe d’un autre projet a été exclue.');
+  }
+  for(const [index,passage] of passages.entries()){
+   const scoped=passage!==text,maximum=Math.min(REPORT_ATTACHMENT_LIMITS.excerpt,REPORT_ATTACHMENT_LIMITS.text-budget.text);
+   const summary=scoped?(passage.length<=maximum?passage:''):excerpt(passage,scope,maximum);
+   if(!summary.trim()){warnings.push('Une pièce jointe ne contient pas de passage complet dans la limite d’extrait.');continue;}
+   const reference=projectReference(scope,name+'\n'+passage);
+   budget.text+=summary.length;
+   attachments.push({id:scoped?a.id+'\nsection '+index:a.id,name,text:summary,...(reference?{reference}:{}),addresses:scoped?[]:contacts(reading.text)});
+  }
  }
  signal.throwIfAborted();
  const reference=attachments.find(a=>a.reference)?.reference;

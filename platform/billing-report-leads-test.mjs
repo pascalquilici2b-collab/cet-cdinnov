@@ -49,3 +49,15 @@ test('COPIL/COTECH date and explicit place are preserved while an invitation nev
  const privatePlace=mail('Invitation au COTECH du 23/11/2026. Lieu : 12 rue du Test.',{title:'UNIT-MAB — réunion'});assert.deepEqual(reportDraftLeads(leadScope,[privatePlace]),[{text:'Échanges relatifs au COTECH du 23/11/2026',sourceIds:[privatePlace.id]}]);
  const noLocation=mail('COPIL du 23/11/2026.',{title:'UNIT-MAB — réunion'});assert.equal(reportDraftLeads(leadScope,[noLocation])[0].text,'Échanges relatifs au COPIL du 23/11/2026');
 });
+
+test('report requests keep their reference and third-party wording never supplies CDInnov committee roles',()=>{
+ const source=mail('Pouvez-vous transmettre le rapport partenaire RP.1 et le rapport de projet R.2 ?', {title:'UNIT-MAB — livrables',direction:'received'});
+ assert.deepEqual(reportDraftLeads(leadScope,[source]),[
+  {text:'Échanges sur le rapport partenaire RP.1',sourceIds:[source.id]},
+  {text:'Échanges sur le rapport de projet R.2',sourceIds:[source.id]},
+ ]);
+ for(const kind of ['file','mail']){
+  const partner={...source,kind,text:'Animation et participation au COPIL du 23/11/2026. Intervention de notre organisme partenaire.'};
+  assert.deepEqual(reportDraftLeads(leadScope,[partner]),[{text:'Échanges relatifs au COPIL du 23/11/2026',sourceIds:[partner.id]}]);
+ }
+});

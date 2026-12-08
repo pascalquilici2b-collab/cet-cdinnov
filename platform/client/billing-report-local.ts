@@ -1,7 +1,7 @@
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
-import {reportDatesInText,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
+import {projectReference,reportDatesInText,reportProjectPassages,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
 
-type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean)=>Promise<{text:string;complete:boolean;warnings:string[]}>};
+type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean,options:{reportText:boolean;maxOcrPages?:number})=>Promise<{text:string;complete:boolean;warnings:string[]}>};
 /** Local session memory only: no persistent handle, upload, filesystem path or timestamp. */
 export interface ReportLocalDocument {name:string;text:string;}
 export interface ReportFolderOptions {
@@ -43,6 +43,18 @@ async function sourceId(date:string,text:string){
  return 'file:'+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
+/** A linked drive reads only shortlisted files and caps the costly OCR work per file. */
+export async function readReportDriveDocument(file:File,signal:AbortSignal):Promise<ReportLocalDocument>{
+ signal.throwIfAborted();
+ const readerURL='/marches/reader.mjs',reader=await import(/* @vite-ignore */ readerURL) as LocalReader;
+ signal.throwIfAborted();
+ const reading=await reader.readDocument(file,()=>signal.throwIfAborted(),()=>signal.aborted,{reportText:true,maxOcrPages:3});
+ signal.throwIfAborted();
+ if(!reading.complete||typeof reading.text!=='string'||reading.text.length>500000)throw new Error('Lecture incomplète du document OneDrive.');
+ if(/(?:^|\n)\s*relev[ée] d[’']intervention relatif [àa] la facture/im.test(reading.text))throw new Error('Ce relevé de facturation a été écarté de la recherche des travaux.');
+ return {name:file.name.slice(0,300),text:reading.text};
+}
+
 /** Parse a selected folder once, independently of any project or date search. */
 export async function loadReportFolder(files:File[],options:ReportFolderOptions={}):Promise<ReportLocalDocument[]> {
  const {signal,onProgress,onWarning}=options;
@@ -60,7 +72,7 @@ export async function loadReportFolder(files:File[],options:ReportFolderOptions=
  for(const file of selected){
   abort(signal);
   let reading:Awaited<ReturnType<LocalReader['readDocument']>>;
-  try{reading=await reader.readDocument(file,()=>abort(signal),()=>signal?.aborted===true);}
+  try{reading=await reader.readDocument(file,()=>abort(signal),()=>signal?.aborted===true,{reportText:true});}
   catch(error){abort(signal);onWarning?.('Lecture locale impossible pour « '+file.name.slice(0,200)+' ». '+(error instanceof Error?error.message.slice(0,500):'Choisissez un autre fichier.'));processed();continue;}
   abort(signal);
   if(reading.complete!==true||typeof reading.text!=='string'||reading.text.length>500000){onWarning?.('Lecture locale incomplète pour « '+file.name.slice(0,200)+' ». Vérifiez le fichier avant de l’utiliser comme source.');processed();continue;}
@@ -70,7 +82,7 @@ export async function loadReportFolder(files:File[],options:ReportFolderOptions=
 }
 
 /** Search already-read local text. Changing project/dates never rereads a File or invokes the reader. */
-export async function reportFolderSources(documents:ReportLocalDocument[],input:ReportSearchScope,signal?:AbortSignal):Promise<ReportSource[]> {
+export async function reportFolderSources(documents:ReportLocalDocument[],input:ReportSearchScope,signal?:AbortSignal,projectEvidence?:ReportSource['projectEvidence']):Promise<ReportSource[]> {
  abort(signal);
  const scope=validateReportSearchScope(input);
  if(documents.length>MAX_FILES||documents.some(document=>typeof document.name!=='string'||document.name.length>300||typeof document.text!=='string'||document.text.length>500000))throw new Error('Le dossier local dépasse les limites de lecture. Choisissez à nouveau les fichiers.');
@@ -78,10 +90,22 @@ export async function reportFolderSources(documents:ReportLocalDocument[],input:
  for(const document of documents){
   abort(signal);
   const filenameDates=reportDatesInText(document.name),fallbackDate=filenameDates.length===1?filenameDates[0]:'';
-  for(const block of datedBlocks(document.text,fallbackDate)){
+  const passages=reportProjectPassages(scope,document.name,document.text);
+  for(const passage of passages){
    abort(signal);
-   for(const text of excerpts(block.text)){
-    const source={id:'',kind:'file' as const,title:document.name,text,date:block.date};
+   const scoped=passage!==document.text;
+   // For a mixed document keep its entire section (qualifiers and actor), even
+   // when the date occurs after its heading. Never join separate sections.
+   const evidence=projectEvidence||(scoped?{kind:'attachment' as const,reference:projectReference(scope,passage)!}:undefined);
+   let blocks;
+   if(scoped){
+    const header=document.text.trimStart().split('\n',1)[0];
+    const sharedDate=/^(?:(?:compte rendu|réunion|date) (?:du )?)?\d/i.test(header)?reportDatesInText(header)[0]:'';
+    const date=reportDatesInText(passage)[0]||fallbackDate||sharedDate;
+    blocks=passage.length<=MAX_EXCERPT&&date?[{text:passage,date}]:[];
+   }else blocks=datedBlocks(passage,fallbackDate);
+   for(const block of blocks)for(const text of excerpts(block.text)){
+    const source={id:'',kind:'file' as const,title:document.name,text,date:block.date,...(evidence?{projectEvidence:evidence}:{})};
     const match=scoreReportSource(scope,source);
     if(!match.matched)continue;
     source.id=await sourceId(source.date,source.text);abort(signal);

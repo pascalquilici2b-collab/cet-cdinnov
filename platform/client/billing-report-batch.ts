@@ -2,6 +2,7 @@ import type {BillingTransport} from '../billing-contracts';
 import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics,ReportSuggestionInput,ReportSuggestionResult} from '../billing-report-assist';
 import {normalizeReportIdentity,reportActivityScore,reportSubjectHasWorkTopic,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
 import {reportDraftLeads} from '../billing-report-leads';
+import {ownsReportAction} from '../billing-report-evidence';
 
 export interface AnalyzeReportRowsOptions {
  rows:{id:string;label:string}[];
@@ -36,83 +37,167 @@ function cancellable<T>(work:()=>Promise<T>,signal:AbortSignal):Promise<T>{
  });
 }
 
-/** Use a contiguous scoped window, favoring passages that discuss an action. */
-function scopedExcerpt(source:ReportSuggestionInput['sources'][number],scope:ReportSearchScope){
- const original=scoreReportSource(scope,source);
- const subjectTopic=reportSubjectHasWorkTopic(source.title);
+type Source=ReportSuggestionInput['sources'][number];
+type Target=AnalyzeReportRowsOptions['rows'][number];
+type Excerpt={source:Source;score:number;shortened:boolean};
+
+/** The API accepts 4,000 characters per source. Keep a complete mail whenever
+ * possible: a later sentence may qualify what an earlier one appears to prove. */
+function scopedExcerpt(source:Source,scope:ReportSearchScope):Excerpt|null{
+ const original=scoreReportSource(scope,source),subjectTopic=reportSubjectHasWorkTopic(source.title);
  if(!original.matched||source.text.trim().length<10&&!subjectTopic)return null;
- const subjectBonus=subjectTopic?8:0;
- const size=1950;
- if(source.text.length<=size)return {source:{...source},score:original.score+subjectBonus+reportActivityScore(source.text),shifted:false};
- let best:{source:typeof source;score:number;shifted:boolean}|null=null;
- const last=source.text.length-size;
+ const size=4000,shortened=source.text.length>size;
+ let best:Excerpt|null=null;
+ const last=Math.max(0,source.text.length-size);
  for(let offset=0;;offset=Math.min(last,offset+size-400)){
-  const window={...source,text:source.text.slice(offset,offset+size)},relevance=scoreReportSource(scope,window);
-  const score=relevance.score+subjectBonus+reportActivityScore(window.text);
-  if(relevance.matched&&(!best||score>best.score))best={source:window,score,shifted:offset>0};
+  const window=shortened?{...source,text:source.text.slice(offset,offset+size)}:source;
+  const relevance=shortened?scoreReportSource(scope,window):original;
+  const score=relevance.score+(subjectTopic?8:0)+reportActivityScore(window.text);
+  if(relevance.matched&&(!best||score>best.score))best={source:window,score,shortened};
   if(offset===last)break;
  }
  return best;
 }
 
-/** Analyze each labelled intervention independently from the same loaded pool.
- * Successful rows remain published when a later row fails; authentication and
- * quota failures stop the batch after reporting the associated row error. */
+function sourceBatches(sources:ReportSource[],scope:ReportSearchScope){
+ const unique=new Map<string,Excerpt>();
+ for(const {id,kind,title,text,date,direction,projectEvidence} of sources){
+  // Identity and timestamps displayed in the tooltip remain in the browser.
+  const source:Source={id,kind,title,text,date,...(direction?{direction}:{}),
+   ...(projectEvidence?{projectEvidence:{kind:projectEvidence.kind,reference:projectEvidence.reference}}:{})};
+  const item=scopedExcerpt(source,scope);
+  if(!item)continue;
+  // Two short replies with the same body can refer to different deliverables.
+  const key=[kind,direction,date,normalizeReportIdentity(title),normalizeReportIdentity(item.source.text)].join('\n');
+  const previous=unique.get(key);
+  if(!previous||item.score>previous.score)unique.set(key,item);
+ }
+ const ranked=[...unique.values()].sort((a,b)=>b.score-a.score);
+ const usedIds=new Set<string>(),batches:Excerpt[][]=[];
+ // A model reply can cover at most six activities. Smaller batches of dense
+ // evidence give distinct events room; routine mail is packed more tightly.
+ const batchSize=ranked.filter(item=>reportActivityScore(item.source.text)>=40).length>6?16:30;
+ let group:Excerpt[]=[],characters=0;
+ for(const item of ranked){
+  if(usedIds.has(item.source.id))continue;
+  usedIds.add(item.source.id);
+  if(group.length>=batchSize||characters+item.source.text.length>60_000){
+   batches.push(group);group=[];characters=0;
+  }
+  group.push(item);characters+=item.source.text.length;
+ }
+ if(group.length)batches.push(group);
+ return batches;
+}
+
+const functionWords=new Set('a au aux avec ce cet cette d dans de des du en et la le les l notre nous par pour sur un une vous'.split(' '));
+function contentWords(text:string){
+ return normalizeReportIdentity(text).split(' ').filter(word=>word&&!functionWords.has(word));
+}
+
+function matchingRow(text:string,cited:Source[],targets:Target[]){
+ if(targets.length===1&&!/\b(?:junior|senior|corse|continentale?|europe)\b/.test(normalizeReportIdentity(targets[0].label)))return targets[0];
+ const wording=' '+normalizeReportIdentity(text)+' ',words=new Set(contentWords(text));
+ const matches=targets.filter(row=>{
+  const label=normalizeReportIdentity(row.label);
+  if(!label||/^intervention(?: \d+)?$/.test(label))return false;
+  return cited.some(source=>source.text.split(/\r?\n|[.!?]\s+/).some(line=>{
+   // Requiring the actual label keeps an event in Corsica from assigning a
+   // "Corse · Sénior" fee and distinguishes identical labels on separate rows.
+   const phrase=' '+normalizeReportIdentity(line)+' ';
+   if(!phrase.includes(' '+label+' ')||!ownsReportAction(source,line))return false;
+   if(/\b(?:pas|jamais|non|annul\w*|prevu\w*|en attente|merci de|a faire|a confirmer|sera|seront|demain|prossim\w*|previst\w*)\b/.test(phrase))return false;
+   if(wording.includes(' '+label+' '))return true;
+   const separator=line.indexOf(':');
+   if(separator<0||normalizeReportIdentity(line.slice(0,separator))!==label)return false;
+   const details=new Set(contentWords(line.slice(separator+1)));
+   return [...words].filter(word=>details.has(word)).length>=2;
+  }));
+ });
+ return matches.length===1?matches[0]:undefined;
+}
+
+function validEvidence(item:ReportDraftLead,known:Map<string,Excerpt>){
+ return typeof item?.text==='string'&&item.text.trim().length>0&&item.text.length<=600&&
+  Array.isArray(item.sourceIds)&&item.sourceIds.length>0&&item.sourceIds.length<=6&&item.sourceIds.every(id=>known.has(id));
+}
+
+/** The server may return a vague topic alongside a concrete proposal for the
+ * very same evidence. Keep independent actions from a multi-topic document. */
+function coveredBySuggestion(lead:ReportDraftLead,suggestion:ReportSuggestion){
+ if(normalizeReportIdentity(lead.text)===normalizeReportIdentity(suggestion.text))return true;
+ if(!lead.sourceIds.every(id=>suggestion.sourceIds.includes(id)))return false;
+ const subject=lead.text.replace(/^(?:échanges sur|échanges relatifs|éléments relatifs)\s+/iu,'');
+ if(subject===lead.text)return false;
+ const facts=new Set(contentWords(suggestion.text)),topic=contentWords(subject);
+ return topic.length>0&&topic.every(word=>facts.has(word));
+}
+
 export async function analyzeReportRows({rows,scope,sources,transport,signal,onProgress,onResult,onError,onAnalysis}:AnalyzeReportRowsOptions):Promise<void>{
  signal.throwIfAborted();
- const base=validateReportSearchScope(scope);
+ const project=validateReportSearchScope({...scope,intervention:''});
  const targets=rows.map(({id,label})=>({id,label:label.trim()})).filter(row=>row.label);
- // Snapshot and project once. Private UI-only sender/timestamp data never enters
- // an API request, and edits during the run cannot change later row evidence.
- const pool:ReportSuggestionInput['sources']=[...new Map(sources.map(({id,kind,title,text,date,direction,projectEvidence})=>[
-  id,{id,kind,title,text,date,...(direction?{direction}:{}),...(projectEvidence?{projectEvidence:{kind:projectEvidence.kind,reference:projectEvidence.reference}}:{})}
- ])).values()];
- let completed=0,analysisTimedOut=false;
- const advance=()=>{signal.throwIfAborted();completed++;onProgress(completed,targets.length);signal.throwIfAborted();};
- onProgress(0,targets.length);
- for(const row of targets){
+ const batches=targets.length?sourceBatches(sources,project):[];
+ // Scope is a model hint only. Actual proposals and row assignment must be
+ // grounded in a passage from the current batch, never in the supplied labels.
+ const labels=[...new Set(targets.map(row=>row.label))];
+ const width=Math.floor((300-3*(labels.length-1))/Math.max(1,labels.length));
+ const brief=width>=8?labels.map(label=>label.length<=width?label:
+  label.slice(0,Math.floor((width-1)/2))+'…'+label.slice(-Math.ceil((width-1)/2))).join(' · '):'Travaux de la période';
+ const context={...project,intervention:brief};
+ const assigned=new Map<string,ReportSuggestion[]>(),seen=new Set<string>();
+ let timedOut=false,completed=0;
+ onProgress(0,batches.length);
+ for(const batch of batches){
   signal.throwIfAborted();
-  let suggestions:ReportSuggestion[];
+  const excerpts=batch.map(item=>item.source),known=new Map(batch.map(item=>[item.source.id,item]));
+  const sourceIds=excerpts.map(source=>source.id);
+  const local=():ReportSuggestionResult=>({suggestions:[],leads:reportDraftLeads(project,excerpts)});
+  let response:ReportSuggestionResult;
   try{
-   const target=validateReportSearchScope({...base,intervention:row.label});
-   const seen=new Set<string>();
-   const selected=pool.flatMap((source,index)=>{const excerpt=scopedExcerpt(source,target);return excerpt?[{...excerpt,index}]:[];})
-    .sort((a,b)=>b.score-a.score||a.index-b.index)
-    .filter(({source})=>{
-     const subject=reportSubjectHasWorkTopic(source.title)?normalizeReportIdentity(source.title):'';
-     const key=source.date+'\n'+(source.direction||'')+'\n'+subject+'\n'+normalizeReportIdentity(source.text);
-     if(seen.has(key))return false;
-     seen.add(key);return true;
-    })
-    .slice(0,30);
-   if(selected.length){
-    const excerpts=selected.map(({source})=>source),sourceIds=excerpts.map(source=>source.id);
-    // Local leads always need an explicit intervention. After a timeout, do
-    // not make the user wait through the same network delay for each row.
-    const localResult=():ReportSuggestionResult=>({suggestions:[],leads:reportDraftLeads(target,excerpts)});
-    const response=analysisTimedOut?localResult():await cancellable(()=>transport.suggestReportWork({scope:{...target,terms:[...target.terms]},sources:excerpts}),signal).catch(error=>{
-     signal.throwIfAborted();
-     if(!reportRequestTimedOut(error))throw error;
-     analysisTimedOut=true;
-     return localResult();
-    });
-    signal.throwIfAborted();
-    if(!Array.isArray(response?.suggestions))throw new Error('La réponse des suggestions est illisible. Vous pouvez réessayer cette intervention.');
-    const leads=Array.isArray(response.leads)?response.leads.filter(lead=>typeof lead?.text==='string'&&lead.text.trim()&&lead.text.length<=600&&Array.isArray(lead.sourceIds)&&lead.sourceIds.length>0&&lead.sourceIds.length<=6&&lead.sourceIds.every(id=>sourceIds.includes(id))).slice(0,6):[];
-    onAnalysis?.({sourceIds:analysisTimedOut?[]:sourceIds,...(analysisTimedOut?{localSourceIds:sourceIds}:{}),diagnostics:response.diagnostics,...(leads.length?{leads}:{})});
-    // A shifted excerpt leaves out the beginning of the source. Keep its
-    // suggestions available for review without selecting them automatically.
-    const manual=new Set(selected.filter(item=>item.shifted||item.source.projectEvidence).map(({source})=>source.id));
-    suggestions=response.suggestions.map(item=>item.confirmed&&item.sourceIds.some(id=>manual.has(id))?{...item,confirmed:false}:item);
-   }else suggestions=[];
+   response=timedOut?local():await cancellable(()=>transport.suggestReportWork({scope:context,sources:excerpts}),signal).catch(error=>{
+    if(!reportRequestTimedOut(error))throw error;
+    signal.throwIfAborted();timedOut=true;return local();
+   });
+   if(!Array.isArray(response?.suggestions))throw new Error('La réponse des suggestions est illisible.');
   }catch(error){
    signal.throwIfAborted();
-   onError(row.id,error instanceof Error?error.message:'L’analyse de cette intervention n’a pas abouti. Vous pouvez la reprendre.');
-   advance();
+   onError('',error instanceof Error?error.message:'La lecture de ce lot d’extraits a échoué.');
    if(error&&typeof error==='object'&&'status' in error&&[401,403,429].includes(error.status as number))throw error;
-   continue;
+   onProgress(++completed,batches.length);continue;
   }
-  signal.throwIfAborted();onResult(row.id,suggestions);advance();
+  signal.throwIfAborted();
+  const distinct=new Map<string,ReportSuggestion>();
+  for(const item of response.suggestions){
+   if(!validEvidence(item,known))continue;
+   const key=normalizeReportIdentity(item.text),prior=distinct.get(key);
+   if(prior){
+    prior.sourceIds=[...new Set([...prior.sourceIds,...item.sourceIds])];
+    prior.confirmed=prior.confirmed&&item.confirmed;
+   }else distinct.set(key,{...item,sourceIds:[...item.sourceIds]});
+  }
+  const proposals=[...distinct.values()],pending:ReportDraftLead[]=[],changed=new Set<string>();
+  for(const [key,item] of distinct){
+   seen.add(key);
+   const cited=item.sourceIds.map(id=>known.get(id)!);
+   const target=matchingRow(item.text,cited.map(excerpt=>excerpt.source),targets);
+   const items=target?(assigned.get(target.id)||[]):[];
+   const prior=items.find(value=>normalizeReportIdentity(value.text)===key);
+   if(target&&(prior||items.length<6)){
+    const confirmed=item.confirmed&&!cited.some(excerpt=>excerpt.shortened||excerpt.source.projectEvidence);
+    if(prior){
+     prior.sourceIds=[...new Set([...prior.sourceIds,...item.sourceIds])];
+     prior.confirmed=prior.confirmed&&confirmed;
+    }else items.push({...item,confirmed});
+    assigned.set(target.id,items);changed.add(target.id);
+   }else pending.push({text:item.text,sourceIds:item.sourceIds});
+  }
+  const leads=(Array.isArray(response.leads)?response.leads:[]).filter(item=>validEvidence(item,known)&&
+   !seen.has(normalizeReportIdentity(item.text))&&!proposals.some(proposal=>coveredBySuggestion(item,proposal)));
+  onAnalysis?.({sourceIds:timedOut?[]:sourceIds,...(timedOut?{localSourceIds:sourceIds}:{}),diagnostics:response.diagnostics,
+   ...(pending.length||leads.length?{leads:[...pending,...leads]}:{})});
+  for(const id of changed){signal.throwIfAborted();onResult(id,[...assigned.get(id)!]);}
+  signal.throwIfAborted();onProgress(++completed,batches.length);
  }
- signal.throwIfAborted();
+ for(const row of targets)if(!assigned.has(row.id)){signal.throwIfAborted();onResult(row.id,[]);}
 }
