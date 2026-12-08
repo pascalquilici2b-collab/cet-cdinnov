@@ -11,19 +11,6 @@
 .bill-app .bill-filter-control select:focus-visible {outline:none}
 .bill-app .bill-list-filters .bill-status-filter {font-size:13px;max-width:200px}
 .bill-app .bill-reset-filters {width:44px;height:44px;color:var(--bill-accent);background:var(--bill-accent-soft);animation:bill-filter-in .16s ease-out}
-.bill-app .bill-list-client {display:flex;align-items:center;gap:10px;min-width:130px;max-width:260px;white-space:normal}
-.bill-app .bill-list-client>span:last-child {min-width:0;overflow-wrap:anywhere;line-height:1.4;font-weight:500}
-.bill-app .bill-list-client .bill-directory-monogram {width:36px;height:36px;min-width:36px;flex:none;font-size:11px}
-.bill-app .bill-list-client .bill-client-logo {width:44px;height:38px;min-width:44px;padding:4px;border-radius:8px}
-.bill-app .bill-list-table th:nth-child(5) {text-align:left}
-.bill-app .bill-list-table th.bill-amount {text-align:right}
-.bill-app .bill-table-scroll {position:relative;max-width:100%;overflow-x:auto}
-.bill-app .bill-list-table [data-column=business-code] {width:1%;min-width:0;padding-left:12px;padding-right:10px;white-space:nowrap}
-.bill-app .bill-list-table [data-column=business-code] abbr {text-decoration:none}
-.bill-app .bill-business-code-value {display:block;max-width:9ch;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
-.bill-app .bill-list-table td[data-column=document] {min-width:180px;max-width:370px}
-.bill-app .bill-document-link {max-width:340px}
-.bill-app .bill-document-link:active:not(:disabled) {transform:none}
 @keyframes bill-filter-in {from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 @media(max-width:1050px) {
  .bill-app .bill-list-filters {flex:1 1 100%;justify-content:flex-start;margin-left:0}
@@ -35,25 +22,6 @@
  .bill-app .bill-list-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%}
  .bill-app .bill-list-filters .bill-status-filter {max-width:none;width:100%}
  .bill-app .bill-reset-filters {justify-self:end}
- .bill-app .bill-list-table {display:block;white-space:normal}
- .bill-app .bill-list-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
- .bill-app .bill-list-table tbody {display:block}
- .bill-app .bill-list-table tbody tr {position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:20px;border-top:1px solid var(--bill-line)}
- .bill-app .bill-list-table td[data-column] {display:block;padding:0;border:0;min-width:0;max-width:none;font-size:13px}
- .bill-app .bill-list-table td[data-column=document] {grid-column:1/-1;padding-right:0}
- .bill-app .bill-list-table[data-kind=invoice] tbody tr {grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
- .bill-app .bill-list-table[data-kind=invoice] td[data-column=business-code] {grid-column:1;align-self:start;width:auto;padding:0;max-width:9ch;white-space:normal}
- .bill-app .bill-list-table[data-kind=invoice] .bill-business-code-value {overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
- .bill-app .bill-list-table[data-kind=invoice] td[data-column=document] {grid-column:2;min-width:0}
- .bill-app .bill-list-table[data-kind=invoice] td[data-column=document] .bill-document-link {max-width:100%;overflow-wrap:anywhere}
- .bill-app .bill-list-table[data-kind=invoice] td[data-column=amount] {grid-column:2}
- .bill-app .bill-list-table td[data-column=client] {grid-column:1/-1}
- .bill-app .bill-list-client {max-width:none}
- .bill-app .bill-list-table td[data-column=date],.bill-app .bill-list-table td[data-column=reference] {color:var(--bill-muted);font-size:12px}
- .bill-app .bill-list-table td[data-column=reference] {text-align:right;overflow-wrap:anywhere}
- .bill-app .bill-list-table td[data-column=amount] {text-align:right;font-size:14px}
- .bill-app .bill-list-table td[data-column=action] {position:static;grid-column:1/-1;padding-top:8px}
- .bill-app .bill-document-link .bill-document-status-inline {display:none}
  .bill-app .bill-pagination {padding:16px;flex-wrap:wrap}
  .bill-app .bill-pagination>div {gap:10px}
 }
@@ -63,16 +31,176 @@
 }
 
 .bill-list-create-actions{display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:720px){
- .bill-app .bill-list-table tr[data-imported-invoice] td[data-column=action]{position:static;grid-column:1/-1;padding-top:4px}
- .bill-app .bill-list-table tr[data-imported-invoice] td[data-column=document]{padding-right:0}
- .bill-import-actions{justify-content:flex-start;flex-wrap:wrap}
-}
-
 .bill-project-filter{min-width:180px;max-width:330px}.bill-project-filter .cdi-select-trigger{min-height:38px;padding:8px 10px}
 
-.bill-list-table td[data-column="action"]{text-align:right}.bill-list-table .bill-row-actions{display:flex;justify-content:flex-end;align-items:center;width:100%;gap:6px}
-
-@media(max-width:720px){.bill-app .bill-list-filters .bill-project-filter{min-width:0;max-width:100%}.bill-app .bill-list-table .bill-row-actions{flex-wrap:wrap;justify-content:flex-end}}
+@media(max-width:720px){.bill-app .bill-list-filters .bill-project-filter{min-width:0;max-width:100%}}
 
 .bill-app .bill-clickable-row{cursor:pointer}.bill-app .bill-clickable-row:focus-visible{outline:2px solid var(--bill-blue,#007aff);outline-offset:-2px}.bill-app .bill-clickable-row:focus-visible td{background:var(--bill-raised)}
+
+/* The portal sidebar changes the available space independently of the viewport. */
+.bill-document-rows {
+  container: billing-list / inline-size;
+  min-width: 0;
+}
+.bill-app .bill-list-table {
+  width: 100%;
+  table-layout: fixed;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bill-app .bill-list-table :is(th, td)[data-column] {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 7px;
+  line-height: 1.4;
+}
+.bill-app .bill-list-table td[data-column],
+.bill-app .bill-list-table .bill-document-link strong { font-size: 13px; }
+.bill-app .bill-list-table th[data-column] { text-align: left; }
+.bill-app .bill-list-table :is(th, td)[data-column="amount"] { text-align: right; }
+.bill-app .bill-list-table th[data-column="business-code"] { width: 62px; }
+.bill-app .bill-list-table th[data-column="document"] { width: 12%; }
+.bill-app .bill-list-table th[data-column="client"] { width: 16%; }
+.bill-app .bill-list-table th[data-column="date"] { width: 92px; }
+.bill-app .bill-list-table th[data-column="reference"] { width: 7%; }
+.bill-app .bill-list-table th[data-column="status"] { width: 11%; }
+.bill-app .bill-list-table th[data-column="amount"] { width: 10%; }
+.bill-app .bill-list-table th[data-column="action"] { width: 23%; }
+.bill-app .bill-list-table[data-kind="quote"] th[data-column="action"] { width: 20%; }
+.bill-app .bill-list-table th abbr { text-decoration: none; }
+.bill-app .bill-business-code-value {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bill-app .bill-list-table :is(.bill-document-link, .bill-status-control, .bill-badge, .bill-status-trigger) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.bill-app .bill-list-table .bill-document-link {
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+.bill-app .bill-document-link:active:not(:disabled) { transform: none; }
+.bill-app .bill-list-client {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.bill-app .bill-list-client > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.bill-app .bill-list-client .bill-directory-monogram {
+  flex: 0 0 30px;
+  width: 30px;
+  min-width: 0;
+  height: 30px;
+  font-size: 10px;
+}
+.bill-app .bill-list-client .bill-client-logo { padding: 3px; border-radius: 6px; }
+.bill-app .bill-list-table .bill-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.bill-app .bill-list-table .bill-import-actions > .bill-button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  gap: 4px;
+  font-size: 12px;
+  white-space: normal;
+}
+.bill-app .bill-list-table .bill-import-actions .bill-icon-button {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+
+/* Mid-size panels use two lines of cells. Actions can wrap without consuming
+   the horizontal space needed for a client or a document description. */
+@container billing-list (max-width: 1059px) {
+  .bill-app .bill-list-table, .bill-app .bill-list-table tbody { display: block; }
+  .bill-app .bill-list-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .bill-app .bill-list-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+      "document document document label label label label label client client client client"
+      "date date ref ref status status amount amount actions actions actions actions";
+    align-items: start;
+    gap: 12px 8px;
+    padding: 16px;
+    border-top: 1px solid var(--bill-line);
+  }
+  .bill-app .bill-list-table[data-kind="invoice"] tbody tr {
+    grid-template-areas:
+      "ca document document label label label label label client client client client"
+      "date date status status status amount amount actions actions actions actions actions";
+  }
+  .bill-app .bill-list-table tbody td[data-column] {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .bill-list-table td[data-column="business-code"] { grid-area: ca; }
+  .bill-list-table td[data-column="document"] { grid-area: document; }
+  .bill-list-table td[data-column="label"] { grid-area: label; }
+  .bill-list-table td[data-column="client"] { grid-area: client; }
+  .bill-list-table td[data-column="date"] { grid-area: date; }
+  .bill-list-table td[data-column="reference"] { grid-area: ref; }
+  .bill-list-table td[data-column="status"] { grid-area: status; }
+  .bill-list-table td[data-column="amount"] { grid-area: amount; }
+  .bill-list-table td[data-column="action"] { grid-area: actions; }
+  .bill-list-table td[data-column="business-code"]::before,
+  .bill-list-table td[data-column="reference"]::before {
+    display: block;
+    color: var(--bill-muted);
+    font-size: 11px;
+  }
+  .bill-list-table td[data-column="business-code"]::before { content: "CA" / ""; }
+  .bill-list-table td[data-column="reference"]::before { content: "Réf. affaire" / ""; }
+  .bill-app .bill-document-link .bill-document-status-inline { display: none; }
+}
+
+@container billing-list (max-width: 659px) {
+  .bill-app .bill-list-table tbody tr,
+  .bill-app .bill-list-table[data-kind="invoice"] tbody tr {
+    grid-template-columns: minmax(0, 7ch) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    padding: 14px;
+  }
+  .bill-app .bill-list-table tbody tr {
+    grid-template-areas:
+      "document document document" "label label label" "client client client"
+      "ref date amount" "status status status" "actions actions actions";
+  }
+  .bill-app .bill-list-table[data-kind="invoice"] tbody tr {
+    grid-template-areas:
+      "ca document document" "label label label" "client client client"
+      "date date amount" "status status status" "actions actions actions";
+  }
+  .bill-app .bill-list-table .bill-import-actions { justify-content: flex-start; }
+  .bill-app .bill-list-table .bill-import-actions > .bill-button,
+  .bill-app .bill-list-table .bill-import-actions .bill-icon-button {
+    min-height: 40px;
+  }
+  .bill-app .bill-list-table .bill-import-actions .bill-icon-button { width: 40px; }
+  .bill-app .bill-list-table td[data-column="amount"] { white-space: normal; }
+}
