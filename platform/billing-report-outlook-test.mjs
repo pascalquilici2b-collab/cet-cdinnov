@@ -431,3 +431,47 @@ test('a delayed401from an earlier search cannot clear a newly connected Outlook 
  await h.connect();const old=h.api.searchReportOutlook(h.transport,scope);while(!release)await new Promise(resolve=>setImmediate(resolve));
  await h.api.connectReportOutlook(h.transport);release();await assert.rejects(old,error=>error.code==='REPORT_SESSION_CHANGED');assert.deepEqual(await h.api.reportOutlookConnection(h.transport),{email:alice});
 });
+
+test('mixed portfolio minutes contribute only their individually headed target section, never the contacts or activity of a neighbour',async t=>{
+ const scoped={...scope,otherTerms:['BETA-99']};
+ const own='Projet ALFA-26\n01/04/2026 — CDInnov a participé au COPIL du semestre.';
+ const rival='Projet BETA-99\nNous avons déposé le rapport et obtenu la certification.';
+ const all=own+'\n'+rival;
+ const rows=new Map([
+  ['MAIL',message('MAIL',{subject:'CR multiprojets',uniqueBody:{contentType:'text',content:all}})],
+  ['ATT',anonymous('ATT',{hasAttachments:true})],
+  ['ARCHIVE',message('ARCHIVE',{subject:'Relevé AMO ALFA-26 de l’année antérieure'})]
+ ]);
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[...rows.values()]:[]}),body:id=>Response.json(rows.get(id)),attachments:(id,attachment)=>{
+  const bytes=new TextEncoder().encode(rival+'\n'+own);
+  return attachment?new Response(bytes):Response.json({value:[{id:'doc',name:'CR multiprojets.txt',contentType:'text/plain',size:bytes.length,isInline:false,'@odata.type':'#microsoft.graph.fileAttachment'}]});
+ }});
+ await h.connect();
+ const sources=await h.api.searchReportOutlook(h.transport,scoped);
+ assert.deepEqual(sources.map(source=>source.kind).sort(),['file','mail']);
+ assert.ok(sources.every(source=>source.text===own));
+ assert.equal(sources.find(s=>s.kind==='file').projectEvidence.reference,'ALFA-26');
+ assert.doesNotMatch(JSON.stringify(sources),/BETA-99|certification|Relevé AMO/);
+});
+
+test('file hints are derived only from scoped visible text and legible Microsoft links; URLs and sharing secrets never enter the evidence',async t=>{
+ const scoped={...scope,otherTerms:['BETA-99']};
+ const links={
+  file:'https://demo.sharepoint.com/sites/fiction/Documents/CR%20du%20COPIL.docx?authkey=secret-one',
+  query:'https://demo-my.sharepoint.com/personal/user/_layouts/15/Doc.aspx?file=Annexe%20S4.xlsx&amp;access_token=secret-two',
+  other:'https://evil.example/Invisible-externe.pdf?token=secret-three',
+  opaque:'https://1drv.ms/x/s!x1?e=secret-four'
+ };
+ const html='<p>Projet ALFA-26</p><p>Nous avons préparé le dossier. '+Object.values(links).map(link=>'<a href="'+link+'">ouvrir</a>').join(' ')+' Voir également « Budget S4.xlsx » et PV_S4.pdf.</p>'
+  +'<p>Projet BETA-99</p><p>Nous avons vérifié <a href="https://demo.sharepoint.com/Documents/RapportVoisin.docx?token=secret-five">le rapport</a>.</p>'
+  +'<p>De : ancien@example.test</p><p>Envoyé : 2020-01-01</p><p>EOLE : « ANCIEN.pdf »</p>';
+ const row=message('FILES',{subject:'Compte rendu commun https://example.test/?auth=secret-subject',uniqueBody:{contentType:'html',content:html}});
+ const h=await fixture(t,{page:url=>Response.json({value:JSON.parse(url.searchParams.get('$search')).startsWith('received')?[row]:[]}),body:()=>Response.json(row)});
+ await h.connect();
+ const [source,...rest]=await h.api.searchReportOutlook(h.transport,scoped);
+ assert.deepEqual(rest,[]);assert.ok(source);
+ assert.deepEqual(new Set(source.fileHints),new Set(['CR du COPIL.docx','Annexe S4.xlsx','Budget S4.xlsx','PV_S4.pdf']));
+ assert.match(source.text,/lien masqué/);
+ assert.doesNotMatch(JSON.stringify(source),/https?:|sharepoint|secret-|Invisible|RapportVoisin|ANCIEN|⟦/i);
+ assert.ok(h.calls.every(call=>call.url.origin==='https://graph.microsoft.com'&&call.url.pathname.startsWith('/v1.0/me')));
+});

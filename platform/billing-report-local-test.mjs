@@ -86,8 +86,20 @@ test('selected local files produce only dated matching bounded excerpts without 
    const cancelLoad=new AbortController(),cancelProgress=[];let cancelReads=0;
    const cancelFile=file('EOLE-26.txt','Test');cancelFile.text=async()=>{cancelReads++;return '2026-03-02\nEOLE-26 : travail fictif.';};
    const loadAborted=await caught(()=>window.loadReportFolder([cancelFile,cancelFile],{signal:cancelLoad.signal,onProgress:(completed,total)=>{cancelProgress.push([completed,total]);if(completed===1)cancelLoad.abort();}}));
-   return {named,body,wrong,missing,ambiguous,formats,duplicate,long,many,overCount,overSize,incomplete,warnings,aborted,during,progress,loadWarnings,documents,readAfterLoad,reads,filtered,otherProject,otherDates,repeated,filterAborted,badScope,loadAborted,cancelReads,cancelProgress};
+   const evidence={kind:'folder',reference:'EOLE-26'},scoped={...scope,otherTerms:['BOR-52']};
+   const mixedDocs=[
+    {name:'Compte rendu commun.txt',text:'Compte rendu du 24/10/2026\nProjet BOR-52\nCDInnov a animé la réunion.\nProjet EOLE-26\nCDInnov a participé au comité.'},
+    {name:'Suivi.txt',text:'07/11/2026\nNous avons déposé la version révisée.'},
+    {name:'Ancien relevé AMO.docx',text:'07/11/2026\nNous avons déposé le rapport.'},
+    {name:'Autre.txt',text:'07/11/2026\nProjet BOR-52. Nous avons transmis le rapport.'},
+    {name:'Sans date.txt',text:'Nous avons déposé la version révisée.'}
+   ];
+   const linked=await window.reportFolderSources(mixedDocs,scoped,undefined,evidence);
+   return {linked,named,body,wrong,missing,ambiguous,formats,duplicate,long,many,overCount,overSize,incomplete,warnings,aborted,during,progress,loadWarnings,documents,readAfterLoad,reads,filtered,otherProject,otherDates,repeated,filterAborted,badScope,loadAborted,cancelReads,cancelProgress};
   },{scope,word,partialWord,excel,pdf:textPDF()});
+  assert.deepEqual(result.linked.map(source=>source.date).sort(),['2026-10-24','2026-11-07']);
+  assert.ok(result.linked.every(source=>source.projectEvidence?.kind==='folder'));
+  assert.doesNotMatch(JSON.stringify(result.linked),/BOR-52|a animé|Ancien relevé|Autre.txt|Sans date/);
   assert.equal(result.named.length,1);assert.equal(result.named[0].date,'2026-03-02');
   assert.equal(result.body.length,1);assert.equal(result.body[0].date,'2026-01-01');assert.doesNotMatch(result.body[0].text,/hors periode/);
   assert.deepEqual(result.wrong,[]);assert.deepEqual(result.missing,[]);assert.deepEqual(result.ambiguous,[]);

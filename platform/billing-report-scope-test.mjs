@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {blankDraft,blankDocumentDetails} from './billing-domain.ts';
-import {explicitReportDateRanges,hasConflictingReportProject,projectReference,reportDatesInText,scoreReportSource,sourceInReportScope,suggestReportScope,validateReportSearchScope} from './billing-report-scope.ts';
+import {explicitReportDateRanges,hasConflictingReportProject,projectReference,reportActivityScore,reportSubjectHasWorkTopic,reportDatesInText,reportProjectPassages,scoreReportSource,sourceInReportScope,suggestReportScope,validateReportSearchScope} from './billing-report-scope.ts';
 
 const project={id:'project-fict',name:'Projet Éole des îles',code:'EOLE-26',startDate:'2024-03-15',endDate:'2027-06-30',orders:[],archived:false,notes:''};
 const context={markets:[{id:'market-fict',projects:[project]}]};
@@ -142,4 +142,50 @@ test('linked projects expose other known aliases only as bounded conflicts',()=>
  const valid=validateReportSearchScope({...scope,otherTerms:['EOLE-26','BOR-52','bor 52','dossier']});
  assert.deepEqual(valid.otherTerms,['BOR-52']);
  assert.throws(()=>validateReportSearchScope({...scope,otherTerms:Array(41).fill('BOR-52')}));
+});
+
+test('one project-specific Interreg identifier can extend a linked scope without inheriting shared programme or invoice references',()=>{
+ const values=draft(),projectScope=()=>suggestReportScope(values,context).scope;
+ values.title='Mission Interreg maritime — Projet Éole des îles — IF Marittimo00283';
+ values.references.marketReference='IF Marittimo00999';
+ for(const spelling of ['IF Marittimo00283','IF Marittimo 00283']){
+  assert.ok(projectReference(projectScope(),spelling),spelling);
+ }
+ assert.equal(projectReference(projectScope(),'Interreg maritime 2021-2027'),undefined);
+ assert.ok(hasConflictingReportProject(projectScope(),'IF Marittimo00999'));
+ values.title+=' et IF Marittimo00456';assert.deepEqual(projectScope().terms,[project.name,project.code]);
+ values.title='Projet différent. IF Marittimo00456';assert.deepEqual(projectScope().terms,[project.name,project.code]);
+ values.references.additionalReferences=[{label:'N° OTP',value:'IF Marittimo00456'},{label:'Identifiant projet Interreg',value:'IF Marittimo00283'}];
+ assert.ok(projectReference(projectScope(),'IF Marittimo00283'));
+ assert.equal(projectReference(projectScope(),'IF Marittimo00456'),undefined);
+ const rival={...project,id:'rival',name:'Projet Boréal',code:'IF Marittimo 00283'};
+ assert.deepEqual(suggestReportScope(values,{markets:[{id:'market-fict',projects:[project,rival]}]}).scope.terms,[project.name,project.code]);
+});
+
+test('project sections require distinct labelled blocks, preserving role, date and qualification',()=>{
+ const input={...scope,otherTerms:['BOR-52']};
+ const own='Projet EOLE-26\n02/04/2026 — CDInnov a participé au COPIL. La rédaction du rapport reste à faire.';
+ const foreign='Projet BOR-52\nCDInnov a déposé le dossier. Contacts du projet voisin.';
+ assert.deepEqual(reportProjectPassages(input,'CR réunions.txt',foreign+'\n'+own),[own]);
+ for(const text of [
+  'Exemple de formulation à reprendre\n'+own+'\n'+foreign,
+  'Le partenaire témoigne de son travail\n'+own+'\n'+foreign,
+  'Compte rendu du 31/05/2023\n'+own+'\n'+foreign,
+  own.replace('02/04/2026','02/04/2023')+'\n'+foreign,
+  'Projet EOLE-26\nCDInnov a participé au COPIL du projet BOR-52.\n'+foreign,
+  'Pour EOLE-26 et BOR-52 voici le détail. Le dossier a été déposé.'
+ ])assert.deepEqual(reportProjectPassages(input,'CR réunions.txt',text),[],text);
+ assert.deepEqual(reportProjectPassages(input,'Relevé AMO_EOLE-26_2026.docx',own),[]);
+ assert.deepEqual(reportProjectPassages(input,'Archive.pdf',"Relevé d’intervention relatif à la facture X\n"+own),[]);
+ assert.equal(hasConflictingReportProject(input,'Saisie du rapport projet R.1 et suivi auprès du chef de file.'),false);
+});
+
+test('completed governance work ranks above ordinary filing and plans in French and Italian',()=>{
+ for(const [done,pending] of [
+  ['Nous avons animé le COTECH.','Nous n’avons pas animé le COTECH.'],
+  ['Nous avons participé au COPIL.','La participation au COPIL est prévue demain.'],
+  ['Abbiamo partecipato alla riunione del comitato.','Non abbiamo partecipato alla riunione del comitato.'],
+  ['Abbiamo trasmesso il rapporto partner.','Il rapporto partner sarà trasmesso domani.']
+ ])assert.ok(reportActivityScore(done)>reportActivityScore(pending),done);
+ for(const subject of ['Transmission RP.1','Suivi du rapport partenaire','Rapporto di progetto','Projet pilote — COPIL'])assert.equal(reportSubjectHasWorkTopic(subject),true,subject);
 });

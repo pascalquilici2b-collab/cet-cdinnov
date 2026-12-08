@@ -1,8 +1,9 @@
+import {profileAliases,type ReportDirectoryProfile as Profile} from './billing-report-microsoft-profile';
 import {PublicClientApplication} from '@azure/msal-browser';
 import type {AccountInfo,AuthenticationResult} from '@azure/msal-browser';
 import type {BillingTransport} from '../billing-contracts';
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
-import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,hasConflictingReportProject,reportActivityScore,reportSubjectHasWorkTopic} from '../billing-report-scope';
+import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,reportProjectPassages,isReportStatement,hasConflictingReportProject,reportActivityScore,reportSubjectHasWorkTopic} from '../billing-report-scope';
 import {readReportAttachments,createReportAttachmentBudget,REPORT_ATTACHMENT_LIMITS,REPORT_ATTACHMENT_LIMIT_WARNING} from './billing-report-attachments';
 import type {ReportAttachmentMetadata} from './billing-report-attachments';
 import {outlookConfig,outlookReportScopes} from '../microsoft-outlook-config';
@@ -20,7 +21,6 @@ export interface ReportOutlookProgress {
  pages:number;candidates:number;read:number;sources:number;total?:number;stream?:'received'|'sent';
 }
 type Transport=Pick<BillingTransport,'session'>;
-interface Profile {id:string;mail?:string|null;userPrincipalName?:string;proxyAddresses?:string[];}
 interface Connection {account:AccountInfo;profileId:string;email:string;aliases:Set<string>;}
 interface State {email:string;revision:number;connection?:Connection;}
 interface Address {emailAddress?:{address?:string;name?:string};}
@@ -77,10 +77,6 @@ async function graph<T>(transport:Transport,state:State,revision:number,token:st
  }
  const raw=await bytes(response,timeout,binary?Math.min(5*1024*1024,maximumBytes):1_000_000,binary),data=binary?raw:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));await guard(transport,state,revision,signal);return data as T;
 }
-function profileAliases(profile:Profile){
- const values=[profile.mail,profile.userPrincipalName,...(Array.isArray(profile.proxyAddresses)?profile.proxyAddresses.filter(value=>typeof value==='string'&&/^smtp:/i.test(value)).map(value=>value.slice(5)):[])];
- return new Set(values.filter((value):value is string=>typeof value==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())).map(normalize));
-}
 function checkedResult(result:AuthenticationResult){
  if(!result.accessToken||!result.account?.homeAccountId||typeof result.account.tenantId!=='string'||normalize(result.account.tenantId)!==outlookConfig.tenantId||!result.scopes.some(value=>['mail.read','mail.readwrite'].includes(value.toLowerCase().split('/').at(-1)||'')))throw new Error('Connectez votre compte professionnel et autorisez la lecture Mail.Read.');
  return result.account;
@@ -113,14 +109,48 @@ export async function disconnectReportOutlook(transport:Transport):Promise<void>
  const state=states.get(transport);if(!state)return;const account=state.connection?.account;state.revision++;state.connection=undefined;
  if(account)await client.clearCache({account});
 }
-function plain(value:string,html=false){
- let text=value;
- if(html)text=text.replace(/<(script|style|head|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|lt|gt|quot|apos|#39);/gi,entity=>({'&nbsp;':' ','&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&#39;':"'"}[entity.toLowerCase()]||' ')).replace(/&#(x[0-9a-f]+|\d+);/gi,(_,code)=>{const number=code[0].toLowerCase()==='x'?parseInt(code.slice(1),16):Number(code);return number>=32&&number<=0x10ffff?String.fromCodePoint(number):' ';});
- return text.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').replace(/[\u00a0\u202f]/g,' ').replace(/[\p{L}\p{M}\p{N}_.+%-]+@[\p{L}\p{M}\p{N}.-]+\.[\p{L}\p{N}-]{2,}/gu,'[adresse masquée]').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+const linkPattern=/\b(?:https?:\/\/|ftp:\/\/|file:\/\/|www\.)[^\s<>"«»“”]+/gi;
+const fileType=/\.(?:pdf|docx|xlsx|csv|txt)$/i;
+const linkPlaceholder='[lien masqué]';
+type LinkNames=Map<string,string>;
+function fileName(value:string){
+ const name=value.trim().normalize('NFC');
+ return name.length<=160&&fileType.test(name)&&/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.,’'()&+\u2010-\u2014-]*$/u.test(name)?name:'';
 }
-function messageText(message:Message){
+function maskLink(raw:string,links?:LinkNames){
+ if(!links||links.size>=24)return linkPlaceholder;
+ try{
+  const url=new URL(raw.replace(/[).,;\]]+$/,''));
+  if(url.protocol!=='https:'||url.port||url.username||url.password||!(url.hostname.endsWith('.sharepoint.com')||url.hostname==='onedrive.live.com'||url.hostname==='1drv.ms'))return linkPlaceholder;
+  const name=fileName(url.searchParams.get('file')||decodeURIComponent(url.pathname.split('/').at(-1)||''));
+  if(!name)return linkPlaceholder;
+  const marker='⟦'+links.size+'⟧';links.set(marker,name);return marker;
+ }catch{return linkPlaceholder;}
+}
+function sourceFileNames(title:string,text:string,links:LinkNames,scope:ReportSearchScope){
+ const visible=title+'\n'+text,names=new Set<string>();
+ const add=(raw:string)=>{const name=fileName(raw);if(name&&!hasConflictingReportProject(scope,name)&&!isReportStatement(name,''))names.add(name);};
+ for(const [marker,name] of links)if(visible.includes(marker))add(name);
+ // Spaced names need an explicit delimiter. Simple attachment names are
+ // commonly cited without quotes (e.g. CRO-COPIL_S4.pdf).
+ const unquoted=visible.replace(/[«"“]([^\n«»"“”]{1,160}\.(?:pdf|docx|xlsx|csv|txt))[ \t]*[»"”]/gi,(_,name)=>{add(name);return ' ';});
+ for(const match of unquoted.matchAll(/(?<![\p{L}\p{N}_.@/\\-])[\p{L}\p{N}][\p{L}\p{M}\p{N}_.-]{1,140}\.(?:pdf|docx|xlsx|csv|txt)(?![\p{L}\p{N}_])/giu))add(match[0]);
+ return [...names].slice(0,12);
+}
+function plain(value:string,html=false,links?:LinkNames){
+ // Reserve the marker delimiters for links extracted in this very message.
+ let text=value.replace(/[⟦⟧]/g,'');
+ if(html)text=text.replace(/<!--[^]*?-->/g,'').replace(/<(script|style|head|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
+  .replace(/<a\b[^>]*>/gi,tag=>{
+   const href=/\s+href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+   return href?' '+maskLink((href[1]||href[2]||href[3]||'').replace(/&amp;/gi,'&'),links)+' ':' ';
+  })
+  .replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|lt|gt|quot|apos|#39);/gi,entity=>({'&nbsp;':' ','&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&#39;':"'"}[entity.toLowerCase()]||' ')).replace(/&#(x[0-9a-f]+|\d+);/gi,(_,code)=>{const number=code[0].toLowerCase()==='x'?parseInt(code.slice(1),16):Number(code);return number>=32&&number<=0x10ffff&&number!==0x27e6&&number!==0x27e7?String.fromCodePoint(number):' ';});
+ return text.replace(linkPattern,raw=>maskLink(raw,links)).replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').replace(/[\u00a0\u202f]/g,' ').replace(/[\p{L}\p{M}\p{N}_.+%-]+@[\p{L}\p{M}\p{N}.-]+\.[\p{L}\p{N}-]{2,}/gu,'[adresse masquée]').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+}
+function messageText(message:Message,links:LinkNames){
  const body=message.uniqueBody?.content?message.uniqueBody:message.body;
- const rows=plain(body?.content||'',body?.contentType?.toLowerCase()==='html').split('\n'),out:string[]=[];
+ const rows=plain(body?.content||'',body?.contentType?.toLowerCase()==='html',links).split('\n'),out:string[]=[];
  for(let i=0;i<rows.length;i++){
   const line=rows[i].trim();
   if(/^[-_]{2,}\s*(?:original message|message d'origine|message transféré|forwarded message)/i.test(line)||/^le .{5,200}(?:a écrit|wrote)\s*:/i.test(line)||/^(?:on .{5,200}wrote:|envoyé depuis|sent from my|--\s*$)/i.test(line))break;
@@ -157,7 +187,7 @@ function folderPriority(name:string,reference?:string){
 }
 function activityScore(value:string){
  const text=normalizeReportIdentity(value);
- return (/\b(?:crf|c1n|rapport|livrable|bilan|releve|compte rendu|dossier|depot|transmission|validation|finalisation)\b/.test(text)?4:0)+(/\b(?:reunion|comite|coordination|planning|suivi|travail|pieces|facture)\b/.test(text)?2:0);
+ return (/\b(?:crf|c1n|rapport|livrable|bilan|releve|compte rendu|dossier|depot|transmission|validation|finalisation)\b/.test(text)?4:0)+(/\b(?:reunions?|comites?|copil|cotech|comitato|riunion[ei]|verbale|coordination|planning|suivi|travail|pieces|facture)\b/.test(text)?2:0);
 }
 async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<T>(path:string)=>Promise<T>,signal:AbortSignal,onWarning:(message:string)=>void){
  const identified=new Map<string,string>(),seen=new Set<string>();
@@ -223,7 +253,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  const warn=(message:string)=>{if(warned.has(message))return;warned.add(message);try{onWarning?.(message);}catch{}};
  const get=<T>(path:string)=>graph<T>(transport,state,revision,token,path,signal);
  const blockedConversations=new Set<string>(),blockedPairs=new Set<string>(),folderReferences=new Map<string,string>(),original=new Set<string>(),readIds=new Set<string>();
- const records:{message:Message;source:ReportSource;reference?:string;ambiguous:boolean;attachments:Awaited<ReturnType<typeof readReportAttachments>>['attachments']}[]=[];
+ const records:{message:Message;source:ReportSource;links:LinkNames;reference?:string;ambiguous:boolean;attachments:Awaited<ReturnType<typeof readReportAttachments>>['attachments']}[]=[];
  const unavailable=new Set<string>();
  const attachmentBudget=createReportAttachmentBudget();
  const fatal=sessionFailure;
@@ -231,19 +261,20 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  const addresses=(message:Message)=>externalAddresses([message.from||{},message.sender||{},...(Array.isArray(message.toRecipients)?message.toRecipients:[]).slice(0,100),...(Array.isArray(message.ccRecipients)?message.ccRecipients:[]).slice(0,100)],owner);
  const markRival=(message:Message)=>{if(message.conversationId)blockedConversations.add(message.conversationId);for(const pair of addressPairs(addresses(message)))blockedPairs.add(pair);};
  const collect=(message:Message)=>{
-  if(!eligible(message))return;
+  if(!eligible(message)||isReportStatement(message.subject||'',''))return;
   const date=localDay(direction(message)==='sent'?message.sentDateTime:message.receivedDateTime);
   if(date<scope.start||date>scope.end)return;
-  if(hasConflictingReportProject(scope,message.subject||'')){markRival(message);if(!projectReference(scope,message.subject||''))return;}
+  const subject=plain(message.subject||'');
+  if(hasConflictingReportProject(scope,subject)){markRival(message);if(!projectReference(scope,subject))return;}
   candidates.set(message.id,message);
  };
  const dateFilter='(receivedDateTime ge '+shiftDay(scope.start,-1)+'T00:00:00Z and receivedDateTime lt '+shiftDay(scope.end,2)+'T00:00:00Z) or (sentDateTime ge '+shiftDay(scope.start,-1)+'T00:00:00Z and sentDateTime lt '+shiftDay(scope.end,2)+'T00:00:00Z)';
- const retain=async(message:Message,text:string,metadataOnly=false)=>{
+ const retain=async(message:Message,text:string,metadataOnly=false,links:LinkNames=new Map())=>{
   if(metadataOnly&&unavailable.has(message.id))return;
   const discard=()=>{if(!metadataOnly)unavailable.add(message.id);const index=records.findIndex(record=>record.message.id===message.id);if(index>=0)records.splice(index,1);};
   if(!eligible(message)){discard();return;}
-  const kind=direction(message),stamp=instant(kind==='sent'?message.sentDateTime:message.receivedDateTime),title=plain(message.subject||'Message Outlook').slice(0,300),date=stamp?billingToday(new Date(stamp)):'';
-  if(!date||date<scope.start||date>scope.end){discard();return;}
+  const kind=direction(message),stamp=instant(kind==='sent'?message.sentDateTime:message.receivedDateTime),title=plain(message.subject||'Message Outlook',false,links).slice(0,300),date=stamp?billingToday(new Date(stamp)):'';
+  if(!date||date<scope.start||date>scope.end||isReportStatement(title,text)){discard();return;}
   let ambiguous=hasConflictingReportProject(scope,title+'\n'+text);
   const direct=projectReference(scope,title+'\n'+text);
   if(ambiguous&&!metadataOnly)unavailable.add(message.id);
@@ -254,14 +285,15 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   const id=records.find(record=>record.message.id===message.id)?.source.id||await sourceId(owner.profileId,message.id);
   const source:ReportSource={id,kind:'mail',direction:kind,title,text,date,...(sender?{sender}:{}),...(instant(message.sentDateTime)?{sentAt:instant(message.sentDateTime)}:{})};
   if(!direct&&reference)source.projectEvidence={kind:'folder',reference};
-  const record={message,source,reference,ambiguous,attachments:[]};
+  const record={message,source,reference,links,ambiguous,attachments:[]};
   const previous=records.findIndex(value=>value.message.id===message.id);
   if(previous>=0)records[previous]=record;else if(records.length<REPORT_OUTLOOK_LIMITS.bodies)records.push(record);
  };
  const read=async(candidate:Message)=>{
   const message=await get<Message>('/me/messages/'+encodeURIComponent(candidate.id)+'?'+new URLSearchParams({'$select':select+',body,uniqueBody'}));
   if(message.id!==candidate.id){unavailable.add(candidate.id);const index=records.findIndex(record=>record.message.id===candidate.id);if(index>=0)records.splice(index,1);return;}
-  await retain(message,messageText(message));
+  const links:LinkNames=new Map();
+  await retain(message,messageText(message,links),false,links);
  };
  const readAttachments=async(record:typeof records[number])=>{
   const {message}=record;
@@ -399,7 +431,13 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   const correspondents=!record.ambiguous?correspondentReference([addresses(record.message),...record.attachments.map(document=>documentAddresses(document.addresses))]):undefined;
   const indirect=conversation?{kind:'conversation' as const,reference:conversation}:correspondents?{kind:'correspondents' as const,reference:correspondents}:undefined;
   const source={...record.source,...(!record.reference&&indirect?{projectEvidence:indirect}:{})};
-  if((source.text||reportSubjectHasWorkTopic(source.title))&&sourceInReportScope(scope,source))sources.push(source);
+  for(const [index,text] of reportProjectPassages(scope,source.title,source.text).entries()){
+   const passage=text===source.text?source:{...source,id:await sourceId(owner.profileId,record.message.id+'\nsection '+index),text};
+   if((text||reportSubjectHasWorkTopic(passage.title))&&sourceInReportScope(scope,passage)){
+    const fileHints=sourceFileNames(passage.title,text,record.links,scope);
+    sources.push({...passage,title:passage.title.replace(/⟦\d+⟧/g,linkPlaceholder).slice(0,300),text:text.replace(/⟦\d+⟧/g,linkPlaceholder).slice(0,REPORT_OUTLOOK_LIMITS.text),...(fileHints.length?{fileHints}:{})});
+   }
+  }
   for(const document of record.attachments){
    const evidence=document.reference?{kind:'attachment' as const,reference:document.reference}:!record.ambiguous&&record.source.projectEvidence?.kind==='folder'?record.source.projectEvidence:conversation?{kind:'conversation' as const,reference:conversation}:!record.ambiguous&&correspondentReference([documentAddresses(document.addresses)])?{kind:'correspondents' as const,reference:correspondentReference([documentAddresses(document.addresses)])!}:undefined;
    if(!evidence)continue;

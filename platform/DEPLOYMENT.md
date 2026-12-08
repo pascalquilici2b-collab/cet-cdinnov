@@ -36,6 +36,12 @@ Pour un incident de génération documentaire, une santé publique HTTP 200 ne s
 
 Le frontal doit rester sur la même origine que l'API pour le cookie `__Host-cdi_session`. Le sous-domaine technique Pages n'est pas une autre origine de connexion autorisée. Les conversions du navigateur passent par `/api/v1/facturx/`, jamais par un ancien jeton Render.
 
+### Pilote des relevés d’intervention avec OneDrive
+
+Le sélecteur utilise l’application Microsoft Entra déjà configurée pour Outlook et le même retour OAuth sur `app.cdinnov.eu`. Vérifier dans le tenant que l’application peut demander les permissions déléguées `User.Read` et `Files.Read` au moment où le consultant active OneDrive. L’autorisation Outlook `Mail.Read` reste indépendante. Le sélecteur couvre les dossiers du OneDrive professionnel de l’utilisateur. Le dossier rattaché à un projet est mémorisé par compte et par navigateur. Les extraits sont conservés en mémoire pendant la session.
+
+Pour comparer sur le terrain, reprendre trois périodes closes avec les droits du consultant et garder les relevés finaux comme corrigés. Mesurer le délai jusqu’à la première proposition, le nombre d’activités documentées retrouvées et les puces acceptées sans retouche, avec Outlook seul puis avec le dossier du projet. Comparer les résultats à ceux de la version précédente sur les mêmes pièces. Les tests sur sources fictives isolent le coût des appels répétés, la direction des mails et les erreurs d’attribution.
+
 ## Retour arrière
 
 Conserver les identifiants des déploiements Pages et Render et la sauvegarde privée du Worker. Revenir uniquement à une combinaison frontend/API compatible avec les cookies. Ne pas restaurer isolément une ancienne interface Bearer et ne pas réactiver cette authentification pour masquer un échec de publication. Les documents enregistrés et bases de production sont indépendants du déploiement des fichiers statiques.

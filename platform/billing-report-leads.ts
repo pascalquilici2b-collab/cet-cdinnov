@@ -1,6 +1,6 @@
 import type {ReportDraftLead,ReportSearchScope,ReportSuggestionInput} from './billing-report-assist';
 import {hasConflictingReportProject,normalizeReportIdentity,projectReference,reportDatesInText,sourceInReportScope} from './billing-report-scope.ts';
-import {reportSourceFraming} from './billing-report-evidence.ts';
+import {ownsReportAction,reportSourceFraming} from './billing-report-evidence.ts';
 
 type Source=ReportSuggestionInput['sources'][number];
 const unsafe=(value:string)=>{
@@ -9,7 +9,8 @@ const unsafe=(value:string)=>{
 };
 function conflicts(scope:ReportSearchScope,value:string){
  if(hasConflictingReportProject(scope,value))return true;
- for(const match of value.matchAll(/\bprogetto[ \t]+([^\r\n:;.!?]+)/gi)){
+ const references=value.replace(/\brapporto di progetto[ \t]+(?=R\.?[ \t]*\d{1,3}\b)/gi,'rapporto ');
+ for(const match of references.matchAll(/\bprogetto[ \t]+([^\r\n:;.!?]+)/gi)){
   if(/^(?:di|del|della|dei|delle|per|nostro|vostro|questo|comune)\b/.test(normalizeReportIdentity(match[1])))continue;
   if(!projectReference(scope,match[1]))return true;
  }
@@ -21,9 +22,15 @@ const topics=[
  {id:'dossier',pattern:/\b(?:dossier administratif|pieces? administratives?|formalisation (?:du |de |d un )?dossier|formalizzazione (?:del |di un )?(?:dossier|fascicolo)|documentazione amministrativa|fascicolo amministrativo)\b/,label:'le dossier administratif'},
  {id:'certification',pattern:/\b(?:c1n|controle de premier niveau|controleur de premier niveau|certificateur de premier niveau|certificatore di primo livello|controllo di primo livello)\b/,label:'le contrôle de premier niveau'},
  {id:'meetings',pattern:/\b(?:copil|cotech|reunions?|riunione|riunioni|comites?|comitato|comitati|verbale|verbali|comptes? rendus? de reunion)\b/,label:'les réunions'},
+ {id:'partner-report',pattern:/\b(?:rapport partenaire|rapporto del partner|partner report|rp \d{1,3})\b/,label:'le rapport partenaire'},
+ {id:'project-report',pattern:/\b(?:rapport (?:de )?projet|rapporto di progetto|project report)\b/,label:'le rapport de projet'},
  {id:'platforms',pattern:/\b(?:synergie|jems)\b/,label:'les outils de suivi'},
 ];
 function labelFor(id:string,text:string,fallback:string){
+ if(id==='partner-report'||id==='project-report'){
+  const code=id==='partner-report'?'rp':'r',numbers=[...new Set(Array.from(text.matchAll(new RegExp('\\b'+code+' (\\d{1,3})\\b','g')),match=>match[1]))];
+  return numbers.length===1?fallback+' '+code.toUpperCase()+'.'+numbers[0]:fallback;
+ }
  if(id==='certification'){
   if(/\b(?:retours?|riscontro|riscontri|osservazioni)\b/.test(text)&&/\b(?:certificateur|certificatore|c1n)\b/.test(text))return 'les retours du certificateur de premier niveau';
   if(/\b(?:demandes?|richiesta|richieste)\b/.test(text)&&/\b(?:certificateur|certificatore|c1n)\b/.test(text))return 'les demandes du certificateur de premier niveau';
@@ -44,7 +51,7 @@ function committeeText(scope:ReportSearchScope,source:Source):string|null|undefi
  if(dates.some(date=>date<scope.start||date>scope.end))return null;
  const date=dates.length===1?dates[0]:undefined;
  const committees=copil&&cotech?'au COPIL et au COTECH':copil?'au COPIL':'au COTECH';
- const role=/\b(?:animation et participation|animazione e partecipazione)\b/.test(normalized)&&!/\b(?:invitation|invitations|invito|invitati|prevu\w*|previst\w*|prossim\w*|demain|sera|seront|demande\w*|richiest\w*|veuillez|pouvez|merci de|aucun\w*|sans|pas|non)\b/.test(normalized);
+ const role=source.direction==='sent'&&source.kind==='mail'&&ownsReportAction(source,source.text)&&/^(?:animation et participation|animazione e partecipazione)\b/.test(normalizeReportIdentity(source.text))&&!/\b(?:invitation|invitations|invito|invitati|prevu\w*|previst\w*|prossim\w*|demain|sera|seront|demande\w*|richiest\w*|veuillez|pouvez|merci de|aucun\w*|sans|pas|non)\b/.test(normalized);
  let text=(role?'Animation et participation ':'Échanges relatifs ')+committees;
  if(date){
   text+=' du '+date.slice(8,10)+'/'+date.slice(5,7)+'/'+date.slice(0,4);

@@ -60,20 +60,29 @@ export function projectReference(scope:ReportSearchScope,text:string){
  return exact||aliases.sort((a,b)=>b.length-a.length).find(term=>identityInText(readable,term));
 }
 
+// A programme name or a contract shared by many projects cannot identify one.
+// This is the numbered project identifier used in the Interreg Maritime documents.
+function maritimeIds(value:string){
+ return [...new Set([...readableReportText(value).matchAll(/(?<![\p{L}\p{N}-])if[ \t_-]+marittimo[ \t_-]*(\d{4,8})(?![\p{L}\p{N}-])/gu)].map(match=>match[1]))];
+}
 /** An explicit rival reference outweighs a dossier, conversation or contact link. */
 export function hasConflictingReportProject(scope:ReportSearchScope,text:string){
  const readable=readableReportText(text);
  if(scope.otherTerms?.some(term=>identityInText(readable,term)))return true;
+ const specificIds=[scope.project,...scope.terms].flatMap(maritimeIds);
+ if(specificIds.length&&maritimeIds(text).some(id=>!specificIds.includes(id)))return true;
  const allowed=identities([scope.project,...scope.terms]).map(term=>normalizeReportIdentity(term).replace(/^projet /,''));
  for(const match of readable.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}]+(?:[\p{Pd}\u2212\u00ad]+[\p{L}\p{N}]+)+/gu)){
   const identity=normalizeReportIdentity(match[0]);
   if(!allowed.includes(identity)&&allowed.some(term=>(' '+identity+' ').includes(' '+term+' ')))return true;
  }
- for(const match of text.matchAll(/\b[Pp][Rr][Oo][Jj][Ee][Tt]([ \t]*:[ \t]*|[ \t]+)[«"“]?[ \t]*([\p{L}\d][^\n\r:;,!?»"”]*)/gu)){
+ for(const match of text.matchAll(/\b(?:[Pp][Rr][Oo][Jj][Ee][Tt]|[Pp][Rr][Oo][Gg][Ee][Tt][Tt][Oo])([ \t]*:[ \t]*|[ \t]+)[«"“]?[ \t]*([\p{L}\d][^\n\r:;,!?»"”]*)/gu)){
+  // « rapport projet R.1 » names an Interreg deliverable, not another project.
+  if(/\brapport\s+$/i.test(text.slice(Math.max(0,match.index-10),match.index))&&/^R\.\d+\b/i.test(match[2]))continue;
   const label=match[2].split(/\.(?:\s+|$)/)[0];
   if(!match[1].includes(':')&&!/^[\p{Lu}\d]/u.test(label))continue;
   const name=normalizeReportIdentity(label).split(' ')[0];
-  if(identity(label)&&!generic.has(name)&&!projectReference(scope,label))return true;
+  if(identity(label)&&!generic.has(name)&&!projectReference(scope,'Projet '+label))return true;
  }
  return false;
 }
@@ -118,6 +127,49 @@ export function reportDatesInText(text:string){
  const pattern=new RegExp('(?<![a-z0-9])('+dateToken+')(?![a-z0-9])','gi');
  return [...new Set([...readable.matchAll(pattern)].map(match=>parseDate(match[1])).filter(Boolean))];
 }
+export function isReportStatement(title:string,text:string){
+ const heading=normalizeReportIdentity(title);
+ return /\breleves? (?:d interventions?|amo)\b/.test(heading)||
+  /\b(?:modele|exemple|archives?) (?:de |du |des )?(?:releve|compte rendu|rapport)\b/.test(heading)||
+  /\breleve d intervention relatif a la facture\b/.test(normalizeReportIdentity(text.slice(0,1800)));
+}
+
+/** Retain contiguous, explicitly headed project sections. The section includes
+ * its own qualifiers and actor. A rival in the same section remains a veto. */
+export function reportProjectPassages(scope:ReportSearchScope,title:string,text:string):string[]{
+ if(isReportStatement(title,text)||hasConflictingReportProject(scope,title))return [];
+ if(!hasConflictingReportProject(scope,text))return [text];
+ const aliases=identities([scope.project,...scope.terms]).map(normalizeReportIdentity);
+ const rivals=new Set((scope.otherTerms||[]).map(normalizeReportIdentity));
+ const sections:{own:boolean;start:number}[]=[];
+ for(const line of text.matchAll(/[^\n\r]+/g)){
+  if(line[0].length>160)continue;
+  const raw=line[0].trim().replace(/^(?:[#*•\-]+|\d{1,2}[.)])[ \t]+/,'');
+  const label=normalizeReportIdentity(raw.replace(/^(?:projet|progetto|project)\b[ \t]*(?:[:·–—-][ \t]*)?/i,''));
+  if(!label)continue;
+  const own=aliases.some(alias=>alias===label||alias.replace(/^projet /,'')===label);
+  const knownRival=rivals.has(label)||rivals.has('projet '+label);
+  if(own||knownRival||/^(?:projet|progetto|project)(?:[ \t]*[:·–—-][ \t]*|[ \t]+)[^.!?;:]{1,70}$/iu.test(raw)){
+   sections.push({own,start:line.index});
+  }
+ }
+ if(!sections.some(section=>section.own)||!sections.some(section=>!section.own))return [];
+ const preamble=text.slice(0,sections[0].start).trim();
+ // A common dated title is harmless. Instructions, attributed quotations and
+ // conditional/negative introductions cannot be dropped by splitting the file.
+ const ordinaryHeading=/^(?:(?:compte rendu|cr|proces verbal|reunion|comite|bilan|suivi)(?: (?:de|du|des|la|le|reunion|travail|technique|projets?|multi|multiprojets|pilotage|activite|comite|techniques?))*\s*)?(?:du |le )?(?:[0-9]{1,4}(?: [0-9]{1,4}){2})?$/;
+ if(preamble.length>320||preamble.split(/\r?\n/).some(line=>!ordinaryHeading.test(normalizeReportIdentity(line))))return [];
+ const outsidePeriod=(date:string)=>date<scope.start||date>scope.end;
+ if(reportDatesInText(preamble).some(outsidePeriod))return [];
+ const selected:string[]=[];
+ for(const [index,section] of sections.entries()){
+  if(!section.own)continue;
+  const block=text.slice(section.start,sections[index+1]?.start??text.length).trim();
+  if(!hasConflictingReportProject(scope,block)&&!reportDatesInText(block).some(outsidePeriod))selected.push(block);
+  if(selected.length===8)break;
+ }
+ return selected;
+}
 /** Both endpoint years must be visible. Neither the invoice date nor today's year supplies one. */
 export function explicitReportDateRanges(texts:string[]){
  const ranges:ReportDateRange[]=[],warnings:string[]=[];
@@ -149,9 +201,26 @@ export function suggestReportScope(draft:BillingDraft,context:BillingContext|nul
  const otherProjects=context?.markets.flatMap(m=>m.projects||[]).filter(p=>p.id!==project?.id)||[];
  const terms=identities(project?[project.name,project.code]:[draft.references.project||'']).filter(term=>!project||!otherProjects.some(other=>[other.name,other.code].some(alias=>normalizeReportIdentity(alias)===normalizeReportIdentity(term))));
  const projectLabel=terms[0]||'',warnings:string[]=[];
- const own=new Set(terms.map(normalizeReportIdentity));
+ if(projectLabel&&(!draft.references.projectId||project)){
+  const anchor={project:projectLabel,terms,start:'',end:'',intervention:''};
+  const knownOther=identities(otherProjects.flatMap(other=>[other.name,other.code])).filter(alias=>!terms.some(term=>normalizeReportIdentity(term)===normalizeReportIdentity(alias)));
+  const title=draft.title||'';
+  const ids=new Set<string>();
+  if(projectReference(anchor,title)&&!hasConflictingReportProject({...anchor,otherTerms:knownOther},title))
+   maritimeIds(title).forEach(id=>ids.add(id));
+  for(const reference of draft.references.additionalReferences||[]){
+   if(/^(?:code|reference|identifiant) (?:du )?projet(?: interreg)?$/.test(normalizeReportIdentity(reference.label)))
+    maritimeIds(reference.value).forEach(id=>ids.add(id));
+  }
+  if(ids.size===1){
+   const [id]=ids;
+   if(!knownOther.some(term=>maritimeIds(term).includes(id)))terms.push('IF Marittimo'+id,'IF Marittimo '+id);
+  }
+ }
+ const distinctTerms=identities(terms);
+ const own=new Set(distinctTerms.map(normalizeReportIdentity));
  const otherTerms=identities(otherProjects.flatMap(other=>[other.code,other.name])).filter(term=>!own.has(normalizeReportIdentity(term))).slice(0,40);
- const scope:ReportSearchScope={project:projectLabel,terms,...(otherTerms.length?{otherTerms}:{}),start:'',end:'',intervention:''};
+ const scope:ReportSearchScope={project:projectLabel,terms:distinctTerms,...(otherTerms.length?{otherTerms}:{}),start:'',end:'',intervention:''};
  if(!projectLabel)warnings.push('Choisissez un projet identifiable par son nom ou son code avant de rechercher les rapports.');
  const details=draft.details,periods=report?report.periods:documentPeriods(details);
  const customPeriod=report?.customPeriod??details?.customPeriod??'';
@@ -229,15 +298,15 @@ export function sourceInReportScope(scope:ReportSearchScope,source:Pick<ReportSo
 
 /** A specific subject can document a topic even when the reply is empty or brief. */
 export function reportSubjectHasWorkTopic(title:string){
- return /\b(?:crf|c1n|copil|cotech|compte rendu(?: financier)?|comptes rendus(?: financiers)?|rapport(?: financier| d avancement)|rendicontazion[ei]|giustificativ[io]|certificateur|certificatore|dossier administratif|pieces justificatives|demande de paiement|domanda di pagamento|jems|synergie|comite de pilotage|comite technique|comitato|verbale|documentazione amministrativa|controle de premier niveau|controllo di primo livello|regularisation|regolarizzazione)\b/.test(normalizeReportIdentity(title));
+ return /\b(?:crf|c1n|copil|cotech|compte rendu(?: financier)?|comptes rendus(?: financiers)?|rapports? (?:financiers?|d avancement|partenaires?|projet)|(?:rp|r) \d+|partner report|project report|rapporto (?:partner|di progetto)|rendicontazion[ei]|giustificativ[io]|certificateur|certificatore|dossier administratif|pieces justificatives|demande de paiement|domanda di pagamento|jems|synergie|comite de pilotage|comite technique|comitato|verbale|documentazione amministrativa|controle de premier niveau|controllo di primo livello|regularisation|regolarizzazione)\b/.test(normalizeReportIdentity(title));
 }
 
 /** Prioritize likely work excerpts. Only the server can verify an action. */
 export function reportActivityScore(text:string){
- const completed=/\b(?:transmis|transmise|envoye|envoyee|depose|deposee|saisi|saisie|regularise|regularisee|formalise|formalisee|verifie|verifiee|controle|controlee|finalise|finalisee|redige|redigee|corrige|corrigee|realise|realisee|echange|echanges|tenue|tenu|effectue|effectuee|traite|traitee|pris en compte|mis a jour)\b/;
- const sending=/\b(?:je vous|nous vous) (?:transmets|transmettons|envoie|envoyons|joins|adressons)\b/;
- const work=/\b(?:crf|c1n|copil|cotech|certificateur|compte rendu|comptes rendus|dossier|piece|pieces|rapport|rapports|declaration|reunion|certification|controle|justificatifs|livrable)\b/;
- const pending=/\b(?:pas encore|n a pas|n avons pas|reste a|a faire|en attente|merci de|veuillez|sera|seront|demain|prochainement|prevu|prevoit)\b/;
+ const completed=/\b(?:transmis|transmise|envoye|envoyee|depose|deposee|saisi|saisie|regularise|regularisee|formalise|formalisee|verifie|verifiee|controle|controlee|finalise|finalisee|redige|redigee|corrige|corrigee|realise|realisee|echange|echanges|tenue|tenu|effectue|effectuee|traite|traitee|pris en compte|mis a jour|animee?s?|participe|preparee?s?|redigee?s?|coordonne(?:e|es|s)?|trasmess[oaie]|inviat[oaie]|redatt[oaie]|partecipato|animat[oaie]|coordinat[oaie]|organizzat[oaie]|svolt[oaie]|verificat[oaie])\b/;
+ const sending=/\b(?:(?:je vous|nous vous) (?:transmets|transmettons|envoie|envoyons|joins|adressons)|(?:vi |le )?(?:trasmetto|trasmettiamo|inoltriamo))\b/;
+ const work=/\b(?:crf|c1n|copil|cotech|certificateur|compte rendu|comptes rendus|dossier|piece|pieces|rapport|rapports|declaration|reunions?|comites?|certification|controle|justificatifs|livrable|comitato|riunion[ei]|verbale|rapporto|rendiconto|giustificativi)\b/;
+ const pending=/\b(?:pas|aucun|aucune|annulee?s?|reste a|a faire|en attente|merci de|veuillez|sera|seront|demain|prochainement|prevue?s?|prevoit|non|da fare|in attesa|previst[oaie]|annullat[oaie]|domani|sara|saranno)\b/;
  let score=0;
  for(const line of text.split(/\r?\n|[.!?;]\s+/)){
   const phrase=normalizeReportIdentity(line);

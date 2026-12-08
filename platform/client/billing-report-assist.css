@@ -54,3 +54,15 @@
  .bill-report-mailbox .bill-icon-button,.bill-report-source .bill-report-source-trigger{min-width:44px}
  .bill-app .bill-report-proposal-actions>.bill-icon-button{min-width:44px;min-height:44px}
 }
+.bill-report-drive-trigger{max-width:100%;overflow-wrap:anywhere}
+.bill-report-drive-trigger svg{flex:none;color:var(--bill-accent)}
+.bill-report-drive-dialog{width:min(430px,calc(100vw - 32px));max-height:min(74vh,610px);padding:0;overflow:auto}
+.bill-report-drive-body{display:grid;justify-items:start;gap:8px;padding:16px;min-width:0}
+.bill-report-drive-body p{margin:0}
+.bill-report-drive-buttons,.bill-report-drive-path{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bill-report-drive-path{color:var(--bill-muted);font-size:12px;overflow-wrap:anywhere}
+.bill-report-drive-list{width:100%;max-height:250px;overflow:auto;list-style:none;padding:0;margin:0}
+.bill-report-drive-list button{display:flex;align-items:center;gap:8px;text-align:start;width:100%;background:var(--bill-raised);color:var(--bill-ink);padding:9px;border-radius:8px;border:0}
+.bill-report-drive-list button:hover,.bill-report-drive-list button:focus-visible{background:var(--bill-accent-soft)}
+.bill-report-drive-list button span{flex:1;min-width:0;overflow-wrap:anywhere}
+.bill-report-drive-list svg{flex:none;color:var(--bill-accent)}

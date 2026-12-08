@@ -22,6 +22,8 @@ export interface ReportSource {
  projectEvidence?:ReportProjectEvidence;
  sender?:string;
  sentAt?:string;
+ /** Names for looking up files within the linked folder; never sent to the model. */
+ fileHints?:string[];
 }
 
 export interface ReportSuggestion {

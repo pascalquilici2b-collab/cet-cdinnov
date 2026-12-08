@@ -31,7 +31,7 @@ test('completed quotes are traced to exact scoped sources; one genuine item is e
 test('nominalized proven activities remain unchecked; requested recurring CRF/dossier/C1N themes never become completed work',()=>{
  assert.deepEqual(decode([claim('Préparation et transmission du dossier CRF',mail)],[mail]),[{text:'Préparation et transmission du dossier CRF',sourceIds:[mail.id],confirmed:false}]);
  const request={...mail,text:'Merci de préparer le dossier CRF et le dossier C1N du projet ASTER.',direction:'received'};
- for(const text of ['Préparation du dossier CRF','Suivi du dossier C1N'])assert.deepEqual(decode([claim(text,request)],[request]),[{text,sourceIds:[request.id],confirmed:false}]);
+ for(const text of ['Préparation du dossier CRF','Suivi du dossier C1N'])assert.deepEqual(decode([claim(text,request)],[request]),[]);
  for(const text of ['Validation du dossier CRF','Préparation du budget secret','Dossier CRF terminé et approuvé','Réunion effectuée avec le client'])assert.deepEqual(decode([claim(text,request)],[request]),[]);
 });
 
@@ -40,7 +40,7 @@ test('received correspondents do not establish CDInnov authorship; explicit ackn
  assert.deepEqual(decode([claim(undefined,received)],[received]),[]);
  const acknowledged={...received,text:'Transmission du dossier CRF effectuée par CDInnov.'};
  assert.deepEqual(decode([claim(acknowledged.text,acknowledged)],[acknowledged]),[{text:acknowledged.text,sourceIds:[acknowledged.id],confirmed:true}]);
- const colleague={...mail,direction:'received'};assert.equal(decode([claim('Préparation et transmission du dossier CRF',colleague)],[colleague])[0].confirmed,false);
+ const colleague={...mail,direction:'received'};assert.deepEqual(decode([claim('Préparation et transmission du dossier CRF',colleague)],[colleague]),[]);
 });
 
 test('negative, future, question and uncertain evidence cannot be preselected',()=>{
@@ -166,7 +166,7 @@ test('indirect project context is projected separately from activity evidence an
  assert.deepEqual(decode([claim('Projet ASTER',source,{evidence:[{sourceId:source.id,quote:'Projet ASTER'}]})],[source]),[],'Project context cannot replace a verbatim activity quote');
  const request={...source,kind:'mail',direction:'received',text:'Merci de préparer le dossier CRF.'};
  assert.deepEqual(decode([claim('Dossier CRF transmis.',request)],[request]),[]);
- assert.deepEqual(decode([claim('Préparation du dossier CRF',request)],[request]),[{text:'Préparation du dossier CRF',sourceIds:[request.id],confirmed:false}]);
+ assert.deepEqual(decode([claim('Préparation du dossier CRF',request)],[request]),[]);
 });
 
 test('indirect evidence cannot hide another project, a mismatched reference, outside dates or malicious metadata',async()=>{
@@ -272,4 +272,14 @@ test('real Worker endpoint checks facturier session and origin and writes no bus
   const draft=await call({body:JSON.stringify({scope:leadScope,sources:leadSources33.slice(0,30)})});assert.equal(draft.status,200);const draftBody=await draft.json();assert.deepEqual(draftBody.suggestions,[]);assert.equal(draftBody.leads.length,6);assert.deepEqual(draftBody.diagnostics,{mode:'leads',reason:'model_empty',sources:30,modelAccepted:0,evidenceAccepted:0,leadsAccepted:6});assert.equal(captured.length,5);
   assert.deepEqual(await ctx.db.prepare("SELECT payload,version FROM app_portal_workspace WHERE id='shared'").first(),before);assert.equal((await ctx.db.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'billing_%'").first()).n,0);
  }finally{await ctx.worker.dispose();}
+});
+
+test('one valid model answer is completed by a separate grounded governance action without another model call',async()=>{
+ const committee={...file,id:'file:committee',text:'CDInnov a animé le COPIL du 13/10/2026 à Bastia.'};
+ const {response,calls}=await endpoint({scope,sources:[file,committee]},{output:{response:{suggestions:[claim()]}}});
+ assert.equal(calls.length,1);assert.deepEqual(response.suggestions,[
+  {text:file.text.split('\n')[1],sourceIds:[file.id],confirmed:true},
+  {text:'Animation du COPIL du 13/10/2026 à Bastia',sourceIds:[committee.id],confirmed:false},
+ ]);
+ assert.equal(response.diagnostics.modelAccepted,1);assert.equal(response.diagnostics.evidenceAccepted,1);
 });
