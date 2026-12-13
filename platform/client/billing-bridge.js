@@ -3,8 +3,8 @@ let billingMode='modern',billingModulePromise=null,billingMounted=null,billingTr
 function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=true;}
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
-  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=releves-semestre-20261208';document.head.append(link);}
-  return billingModulePromise ||= import('./platform/billing.js?v=releves-semestre-20261208').catch(error=>{billingModulePromise=null;throw error;});
+  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=actions-20261213';document.head.append(link);}
+  return billingModulePromise ||= import('./platform/billing.js?v=actions-20261213').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
 function billingForget(){
@@ -26,7 +26,7 @@ function renderBillingWorkspace(){
     billingMounted=module.mountBilling(element,billingWorkspaceProps());
   }).catch(()=>{
     if(!active())return;
-    element.innerHTML='<div class="card card-pad" role="alert">Le chargement de la facturation a échoué. <button type="button" class="btn btn-ghost" onclick="billingForget();render()">Réessayer</button></div>';
+    element.innerHTML='<div class="card card-pad" role="alert">Le chargement de la facturation a échoué. <button type="button" class="btn btn-ghost" onclick="billingForget();render()">' + ic('refresh') + ' Réessayer</button></div>';
   });
 }
 function billingWorkspaceProps(){

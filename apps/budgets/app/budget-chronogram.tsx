@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, type Dispatch, type SetStateAction, type FormEvent } from "react";
-import { Check } from "lucide-react";
+import { Check, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -90,10 +90,10 @@ export default function BudgetChronogram({workspace:ws,setWorkspace:setWs,projec
           </>}
         </div>
         {error&&<p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
-        <DialogFooter><Button type="button" variant="outline" onClick={()=>setEdit(null)}>Annuler</Button><Button type="submit"><Check/>Enregistrer</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="outline" onClick={()=>setEdit(null)}><X aria-hidden="true"/>Annuler</Button><Button type="submit"><Check/>Enregistrer</Button></DialogFooter>
       </form>}
     </DialogContent></Dialog>
     {accountTarget&&<AccountSuggestions workspace={ws} setWorkspace={setWs} project={project} target={accountTarget} onClose={()=>setAccountTarget(null)}/>}
-    <Dialog open={!!removal} onOpenChange={v=>!v&&setRemoval(null)}><DialogContent><DialogHeader><DialogTitle>Confirmer la suppression</DialogTitle><DialogDescription>{removal?.kind==="line"?"La ligne et ses "+(lines.find(b=>b.id===removal.lineId)?.subExpenses.length||0)+" sous-ligne(s) seront supprimées. Les dépenses, engagements et paiements liés seront conservés comme dépenses libres.":removal?.kind==="sub"?"Cette sous-ligne sera supprimée. Le montant et la répartition de la ligne mère seront conservés.":"Cette dépense et toutes ses échéances de paiement seront supprimées."}</DialogDescription></DialogHeader><p className="font-medium">{removal?.kind==="line"?lines.find(b=>b.id===removal.lineId)?.description:removal?.kind==="sub"?lines.find(b=>b.id===removal.lineId)?.subExpenses.find(s=>s.id===removal.subId)?.label:expenses.find(e=>e.id===removal?.expenseId)?.label}</p><DialogFooter><Button variant="outline" onClick={()=>setRemoval(null)}>Annuler</Button><Button variant="destructive" onClick={()=>{if(removal)setWs(w=>removeBudgetItem(w,project.id,removal));setRemoval(null)}}>Confirmer la suppression</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={!!removal} onOpenChange={v=>!v&&setRemoval(null)}><DialogContent><DialogHeader><DialogTitle>Confirmer la suppression</DialogTitle><DialogDescription>{removal?.kind==="line"?"La ligne et ses "+(lines.find(b=>b.id===removal.lineId)?.subExpenses.length||0)+" sous-ligne(s) seront supprimées. Les dépenses, engagements et paiements liés seront conservés comme dépenses libres.":removal?.kind==="sub"?"Cette sous-ligne sera supprimée. Le montant et la répartition de la ligne mère seront conservés.":"Cette dépense et toutes ses échéances de paiement seront supprimées."}</DialogDescription></DialogHeader><p className="font-medium">{removal?.kind==="line"?lines.find(b=>b.id===removal.lineId)?.description:removal?.kind==="sub"?lines.find(b=>b.id===removal.lineId)?.subExpenses.find(s=>s.id===removal.subId)?.label:expenses.find(e=>e.id===removal?.expenseId)?.label}</p><DialogFooter><Button variant="outline" onClick={()=>setRemoval(null)}><X aria-hidden="true"/>Annuler</Button><Button variant="destructive" onClick={()=>{if(removal)setWs(w=>removeBudgetItem(w,project.id,removal));setRemoval(null)}}><Trash2 aria-hidden="true"/>Confirmer la suppression</Button></DialogFooter></DialogContent></Dialog>
   </fieldset>;
 }

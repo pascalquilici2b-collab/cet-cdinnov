@@ -47,7 +47,7 @@ export function EngagementTracking({transport,onOpen,initialTab='orders',onTabCh
    <div><span>Disponible HT</span><strong data-over={available!==null&&available<0}>{!data||available===null?'—':money(available)}</strong>{totals.pending&&<small>Provisoire</small>}</div>
   </>}</div>
   <div className="bill-engagement-tools"><label className="bill-search"><Search size={16}/><input placeholder="Client, projet ou référence…" aria-label="Rechercher un engagement" value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button type="button" aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={15}/></button>}</label><select aria-label="Client des engagements" value={client} onChange={e=>setClient(e.target.value)}><option value="">Tous les clients</option>{clients.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></div>
-  {error&&<div role="alert" className="bill-engagement-error"><AlertCircle size={17}/><span>{error}</span><button type="button" disabled={loading} onClick={()=>refresh(n=>n+1)}>Réessayer</button></div>}
+  {error&&<div role="alert" className="bill-engagement-error"><AlertCircle size={17}/><span>{error}</span><button type="button" disabled={loading} onClick={()=>refresh(n=>n+1)}><RefreshCw size={15} aria-hidden="true"/> Réessayer</button></div>}
   <div id={panelId} role="tabpanel" aria-labelledby={panelId+'-'+tab} aria-busy={loading}>
    {!data&&loading?<div className="bill-engagement-loading" role="status"><BrandMark/>Chargement des engagements…</div>:data&&<>
     {loading&&<p className="bill-engagement-refreshing" role="status">Actualisation du suivi…</p>}

@@ -7,3 +7,5 @@
 .rh-pdf-message{padding:24px 12px;text-align:center;font-size:13px;color:var(--rh-muted,#667085)}.rh-pdf-message p{margin-bottom:12px}
 .rh-pdf-text{padding:10px 13px;border-top:1px solid var(--rh-line,#dfe3e8);background:var(--rh-panel,#fff);font-size:12px;color:var(--rh-muted,#667085)}.rh-pdf-text summary{cursor:pointer}.rh-pdf-text>div{padding-top:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;line-height:1.6;color:var(--rh-ink,#1d1d1f)}
 @media(max-width:650px){.rh-pdf-viewport{height:55vh;min-height:260px}.rh-pdf-toolbar{flex-wrap:wrap}}
+
+.rh-pdf-message button,.rh-pdf-toolbar button{display:inline-flex;align-items:center;justify-content:center;gap:6px}

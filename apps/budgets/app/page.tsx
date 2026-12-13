@@ -5,8 +5,7 @@ import {csvCell} from '../../../platform/csv-export';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, CalendarRange, CircleEuro, FileDown, FolderKanban, LayoutDashboard,
-  Plus, Upload, ReceiptText, Save, Settings, AlertTriangle, Check, Trash2, FileSpreadsheet
-} from "lucide-react";
+  Plus, Upload, ReceiptText, Save, Settings, AlertTriangle, Check, Trash2, FileSpreadsheet, RefreshCw, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -150,7 +149,7 @@ export default function Home({storage=localStorageApi, embedded=false,openClient
         {view==="dashboard"&&<div className="annual-year-choice"><Select value={String(year)} onValueChange={v=>setYear(Number(v))}><SelectTrigger aria-label="Année du budget" className="w-[110px] bg-white"><SelectValue/></SelectTrigger><SelectContent>{years.map(y=><SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent></Select></div>}
       </div>}
       <div className="workspace-content">
-        {saveState==="erreur"&&<div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm"><span>{saveError||"Impossible de charger vos données. Les modifications sont désactivées."}</span><div className="flex flex-wrap gap-2">{loaded&&<Button variant="outline" onClick={()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(ws,null,2)],{type:"application/json"}));a.download="budgets-projets-sauvegarde.json";a.click();URL.revokeObjectURL(a.href)}}>Télécharger ma copie</Button>}<Button variant="outline" onClick={()=>loaded?setWs(w=>({...w})):window.location.reload()}>Réessayer</Button>{loaded&&<Button variant="outline" onClick={()=>{if(window.confirm("Recharger la version partagée ? Téléchargez d’abord votre copie pour conserver vos modifications non enregistrées."))window.location.reload()}}>Recharger</Button>}</div></div>}
+        {saveState==="erreur"&&<div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm"><span>{saveError||"Impossible de charger vos données. Les modifications sont désactivées."}</span><div className="flex flex-wrap gap-2">{loaded&&<Button variant="outline" onClick={()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(ws,null,2)],{type:"application/json"}));a.download="budgets-projets-sauvegarde.json";a.click();URL.revokeObjectURL(a.href)}}><FileDown aria-hidden="true"/>Télécharger ma copie</Button>}<Button variant="outline" onClick={()=>loaded?setWs(w=>({...w})):window.location.reload()}><RefreshCw aria-hidden="true"/>Réessayer</Button>{loaded&&<Button variant="outline" onClick={()=>{if(window.confirm("Recharger la version partagée ? Téléchargez d’abord votre copie pour conserver vos modifications non enregistrées."))window.location.reload()}}><RotateCcw aria-hidden="true"/>Recharger</Button>}</div></div>}
 
         {project&&<TabsContent value="dashboard" className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -182,7 +181,7 @@ export default function Home({storage=localStorageApi, embedded=false,openClient
     {loaded&&<ClientDirectory workspace={ws} onChange={clients=>setWs(w=>({...w,demo:false,clients}))} open={clientOpen} onOpenChange={setClientOpen} shared={embedded}/>}
     <Dialog open={projectOpen} onOpenChange={setProjectOpen}><DialogContent className="sm:max-w-2xl"><form onSubmit={addProject} className="min-w-0">
       <DialogHeader><DialogTitle>Créer un projet manuellement</DialogTitle><DialogDescription>Les informations de ce projet sont propres à l’outil budgets.</DialogDescription></DialogHeader>
-      <Button className="mt-4" type="button" variant="outline" onClick={()=>{setProjectOpen(false);setImportNew(true);setImportOpen(true)}}>Importer un budget JEMS à la place</Button>
+      <Button className="mt-4" type="button" variant="outline" onClick={()=>{setProjectOpen(false);setImportNew(true);setImportOpen(true)}}><Upload aria-hidden="true"/>Importer un budget JEMS à la place</Button>
       <div className="project-form-grid py-5">
         <label className="budget-field"><span>Client</span><select name="clientId" required className="h-10 w-full min-w-0 rounded-lg border bg-white px-3">{ws.clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <Field label="Acronyme" name="acronym" required/>
@@ -190,7 +189,7 @@ export default function Home({storage=localStorageApi, embedded=false,openClient
         <div className="grid min-w-0 gap-4 sm:col-span-2 sm:grid-cols-3"><ProjectDatesFields/></div>
         <Field label="Budget éligible partenaire" name="budget" type="number" min={0} step="0.01"/>
         <Field label="Taux FEDER (%)" name="federRate" type="number" defaultValue={80} min={0} step="0.01"/>
-      </div><DialogFooter><Button type="submit">Créer le projet</Button></DialogFooter>
+      </div><DialogFooter><Button type="submit"><Plus aria-hidden="true"/>Créer le projet</Button></DialogFooter>
     </form></DialogContent></Dialog>
   </Tabs>
 }

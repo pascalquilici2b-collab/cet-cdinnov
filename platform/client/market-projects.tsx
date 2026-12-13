@@ -2,7 +2,7 @@ import {ActivityBadge} from './activity-select';
 import {projectActivity} from '../project-activity';
 import {defaultFundingProgrammes} from '../billing-domain';
 import {useState} from 'react';
-import {FolderKanban,FileCheck2,Plus,Pencil,Archive,Check,Link2,ArrowUpRight} from 'lucide-react';
+import {FolderKanban,FileCheck2,Plus,Pencil,Archive,Check,Link2,ArrowUpRight,Paperclip} from 'lucide-react';
 import type {Market,MarketsSnapshot} from './markets-contracts';
 import {money} from '../../marches/domain.mjs';
 
@@ -56,7 +56,7 @@ export function Projects({s,m}:{s:MarketsSnapshot;m:Market}){
     </div>}
    </section>;
   })}
-  {!!projects.length&&<button type="button" className="mk-secondary" data-tab="documents">Ajouter une pièce au marché</button>}
+  {!!projects.length&&<button type="button" className="mk-secondary" data-tab="documents"><Paperclip size={15} aria-hidden="true"/> Ajouter une pièce au marché</button>}
  {!!m.linkedEngagements?.length&&<section className="mk-linked-engagements"><h4><FileCheck2 size={18}/> Engagements reçus</h4>{m.linkedEngagements.map(e=><div className="mk-linked-engagement" key={e.documentId}><div><strong>{e.reference||e.quoteNumber}</strong><small>{[e.project,e.kind==='order'?'Bon de commande':'Devis signé',e.client].filter(Boolean).join(' · ')}</small></div><span>{e.amountMinor==null?'Montant non renseigné':money(e.amountMinor)}</span><button type="button" data-engagement-file={e.documentId} title={e.filename}><FileCheck2 size={16}/>Voir la pièce</button></div>)}</section>}
  </section>;
 }

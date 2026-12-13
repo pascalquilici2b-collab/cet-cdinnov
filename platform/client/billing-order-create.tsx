@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {FileCheck2,Plus,Sparkles,X} from 'lucide-react';
+import {FileCheck2,Plus,Sparkles,X,NotebookPen} from 'lucide-react';
 import {minor} from '../../marches/domain.mjs';
 import type {BillingContextOrder,BillingOrderInput,BillingTransport} from '../billing-contracts';
 import {Field} from './billing-fields';
@@ -106,7 +106,7 @@ export function OrderCreate({target,transport,onCreated,onClose}:{target:OrderTa
       <Field label="Montant HT (€)"><input inputMode="decimal" maxLength={20} value={fields.amount} onChange={e=>update('amount',e.target.value)}/></Field>
      </div>
      <details className="bill-extra-fields" open={fields.serviceCode||fields.engagement||fields.otherReference?true:undefined}>
-      <summary>Références complémentaires et notes</summary>
+      <summary><NotebookPen size={15} aria-hidden="true"/> Références complémentaires et notes</summary>
       <div className="bill-fields">
        <Field label="Service / n° de service"><input maxLength={300} value={fields.serviceCode} onChange={e=>update('serviceCode',e.target.value)}/></Field>
        <Field label="N° d’engagement"><input maxLength={300} value={fields.engagement} onChange={e=>update('engagement',e.target.value)}/></Field>
@@ -118,7 +118,7 @@ export function OrderCreate({target,transport,onCreated,onClose}:{target:OrderTa
    </div>
    {error&&<p className="bill-order-create-error" role="alert">{error}</p>}
    <footer className="bill-support-actions">
-    <button type="button" className="bill-button" disabled={pending==='saving'} onClick={onClose}>Annuler</button>
+    <button type="button" className="bill-button" disabled={pending==='saving'} onClick={onClose}><X size={15} aria-hidden="true"/> Annuler</button>
     <button type="submit" className="bill-button bill-button-primary" disabled={!!pending}><Plus size={17}/>{pending==='saving'?'Enregistrement…':'Ajouter et rattacher'}</button>
    </footer>
   </form>

@@ -16,7 +16,8 @@ process.env.MARCHES_TEST_WORKER = join(root, '.build', 'entry.mjs');
 process.env.MARCHES_TEST_COMPATIBILITY_DATE = '2026-06-09';
 
 const test = await testEnvironment();
-const fixture = dashboardFixture(test.accounts, '2026-10-18');
+const accountant = 'boulanger.albert@cdinnov.com';
+const fixture = dashboardFixture({...test.accounts, [accountant]: {...test.accounts[users[0]], name: 'Comptabilité test'}}, '2026-10-18');
 const portrait = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVwQAAAAASUVORK5CYII=';
 for (const [index, person] of fixture.salaries.entries()) {
   person.photo = index < 2 ? portrait : null;
@@ -46,13 +47,20 @@ const cors = {'Access-Control-Allow-Origin': '*'};
 const html = (await readFile(join(root, 'index.html'), 'utf8')).replace('\nbootAuth();', () => `
 budgetsObserveClients=()=>{};
 facturxWarmLogin=()=>{};
-notify=()=>{throw Error('External notifications disabled')};
 bootAuth();`);
 const mime = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png'};
 const apiErrors = [];
+const notifications = [];
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/notify') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      notifications.push(JSON.parse(Buffer.concat(chunks).toString()));
+      res.writeHead(200, {'Content-Type':'application/json'}).end('{"ok":true}');
+      return;
+    }
     if (/^\/(api\/v1|budgets|files)\//.test(url.pathname)) {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -134,6 +142,24 @@ try {
   await page.locator('#financeRoot').getByRole('button', {name: 'Créer une note de frais', exact: true}).click();
   const editor = page.locator('[data-react-editor="expense"]');
   await editor.waitFor();
+  const status = editor.getByRole('combobox', {name: 'Statut', exact: true});
+  await status.locator('.expense-status.is-draft svg').waitFor();
+  await status.click();
+  const colors = new Set();
+  for (const label of ['Brouillon', 'Envoyé']) {
+    const icon = page.getByRole('option', {name: label, exact: true}).locator('.expense-status svg');
+    await icon.waitFor();
+    colors.add(await icon.evaluate(node => getComputedStyle(node).color));
+  }
+  assert.equal(colors.size, 2);
+  await page.getByRole('option', {name: 'Brouillon', exact: true}).press('ArrowDown');
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Envoyé');
+  await page.keyboard.press('Enter');
+  await status.locator('.expense-status.is-sent').waitFor();
+  assert.equal(await editor.locator('#nfStatut').inputValue(), 'Envoyé');
+  await status.click();
+  await page.getByRole('option', {name: 'Brouillon', exact: true}).click();
+  assert.equal(await editor.locator('#nfStatut').inputValue(), 'Brouillon');
   const subject = 'Mission de vérification fictive';
   const subjectField = editor.locator('#nfObjet');
   await subjectField.fill(subject);
@@ -142,7 +168,9 @@ try {
   await employee.click();
   const alex = page.getByRole('option', {name: 'Alex Consultant', exact: true});
   assert.equal(await alex.locator('img').getAttribute('src'), portrait);
-  assert.equal(await page.getByRole('option', {name: 'Robin Projet', exact: true}).locator('.finance-person-avatar').textContent(), 'RP');
+  const initials = page.getByRole('option', {name: 'Robin Projet', exact: true}).locator('.finance-person-avatar');
+  await initials.filter({hasText: 'RP'}).waitFor();
+  assert.equal(await initials.textContent(), 'RP');
   await alex.click();
   assert.match(await employee.innerText(), /Alex Consultant/);
   await employee.locator('img').waitFor();
@@ -295,11 +323,18 @@ try {
   const mobileEditor = mobile.locator('[data-react-editor="expense"]');
   await mobile.getByRole('button', {name: 'N°' + saved.numero, exact: true}).click();
   assert.equal(await mobileEditor.locator('#nfObjet').inputValue(), subject);
+  await mobileEditor.getByRole('combobox', {name: 'Statut', exact: true}).click();
+  await mobile.getByRole('option', {name: 'Envoyé', exact: true}).locator('.expense-status svg').waitFor();
+  assert.equal(await mobile.getByRole('option', {name: 'Payée', exact: true}).count(), 0);
+  await mobile.keyboard.press('Escape');
+  assert.equal(await mobileEditor.locator('#nfStatut').inputValue(), 'Brouillon');
   assert.match(await mobileEditor.locator('.finance-locked-person').innerText(), /Alex Consultant/);
   await mobileEditor.locator('.finance-locked-person img').waitFor();
   assert.equal(await mobileEditor.getByRole('combobox', {name: 'Salarié', exact: true}).count(), 0);
   assert.doesNotMatch(await mobileEditor.innerText(), /Matricule/i);
-  assert.deepEqual(await mobileEditor.getByRole('list', {name: 'Projets sélectionnés'}).locator('li span').allTextContents(), ['Projet Boréal', 'Projet Austral']);
+  const savedProjects = mobileEditor.getByRole('list', {name: 'Projets sélectionnés'}).locator('li span');
+  await savedProjects.nth(1).waitFor();
+  assert.deepEqual(await savedProjects.allTextContents(), ['Projet Boréal', 'Projet Austral']);
   assert.equal(await mobileEditor.locator('#nfl-stop-2-0').inputValue(), 'Furiani');
   assert.equal(await mobileEditor.locator('#nfl-stop-2-1').inputValue(), 'Borgo');
   assert.equal(await mobileEditor.locator('#nfl-ar-2').isChecked(), true);
@@ -393,6 +428,45 @@ try {
   assert.deepEqual(apiErrors, []);
   console.log('OK Mobile consultant: personal portrait, persisted projects, unchanged edit, archived project from a historical note');
   console.log('OK Mobile mileage: imported route and entered total after reload and in PDF, with legacy itineraries readable');
+
+  assert.deepEqual(notifications, []);
+  const accounting = await openSession(accountant, 1440);
+  async function saveExpense(status) {
+    await accounting.getByRole('button', {name: 'N°12', exact: true}).click();
+    const editor = accounting.locator('[data-react-editor="expense"]');
+    if (status) {
+      await editor.getByRole('combobox', {name: 'Statut', exact: true}).click();
+      const choice = accounting.getByRole('option', {name: status, exact: true});
+      if (status === 'Payée') await choice.locator('.expense-status.is-paid svg').waitFor();
+      await choice.click();
+      if (status === 'Brouillon') await editor.locator('#nfAvance').fill('10');
+    }
+    await editor.getByRole('button', {name: 'Enregistrer', exact: true}).click();
+    await editor.waitFor({state: 'detached'});
+    assert.ok(await accounting.evaluate(() => cloudPush()));
+  }
+  await saveExpense('Brouillon');
+  assert.deepEqual(notifications, []);
+  const submitted = accounting.waitForResponse(r => r.url().endsWith('/notify'));
+  await saveExpense('Envoyé');
+  await submitted;
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0].subject, /N°12 envoyée/);
+  assert.equal(notifications[0].to, undefined);
+  await saveExpense();
+  const paid = accounting.waitForResponse(r => r.url().endsWith('/notify'));
+  await saveExpense('Payée');
+  await paid;
+  await saveExpense();
+  assert.equal(notifications.length, 2);
+  assert.equal(notifications[1].to, users[1]);
+  assert.match(notifications[1].subject, /N°12 payée — 126,36 €/);
+  assert.match(notifications[1].html, /N°12.*126,36 €.*a été <b>payée/);
+  assert.match(notifications[1].html, /Net remboursé.*116,36 €/);
+  assert.doesNotMatch(notifications[1].html, /déposé|envoyé/);
+  assert.deepEqual(apiErrors, []);
+  assert.deepEqual(errors, []);
+  console.log('OK Expense notifications: one submission, one payment to the employee, no repeats on unchanged saves');
 } catch (error) {
   if (apiErrors.length) console.error(apiErrors);
   throw error;

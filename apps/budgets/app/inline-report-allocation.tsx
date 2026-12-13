@@ -1,6 +1,6 @@
 "use client";
 import {useState} from "react";
-import {Check,Pencil,X} from "lucide-react";
+import {Check,Pencil,X, RotateCcw } from "lucide-react";
 import {currency,round,sum,type Workspace} from "@/lib/budget-model";
 import {applyInlineAllocation} from "@/lib/inline-report-allocation";
 import {allocateReportExpense,proposeReportAllocation,reportAllocationOptions} from "@/lib/partner-reports";
@@ -43,7 +43,7 @@ export default function InlineReportAllocation({workspace,reportId,expenseId,dis
       {status.allocations.length>0&&!status.complete&&<small>Reste à affecter : {currency(status.unassigned)}</small>}
       {!choices.length&&<small>Aucune ligne disponible dans cette catégorie.</small>}
     </>}
-    {status.needsReview&&<div role="alert"><small>Répartition à revoir.</small><button disabled={disabled} onClick={()=>onSave(allocateReportExpense(workspace,reportId,expenseId,[]))}>Réinitialiser la répartition</button></div>}
+    {status.needsReview&&<div role="alert"><small>Répartition à revoir.</small><button disabled={disabled} onClick={()=>onSave(allocateReportExpense(workspace,reportId,expenseId,[]))}><RotateCcw className="mr-1 inline-block align-middle" size={14} aria-hidden="true"/>Réinitialiser la répartition</button></div>}
     {error&&<small className="inline-allocation-error" role="alert">{error}</small>}
   </div>;
 }

@@ -84,6 +84,12 @@
   box-shadow:none;min-height:44px;border-radius:8px;font-weight:400!important;font-size:14px;
 }
 .bill-app .bill-button {padding:11px 16px}
+.bill-app :is(button,summary)>svg.lucide[aria-hidden="true"] {vertical-align:-.18em;flex:none}
+.bill-app .bill-pagination button {display:inline-flex;align-items:center;justify-content:center;gap:4px}
+@media(max-width:480px) {
+  .bill-app .bill-pagination>div {flex-wrap:wrap;justify-content:center}
+  .bill-app .bill-pagination button {padding-inline:6px;font-size:13px}
+}
 .bill-app .bill-button:hover:not(:disabled),.bill-app .bill-pagination button:hover:not(:disabled) {
   background:var(--bill-bg);border-color:var(--bill-line);
 }
@@ -238,7 +244,7 @@
 @media(max-width:600px) {
   .bill-primary-tabs {width:100%;justify-content:flex-start;flex-wrap:wrap;gap:2px}
   .bill-primary-tabs>button {padding:10px 8px;font-size:13px;gap:5px}
-  .bill-primary-tabs>button svg {display:none}
+  .bill-primary-tabs>button svg {width:15px;height:15px;flex:none}
   .bill-nav-tools {width:100%;justify-content:space-between;gap:8px}
   .bill-nav-tools>.bill-settings-tab {font-size:13px;padding-inline:8px}
   .bill-shortcuts {flex-basis:100%;grid-template-columns:repeat(3,minmax(0,1fr))}

@@ -1,3 +1,4 @@
+import {ChevronLeft,ChevronRight,FileText,Minus,Plus,RefreshCw} from 'lucide-react';
 import {useEffect,useRef,useState} from 'react';
 import './rh-pdf-preview.css';
 
@@ -49,12 +50,12 @@ export function RhPDFPreview({blob,title='Bulletin original',onReady}:{blob:Blob
  const turn=(delta:number)=>{setPage(n=>Math.max(1,Math.min(pdf?.numPages||1,n+delta)));viewport.current?.scrollTo({top:0,left:0});};
  return <section className="rh-pdf-viewer" aria-label={title}>
   <div className="rh-pdf-toolbar" role="group" aria-label="Navigation dans le bulletin">
-   <div><button type="button" disabled={!pdf||loading||page===1} aria-label="Page précédente" onClick={()=>turn(-1)}>‹</button><span aria-live="polite">{page} / {pdf?.numPages||'…'}</span><button type="button" disabled={!pdf||loading||page===(pdf?.numPages||1)} aria-label="Page suivante" onClick={()=>turn(1)}>›</button></div>
-   <div><button type="button" disabled={!pdf||zoom<=.5} aria-label="Réduire le zoom" onClick={()=>setZoom(n=>Math.max(.5,n-.25))}>−</button><button type="button" disabled={!pdf} aria-label="Adapter à la largeur" onClick={()=>setZoom(1)}>{Math.round(zoom*100)} %</button><button type="button" disabled={!pdf||zoom>=2.5} aria-label="Agrandir le zoom" onClick={()=>setZoom(n=>Math.min(2.5,n+.25))}>+</button></div>
+   <div><button type="button" disabled={!pdf||loading||page===1} aria-label="Page précédente" onClick={()=>turn(-1)}><ChevronLeft size={15} aria-hidden="true"/></button><span aria-live="polite">{page} / {pdf?.numPages||'…'}</span><button type="button" disabled={!pdf||loading||page===(pdf?.numPages||1)} aria-label="Page suivante" onClick={()=>turn(1)}><ChevronRight size={15} aria-hidden="true"/></button></div>
+   <div><button type="button" disabled={!pdf||zoom<=.5} aria-label="Réduire le zoom" onClick={()=>setZoom(n=>Math.max(.5,n-.25))}><Minus size={15} aria-hidden="true"/></button><button type="button" disabled={!pdf} aria-label="Adapter à la largeur" onClick={()=>setZoom(1)}>{Math.round(zoom*100)} %</button><button type="button" disabled={!pdf||zoom>=2.5} aria-label="Agrandir le zoom" onClick={()=>setZoom(n=>Math.min(2.5,n+.25))}><Plus size={15} aria-hidden="true"/></button></div>
   </div>
   <div className="rh-pdf-viewport" ref={viewport} tabIndex={0} aria-label="Bulletin PDF, défilement horizontal et vertical" aria-busy={loading||rendering}>
-   {error?<div className="rh-pdf-message" role="alert"><p>{error}</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Réessayer l’aperçu</button></div>:<>{(loading||rendering)&&<p className="rh-pdf-message" role="status">{loading?'Chargement du bulletin…':'Affichage de la page…'}</p>}<canvas ref={canvas} role="img" aria-label={title+' · page '+page} style={{display:!pdf?'none':'block',visibility:rendering?'hidden':'visible'}}/></>}
+   {error?<div className="rh-pdf-message" role="alert"><p>{error}</p><button type="button" onClick={()=>setRetry(n=>n+1)}><RefreshCw size={15} aria-hidden="true"/>Réessayer l’aperçu</button></div>:<>{(loading||rendering)&&<p className="rh-pdf-message" role="status">{loading?'Chargement du bulletin…':'Affichage de la page…'}</p>}<canvas ref={canvas} role="img" aria-label={title+' · page '+page} style={{display:!pdf?'none':'block',visibility:rendering?'hidden':'visible'}}/></>}
   </div>
-  {pdf&&!error&&!rendering&&<details className="rh-pdf-text"><summary>Texte de la page {page}</summary><div>{text||'Cette page est une image. Consultez le bulletin affiché au-dessus.'}</div></details>}
+  {pdf&&!error&&!rendering&&<details className="rh-pdf-text"><summary><FileText size={15} aria-hidden="true"/> Texte de la page {page}</summary><div>{text||'Cette page est une image. Consultez le bulletin affiché au-dessus.'}</div></details>}
  </section>;
 }

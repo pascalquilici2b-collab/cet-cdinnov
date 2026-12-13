@@ -1,3 +1,4 @@
+import {Tags,ChevronLeft,ChevronRight,X,RefreshCw,Check} from 'lucide-react';
 import {useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {BusinessCodeAssignmentAPI,BusinessCodeAssignmentPage,BusinessCodeOption} from './billing-code-assignment-api';
@@ -82,7 +83,7 @@ export function InvoiceBusinessCodeAssignment({api,invoiceKey,code='',label='',s
  }
  const currentCode=code.trim()||assigned?.code||'',currentLabel=label.trim()||assigned?.label||'';
  return <div className="bill-code-assignment">
-  {currentCode?(showCurrent?<div className="bill-code-current" ref={summary} tabIndex={-1}><span>Code affaire de rattachement</span><strong>{currentCode}</strong><span>{optionName({label:currentLabel})}</span></div>:null):api?<button ref={trigger} type="button" className="bill-code-button" disabled={disabled} onClick={()=>void start()}>{saveFirst?'Enregistrer puis affecter un code affaire':'Affecter un code affaire'}</button>:null}
+  {currentCode?(showCurrent?<div className="bill-code-current" ref={summary} tabIndex={-1}><span>Code affaire de rattachement</span><strong>{currentCode}</strong><span>{optionName({label:currentLabel})}</span></div>:null):api?<button ref={trigger} type="button" className="bill-code-button" disabled={disabled} onClick={()=>void start()}><Tags size={15} aria-hidden="true"/> {saveFirst?'Enregistrer puis affecter un code affaire':'Affecter un code affaire'}</button>:null}
   {open&&createPortal(<dialog className="bill-code-dialog" ref={dialog} aria-labelledby={title} aria-busy={loading||preparing||pending} onCancel={event=>{event.preventDefault();event.stopPropagation();close();}} onKeyDown={event=>{
    event.stopPropagation();
    if(event.key==='Escape'){event.preventDefault();close();}
@@ -96,12 +97,12 @@ export function InvoiceBusinessCodeAssignment({api,invoiceKey,code='',label='',s
     {page&&!loading&&(!page.invoice.canAttach?<p role="status">Cette facture possède déjà un code affaire{page.invoice.businessCode?' : '+page.invoice.businessCode:''}. Fermez puis actualisez la facture.</p>:<>
      <div className="bill-code-options" role="radiogroup" aria-label="Codes affaires">{page.codes.map(option=><label key={option.id} className="bill-code-option"><input type="radio" name={group} aria-label={option.code+' — '+optionName(option)} checked={selection?.id===option.id} disabled={pending} onChange={()=>setSelection(option)}/><span><strong>{option.code}</strong><span>{optionName(option)}</span></span></label>)}</div>
      {!page.codes.length&&<p role="status">Aucun code affaire trouvé.</p>}
-     {page.total>page.limit&&<nav aria-label="Pages des codes affaires"><button className="bill-code-button" type="button" disabled={pending||page.offset===0} onClick={()=>setOffset(Math.max(0,page.offset-page.limit))}>Codes précédents</button><span>{page.offset+1}–{Math.min(page.offset+page.codes.length,page.total)} sur {page.total}</span><button className="bill-code-button" type="button" disabled={pending||page.offset+page.limit>=page.total} onClick={()=>setOffset(page.offset+page.limit)}>Codes suivants</button></nav>}
+     {page.total>page.limit&&<nav aria-label="Pages des codes affaires"><button className="bill-code-button" type="button" disabled={pending||page.offset===0} onClick={()=>setOffset(Math.max(0,page.offset-page.limit))}><ChevronLeft size={15} aria-hidden="true"/> Codes précédents</button><span>{page.offset+1}–{Math.min(page.offset+page.codes.length,page.total)} sur {page.total}</span><button className="bill-code-button" type="button" disabled={pending||page.offset+page.limit>=page.total} onClick={()=>setOffset(page.offset+page.limit)}><ChevronRight size={15} aria-hidden="true"/> Codes suivants</button></nav>}
     </>)}
     {selection&&<p className="bill-code-confirmation">La facture sera rattachée à <strong>{selection.code} — {optionName(selection)}</strong>.</p>}
    </>}
    {error&&<p className="bill-code-error" role="alert">{error}</p>}
-   <footer><button type="button" className="bill-code-button" disabled={pending} onClick={close}>{committed?'Fermer':'Annuler'}</button>{error&&!committed&&!key?<button type="button" className="bill-code-button" onClick={()=>void start()}>Réessayer</button>:error&&!committed&&key?<button type="button" className="bill-code-button" disabled={loading||pending} onClick={()=>{setSelection(null);setRetry(value=>value+1);}}>Actualiser les codes affaires</button>:null}<button type="button" className="bill-code-button bill-code-primary" disabled={pending||(!committed&&(!selection||!page?.invoice.canAttach||loading||query.trim()!==search))} onClick={()=>void confirm()}>{pending?'Affectation…':committed?'Actualiser la facture':'Confirmer l’affectation'}</button></footer>
+   <footer><button type="button" className="bill-code-button" disabled={pending} onClick={close}><X size={15} aria-hidden="true"/> {committed?'Fermer':'Annuler'}</button>{error&&!committed&&!key?<button type="button" className="bill-code-button" onClick={()=>void start()}><RefreshCw size={15} aria-hidden="true"/> Réessayer</button>:error&&!committed&&key?<button type="button" className="bill-code-button" disabled={loading||pending} onClick={()=>{setSelection(null);setRetry(value=>value+1);}}><RefreshCw size={15} aria-hidden="true"/> Actualiser les codes affaires</button>:null}<button type="button" className="bill-code-button bill-code-primary" disabled={pending||(!committed&&(!selection||!page?.invoice.canAttach||loading||query.trim()!==search))} onClick={()=>void confirm()}><Check size={15} aria-hidden="true"/> {pending?'Affectation…':committed?'Actualiser la facture':'Confirmer l’affectation'}</button></footer>
   </dialog>,document.body)}
  </div>;
 }

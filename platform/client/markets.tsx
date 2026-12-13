@@ -10,7 +10,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import {Projects} from './market-projects';
-import {FolderKanban,FileText,FileSpreadsheet,FileImage,Upload as UploadIcon,Sparkles,Settings2,Files,Tags,Gauge,CalendarDays,ListChecks,TriangleAlert,History as HistoryIcon,Check,Plus,Search,RefreshCw,Download,ArrowLeft,ChevronRight,ChevronDown} from 'lucide-react';
+import {FolderKanban,FileText,FileSpreadsheet,FileImage,Upload as UploadIcon,Sparkles,Settings2,Files,Tags,Gauge,CalendarDays,ListChecks,TriangleAlert,History as HistoryIcon,Check,Plus,Search,RefreshCw,Download,ArrowLeft,ChevronRight,ChevronDown,Trash2,FileCheck2,Pencil,Paperclip,FolderOpen,CircleStop} from 'lucide-react';
 import './market-projects.css';
 import './markets-apple.css';
 import './markets-import.css';
@@ -211,13 +211,13 @@ function RuleCard({
       <div className="mk-rule-top">
         <span>{String(index + 1).padStart(2, "0")}</span>
         <strong>{row.label || "Nouvelle règle"}</strong>
-        <Button className="mk-link" data-remove={prefix}>
+        <Button className="mk-link" data-remove={prefix}><Trash2 size={15} aria-hidden="true"/>
           Retirer
         </Button>
       </div>
       <div className="mk-fields">{children}</div>
       {review === "source" && <details className="mk-proof" open={initiallyOpen || undefined}>
-        <summary>
+        <summary><FileCheck2 size={15} aria-hidden="true"/>
           Source et validation{" "}
           {row.status === "validated" ? "· vérifiée" : "· à vérifier"}
         </summary>
@@ -348,7 +348,7 @@ function Summary({ s, m }: { s: MarketsSnapshot; m: Market }) {
         <BillingMode m={m}/>
         <CalendarMode m={m}/>
         {m.periodBasis==='milestones'?<details className="mk-proof mk-wide">
-          <summary>Durée et reconduction (facultatif)</summary>
+          <summary><CalendarDays size={15} aria-hidden="true"/> Durée et reconduction (facultatif)</summary>
           <div className="mk-fields"><ContractDuration m={m}/></div>
         </details>:<ContractDuration m={m}/>}
         <Field
@@ -670,8 +670,8 @@ function Information({s,m}:{s:MarketsSnapshot;m:Market}){
         <div><strong>{price.label}</strong><small>{money(price.amountMinor)} HT</small></div>
         <Field path={'prices.'+index+'.milestoneDate'} label={'Échéance de facturation · '+price.label} type="date" value={price.milestoneDate}/>
       </div>)}
-      <Button className="mk-secondary" data-tab="prices">Modifier les jalons</Button>
-      <details className="mk-proof"><summary>Périodes d’exécution facultatives{m.periods.length?' · '+m.periods.length:''}</summary>
+      <Button className="mk-secondary" data-tab="prices"><Pencil size={15} aria-hidden="true"/> Modifier les jalons</Button>
+      <details className="mk-proof"><summary><CalendarDays size={15} aria-hidden="true"/> Périodes d’exécution facultatives{m.periods.length?' · '+m.periods.length:''}</summary>
         <Periods s={s} m={m}/>
       </details>
     </>:<Periods s={s} m={m}/>}
@@ -695,7 +695,7 @@ function Issues({ s, m }: { s: MarketsSnapshot; m: Market }) {
           <article className="mk-rule" key={r.id}>
             <div className="mk-rule-top">
               <strong>Point {i + 1}</strong>
-              <Button className="mk-link" data-remove={p}>
+              <Button className="mk-link" data-remove={p}><Trash2 size={15} aria-hidden="true"/>
                 Retirer
               </Button>
             </div>
@@ -732,7 +732,7 @@ function Issues({ s, m }: { s: MarketsSnapshot; m: Market }) {
               />
             </div>
             <details className="mk-proof">
-              <summary>Pièce de référence</summary>
+              <summary><Paperclip size={15} aria-hidden="true"/> Pièce de référence</summary>
               <Source prefix={p} source={r.source} docs={s.docs} />
             </details>
             <div className="mk-rule-actions">
@@ -741,7 +741,7 @@ function Issues({ s, m }: { s: MarketsSnapshot; m: Market }) {
                   r.status === "resolved" ? "mk-secondary" : "mk-primary"
                 }
                 data-resolve={i}
-              >
+              >{r.status==="resolved"?<RefreshCw size={15} aria-hidden="true"/>:<Check size={15} aria-hidden="true"/>}
                 {r.status === "resolved"
                   ? "Rouvrir ce point"
                   : "Valider ce point"}
@@ -852,7 +852,7 @@ function History({ s, m }: { s: MarketsSnapshot; m: Market }) {
       {!m.version ? (
         <div className="mk-empty">La fiche n’a pas encore été enregistrée.</div>
       ) : !s.history ? (
-        <Button className="mk-secondary" data-action="history">
+        <Button className="mk-secondary" data-action="history"><HistoryIcon size={15} aria-hidden="true"/>
           Charger l’historique
         </Button>
       ) : (
@@ -870,7 +870,7 @@ function History({ s, m }: { s: MarketsSnapshot; m: Market }) {
               {v.market.issues.filter((x) => x.status === "open").length} points
               à confirmer
             </small>
-            <Button className="mk-link" data-version={v.version}>
+            <Button className="mk-link" data-version={v.version}><Download size={15} aria-hidden="true"/>
               Exporter cette version
             </Button>
           </article>
@@ -1001,7 +1001,7 @@ function Proposals({
       </div>
       {result.warnings.length > 0 && (
         <details className="mk-proof">
-          <summary>{result.warnings.length} observation(s) de lecture</summary>
+          <summary><TriangleAlert size={15} aria-hidden="true"/> {result.warnings.length} observation(s) de lecture</summary>
           {result.warnings.map((w, i) => (
             <p key={i}>{w}</p>
           ))}
@@ -1015,7 +1015,7 @@ function Proposals({
           paramétrage.
         </p>
         <details className="mk-proof">
-          <summary>Rubriques à remplacer par les propositions</summary>
+          <summary><ListChecks size={15} aria-hidden="true"/> Rubriques à remplacer par les propositions</summary>
           {Object.entries({
             summary: "Identité et règles générales",
             prices: "Tarifs",
@@ -1036,7 +1036,7 @@ function Proposals({
             </label>
           ))}
         </details>
-        <Button className="mk-primary" data-action="apply-analysis" disabled={s.analysis?.stale}>
+        <Button className="mk-primary" data-action="apply-analysis" disabled={s.analysis?.stale}><Check size={15} aria-hidden="true"/>
           Appliquer les propositions à la fiche
         </Button>
         <small>
@@ -1067,7 +1067,7 @@ function Setup({ s, m }: { s: MarketsSnapshot; m: Market }) {
       </ol>
       {!m.version && (
         <details className="mk-proof">
-          <summary>Identifier le dossier maintenant (facultatif)</summary>
+          <summary><FolderOpen size={15} aria-hidden="true"/> Identifier le dossier maintenant (facultatif)</summary>
           <div className="mk-fields">
             <Field path="title" label="Objet du marché" value={m.title} />
             <ContractClient s={s} m={m}/>
@@ -1117,7 +1117,7 @@ function Setup({ s, m }: { s: MarketsSnapshot; m: Market }) {
             className="mk-primary"
             data-action="run-analysis"
             disabled={!s.docs.length}
-          >
+          ><Sparkles size={15} aria-hidden="true"/>
             {r && r.status !== "ready"
               ? "Reprendre l’analyse"
               : "Analyser les pièces sélectionnées"}
@@ -1126,7 +1126,7 @@ function Setup({ s, m }: { s: MarketsSnapshot; m: Market }) {
             className="mk-link"
             data-action="stop-analysis"
             hidden={!s.busy}
-          >
+          ><CircleStop size={15} aria-hidden="true"/>
             Arrêter après ce passage
           </Button>
         </div>
@@ -1241,7 +1241,7 @@ function Markets(props: MarketsProps) {
               {['summary','projects','prices','documents','information'].map(key=><Button key={key} data-tab={key} aria-current={s.tab===key?'page':'false'}>{(()=>{const Glyph=({summary:FileText,projects:FolderKanban,prices:Tags,documents:Files,information:ListChecks} as Record<string,typeof FileText>)[key];return <Glyph size={16}/>;})()}{tabs[key]}</Button>)}
               <details className="mk-more-tabs"><summary aria-label="Autres rubriques du marché"><Settings2 size={16}/>Plus<ChevronDown size={14}/></summary><div>{['setup','ceilings','issues','history'].map(key=><Button key={key} data-tab={key} aria-current={s.tab===key?'page':'false'}>{(()=>{const Glyph=({setup:Settings2,ceilings:Gauge,issues:TriangleAlert,history:HistoryIcon} as Record<string,typeof FileText>)[key];return <Glyph size={16}/>;})()}{tabs[key]}{key==='issues'&&m.issues.some(x=>x.status==='open')&&<span className="mk-count">{m.issues.filter(x=>x.status==='open').length}</span>}</Button>)}</div></details>
             </nav>
-            {(s.progress||s.uploadStatus)&&<div className="mk-import-progress" role="status"><Sparkles size={17}/><span>{s.progress||s.uploadStatus}</span><Button className="mk-link" data-action="stop-analysis">Arrêter</Button></div>}
+            {(s.progress||s.uploadStatus)&&<div className="mk-import-progress" role="status"><Sparkles size={17}/><span>{s.progress||s.uploadStatus}</span><Button className="mk-link" data-action="stop-analysis"><CircleStop size={15} aria-hidden="true"/> Arrêter</Button></div>}
             <form id="mkForm" noValidate>
               <div className="mk-panel">
                 <Content s={s} m={m} />

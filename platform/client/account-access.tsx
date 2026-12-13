@@ -17,7 +17,7 @@ export function AccountAccess({account,save}:{account:AccountSummary;save:(acces
    <form onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await save(value);setOpen(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>
     <div className="account-access-groups">{['Pilotage','Applications'].map(group=><fieldset key={group} disabled={busy||account.admin}><legend>{group}</legend>{accessModules.filter(m=>m.group===group).map(m=><label key={m.key}><span>{m.label}</span><input type="checkbox" role="switch" aria-label={m.label} checked={value[m.key]} onChange={e=>setValue({...value,[m.key]:e.target.checked})}/><span className="account-access-switch" aria-hidden="true"><Check size={11}/></span></label>)}</fieldset>)}</div>
     {error&&<p className="account-access-error" role="alert">{error}</p>}
-    <div className="cdi-dialog-actions"><Dialog.Close asChild><button type="button" disabled={busy}>{account.admin?'Fermer':'Annuler'}</button></Dialog.Close>{!account.admin&&<button className="is-primary" type="submit" disabled={busy}>{busy&&<LoaderCircle size={16}/>}Enregistrer les accès</button>}</div>
+    <div className="cdi-dialog-actions"><Dialog.Close asChild><button type="button" disabled={busy}><X size={15} aria-hidden="true"/>{account.admin?'Fermer':'Annuler'}</button></Dialog.Close>{!account.admin&&<button className="is-primary" type="submit" disabled={busy}>{busy?<LoaderCircle size={16}/>:<Check size={16} aria-hidden="true"/>}Enregistrer les accès</button>}</div>
    </form>
   </Dialog.Content></Dialog.Portal>
  </Dialog.Root>;

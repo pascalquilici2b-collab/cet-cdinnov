@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {FileCheck2} from 'lucide-react';
+import {FileCheck2,X,Check} from 'lucide-react';
 import type {BillingDocument,BillingTransport} from '../billing-contracts';
 import {billingToday} from '../billing-quote-domain';
 
@@ -18,6 +18,6 @@ export function InvoiceFromQuote({record,disabled,transport,onBusy,onDocument,on
  if(quote?.invoice)return null;
  return <><button type="button" className="bill-button bill-button-primary" disabled={disabled||inactive} title={record.status!=='issued'?'Passez le devis en statut Finalisé.':quote?.state==='refused'?'Corrigez la réponse du client dans le suivi du devis.':''} onClick={()=>{if(quote?.state==='accepted')void onConvert(record);else setOpen(true);}}><FileCheck2 size={17}/>Facturer</button>
   <dialog ref={dialog} className="bill-preview-edit-dialog" aria-label="Accord du client" onCancel={e=>{if(pending)e.preventDefault();else setOpen(false);}}>
-   <form onSubmit={e=>{e.preventDefault();void confirm();}}><h3>Accord du client</h3><label>Date de l’accord<input type="date" required min={record.data.issueDate} max={record.data.validUntil< billingToday()?record.data.validUntil:billingToday()} value={date} onChange={e=>setDate(e.target.value)}/></label><label>Origine de l’accord<textarea required maxLength={2000} rows={2} placeholder="Devis signé, e-mail du client…" value={note} onChange={e=>setNote(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<div><button type="button" className="bill-button" disabled={pending} onClick={()=>setOpen(false)}>Annuler</button><button className="bill-button bill-button-primary" disabled={pending||!note.trim()}>{pending?'Création…':'Confirmer et facturer'}</button></div></form>
+   <form onSubmit={e=>{e.preventDefault();void confirm();}}><h3>Accord du client</h3><label>Date de l’accord<input type="date" required min={record.data.issueDate} max={record.data.validUntil< billingToday()?record.data.validUntil:billingToday()} value={date} onChange={e=>setDate(e.target.value)}/></label><label>Origine de l’accord<textarea required maxLength={2000} rows={2} placeholder="Devis signé, e-mail du client…" value={note} onChange={e=>setNote(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<div><button type="button" className="bill-button" disabled={pending} onClick={()=>setOpen(false)}><X size={15} aria-hidden="true"/> Annuler</button><button className="bill-button bill-button-primary" disabled={pending||!note.trim()}><Check size={15} aria-hidden="true"/> {pending?'Création…':'Confirmer et facturer'}</button></div></form>
   </dialog></>;
 }

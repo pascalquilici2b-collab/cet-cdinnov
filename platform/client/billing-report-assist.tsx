@@ -1,6 +1,6 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {Check,FolderPlus,Info,Sparkles,X} from 'lucide-react';
+import {Check,FolderPlus,Info,Sparkles,X,FolderMinus,SlidersHorizontal,CalendarDays,CircleStop,Mail,Search,Plus} from 'lucide-react';
 import type {BillingIntervention,BillingTransport} from '../billing-contracts';
 import type {ReportDraftLead,ReportSearchScope,ReportSource} from '../billing-report-assist';
 import {normalizeReportIdentity,reportDateValid,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
@@ -400,17 +400,17 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
    {mailbox.account&&<div className="bill-report-mailbox"><span>{mailbox.account.email}</span><button type="button" className="bill-icon-button" aria-label="Déconnecter Outlook" disabled={running||mailbox.busy} onClick={()=>void changeMailbox(true)}><X size={14} aria-hidden="true"/></button></div>}
    {folderProgress&&<div className="bill-report-progress-row">
     <ProgressLine name="Chargement du dossier" progress={folderProgress}/>
-    <button type="button" className="bill-button bill-button-quiet" onClick={cancelFolder}>Annuler le chargement</button>
+    <button type="button" className="bill-button bill-button-quiet" onClick={cancelFolder}><X size={15} aria-hidden="true"/> Annuler le chargement</button>
    </div>}
    {folderNotice&&<div className="bill-report-assist-note bill-report-folder-note">
     <span role="status">{folderNotice}</span>
     {!!documents.length&&<button type="button" className="bill-button bill-button-quiet" disabled={running} onClick={()=>{
      clearAnalysis();setDocuments([]);setFolderNotice('');setFolderWarnings([]);
-    }}>Retirer le dossier</button>}
+    }}><FolderMinus size={15} aria-hidden="true"/> Retirer le dossier</button>}
    </div>}
    {!!folderWarnings.length&&<p className="bill-report-assist-note" role="status">{folderWarnings.slice(0,3).join(' ')}{folderWarnings.length>3&&' Autres avertissements · '+(folderWarnings.length-3)}</p>}
    <div className="bill-report-assist-perimeter">
-    <button type="button" className="bill-button bill-button-quiet" aria-expanded={panel} aria-controls={panelId} onClick={()=>setPanel(!panel)}>Périmètre de la recherche</button>
+    <button type="button" className="bill-button bill-button-quiet" aria-expanded={panel} aria-controls={panelId} onClick={()=>setPanel(!panel)}><SlidersHorizontal size={15} aria-hidden="true"/> Périmètre de la recherche</button>
     {!panel&&scope.project&&reportDateValid(scope.start)&&reportDateValid(scope.end)&&<span>{scope.project} · {shortDay.format(new Date(scope.start+'T00:00:00Z'))} – {shortDay.format(new Date(scope.end+'T00:00:00Z'))}</span>}
    </div>
    <div id={panelId} hidden={!panel} className="bill-report-assist-panel">
@@ -420,7 +420,7 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
      <Field label="Fin de recherche"><input type="date" value={scope.end} onChange={e=>changeScope({end:e.target.value})}/></Field>
      {!!seed.warnings.length&&(!scope.start||!scope.end)&&<p className="bill-wide bill-report-assist-note">{seed.warnings.join(' ')}</p>}
      {seed.ranges.length>1&&<div className="bill-wide bill-report-assist-ranges">
-      {seed.ranges.map(range=><button type="button" className="bill-button bill-button-quiet" key={range.start} onClick={()=>changeScope(range)}>
+      {seed.ranges.map(range=><button type="button" className="bill-button bill-button-quiet" key={range.start} onClick={()=>changeScope(range)}><CalendarDays size={15} aria-hidden="true"/>
        {shortDay.format(new Date(range.start+'T00:00:00Z'))} – {shortDay.format(new Date(range.end+'T00:00:00Z'))}
       </button>)}
      </div>}
@@ -431,7 +431,7 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
    </div>
    {progress&&<div className="bill-report-progress-row">
     <ProgressLine name="Progression de l’analyse" progress={progress}/>
-    {running&&<button type="button" className="bill-button bill-button-quiet" onClick={stopAnalysis}>Arrêter l’analyse</button>}
+    {running&&<button type="button" className="bill-button bill-button-quiet" onClick={stopAnalysis}><CircleStop size={15} aria-hidden="true"/> Arrêter l’analyse</button>}
    </div>}
    {driveProgress&&<ProgressLine name="Lecture OneDrive" progress={driveProgress}/>}
    {driveWarning&&<p className="bill-report-assist-note" role="status">{driveWarning}</p>}
@@ -440,12 +440,12 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
    {!!searchWarnings.length&&<div className="bill-report-assist-note">
     {searchWarnings.some(warning=>!warning.startsWith('Recherche ciblée'))&&<p role="status">Lecture Outlook partielle.</p>}
     <details className="bill-report-assist-details">
-     <summary>Détails de la recherche Outlook</summary>
+     <summary><Mail size={15} aria-hidden="true"/> Détails de la recherche Outlook</summary>
      <ul>{searchWarnings.map(warning=><li key={warning}>{warning}</li>)}</ul>
     </details>
    </div>}
    {!running&&!!sources.length&&<details className="bill-report-assist-details bill-report-assist-note">
-    <summary>Voir les sources repérées</summary>
+    <summary><Search size={15} aria-hidden="true"/> Voir les sources repérées</summary>
     <ul className="bill-report-found-sources">{sources.map(source=><li key={source.id}>
      <span>{source.title}</span><time dateTime={source.date}>{shortDay.format(new Date(source.date+'T00:00:00Z'))}</time>
     </li>)}</ul>
@@ -477,8 +477,8 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
       </select></Field>
       <Field label="Texte à ajouter"><textarea value={editing.text} rows={2} maxLength={600} onChange={event=>{setProposalError(null);setEditor({...editing,text:event.target.value});}}/></Field>
       <div className="bill-report-draft-actions">
-       <button type="button" className="bill-button bill-button-quiet" onClick={()=>{setEditor(null);setProposalError(null);}}>Annuler</button>
-       <button type="button" className="bill-button bill-button-primary" disabled={!editing.rowId||!workLineKey(editing.text)} onClick={()=>insert(proposal,editing.rowId,editing.text)}>Ajouter à l’intervention</button>
+       <button type="button" className="bill-button bill-button-quiet" onClick={()=>{setEditor(null);setProposalError(null);}}><X size={15} aria-hidden="true"/> Annuler</button>
+       <button type="button" className="bill-button bill-button-primary" disabled={!editing.rowId||!workLineKey(editing.text)} onClick={()=>insert(proposal,editing.rowId,editing.text)}><Plus size={15} aria-hidden="true"/> Ajouter à l’intervention</button>
       </div>
      </div>}
      {proposalError?.key===proposal.key&&<p className="bill-report-proposal-error bill-report-assist-error" role="alert">{proposalError.message}</p>}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, CalendarDays, Plus, Search, FolderOpen } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Plus, Search, FolderOpen, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Workspace } from "@/lib/budget-model";
@@ -21,7 +21,7 @@ export default function ProjectPicker({ workspace, onSelect, onNewProject, onNew
   return <section className="project-picker">
     <div className="page-heading">
       <div><h1>Vos projets<span className="brand-dot">.</span></h1></div>
-      <div className="project-picker-actions"><Button className="jems-import-button" onClick={onImportJems} disabled={disabled}><span className="jems-logo-box"><img src={jemsLogo} alt="JEMS"/></span>Importer un budget JEMS</Button><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={onNewClient} disabled={disabled}>Clients · {workspace.clients.length}</Button><Button variant="outline" onClick={onNewProject} disabled={disabled || !workspace.clients.length}><Plus/>Créer manuellement</Button></div></div>
+      <div className="project-picker-actions"><Button className="jems-import-button" onClick={onImportJems} disabled={disabled}><span className="jems-logo-box"><img src={jemsLogo} alt="JEMS"/></span>Importer un budget JEMS</Button><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={onNewClient} disabled={disabled}><UsersRound aria-hidden="true"/>Clients · {workspace.clients.length}</Button><Button variant="outline" onClick={onNewProject} disabled={disabled || !workspace.clients.length}><Plus/>Créer manuellement</Button></div></div>
     </div>
     <div className="project-filters">
       <label className="search-field"><Search aria-hidden="true"/><input aria-label="Rechercher un projet ou un client" placeholder="Rechercher un projet ou un client" value={query} onChange={e => setQuery(e.target.value)}/></label>

@@ -1,5 +1,5 @@
 import {useId,useLayoutEffect,useRef,useState} from 'react';
-import {ArrowLeft,ChevronRight,Cloud,Folder,Unlink,X} from 'lucide-react';
+import {ArrowLeft,ChevronRight,Cloud,Folder,Unlink,X,FolderOpen,ChevronDown,Link2,Unplug} from 'lucide-react';
 import type {BillingTransport} from '../billing-contracts';
 import {connectReportDrive,disconnectReportDrive,listReportDriveFolders,reportDriveStatus,setReportDriveFolder} from './billing-report-drive';
 import type {ReportDriveFolder} from './billing-report-drive';
@@ -88,17 +88,17 @@ export function ReportDriveControl({transport,projectKey,project,disabled,onBind
     {busy&&<div className="bill-report-progress"><span role="status">{saving?'Enregistrement…':'Ouverture des dossiers OneDrive…'}</span><progress aria-label="Progression OneDrive"/></div>}
     {error&&<p role="alert" className="bill-report-assist-error">{error}</p>}
     {!browsing&&!busy&&<div className="bill-report-drive-buttons">
-     <button type="button" className="bill-button" onClick={()=>email?void run(signal=>children([],signal)):begin()}>{linked?'Choisir un autre dossier':email?'Parcourir mes dossiers':'Connecter OneDrive'}</button>
+     <button type="button" className="bill-button" onClick={()=>email?void run(signal=>children([],signal)):begin()}><FolderOpen size={15} aria-hidden="true"/> {linked?'Choisir un autre dossier':email?'Parcourir mes dossiers':'Connecter OneDrive'}</button>
      {linked&&<button type="button" className="bill-button bill-button-quiet" onClick={()=>link(null)}><Unlink size={14}/>Retirer le dossier OneDrive</button>}
     </div>}
     {browsing&&<>
      <nav aria-label="Emplacement OneDrive" className="bill-report-drive-path">{here&&<button type="button" className="bill-icon-button" disabled={busy} aria-label="Dossier parent" onClick={()=>void run(signal=>children(path.slice(0,-1),signal))}><ArrowLeft size={16}/></button>}<span>{['Mon OneDrive',...path.map(folder=>folder.name)].join(' / ')}</span></nav>
      <ul aria-label="Dossiers OneDrive" className="bill-report-drive-list">{folders.map(folder=><li key={folder.id}><button type="button" disabled={busy} onClick={()=>void run(signal=>children([...path,folder],signal))}><Folder size={16}/><span>{folder.name}</span><ChevronRight size={15}/></button></li>)}</ul>
      {!folders.length&&!cursor&&!busy&&<p className="bill-report-assist-note">Aucun sous-dossier.</p>}
-     {cursor&&<button type="button" className="bill-button bill-button-quiet" disabled={busy} onClick={()=>void run(signal=>children(path,signal,cursor))}>Afficher la suite</button>}
-     {here&&<button type="button" className="bill-button bill-button-primary" disabled={busy} onClick={()=>link(here)}>Lier ce dossier</button>}
+     {cursor&&<button type="button" className="bill-button bill-button-quiet" disabled={busy} onClick={()=>void run(signal=>children(path,signal,cursor))}><ChevronDown size={15} aria-hidden="true"/> Afficher la suite</button>}
+     {here&&<button type="button" className="bill-button bill-button-primary" disabled={busy} onClick={()=>link(here)}><Link2 size={15} aria-hidden="true"/> Lier ce dossier</button>}
     </>}
-    {email&&!busy&&<button type="button" className="bill-button bill-button-quiet" onClick={()=>void run(async signal=>{await disconnectReportDrive(transport);signal.throwIfAborted();publish('',null);setOpen(false);},true)}>Déconnecter OneDrive</button>}
+    {email&&!busy&&<button type="button" className="bill-button bill-button-quiet" onClick={()=>void run(async signal=>{await disconnectReportDrive(transport);signal.throwIfAborted();publish('',null);setOpen(false);},true)}><Unplug size={15} aria-hidden="true"/> Déconnecter OneDrive</button>}
    </div>
   </dialog>
  </>;

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Check,Search,FileCheck2,Trash2,Undo2,UserRound,CalendarDays,ChevronRight,Plus} from 'lucide-react';
+import {Check,Search,FileCheck2,Trash2,Undo2,UserRound,CalendarDays,ChevronRight,Plus,Banknote,TriangleAlert} from 'lucide-react';
 import {stampingPeriod} from './stamping-period';
 
 import type {PaymentFocus} from './stamping-payment-preview';
@@ -29,11 +29,11 @@ export function StampReading({reading,busy,onConfirm,onSource}:{reading:any;busy
     {group.allocations.map((a:any)=><div className={"stamp-reading-line"+(value(a).excluded?" is-excluded":"")} key={a.id}><input aria-label={'Projet '+a.project} value={value(a).project} onChange={e=>update(a,{project:e.target.value})}/><div><input inputMode="decimal" aria-label={'Montant '+a.project} value={value(a).amount} onChange={e=>update(a,{amount:e.target.value})}/><span>€</span></div><button className="stamp-reading-remove" title={value(a).excluded?"Rétablir la ligne":"Exclure cette ligne"} aria-label={(value(a).excluded?"Rétablir ":"Exclure ")+a.project} onClick={()=>update(a,{excluded:!value(a).excluded})}>{value(a).excluded?<Undo2 size={15}/>:<Trash2 size={15}/>}</button></div>)}
     {added.map(a=><div className="stamp-reading-line" key={a.allocationId}><input aria-label="Nouveau projet" placeholder="Nom du projet" maxLength={300} value={a.project} onChange={e=>setEdits(prior=>({...prior,[a.allocationId]:{...a,project:e.target.value}}))}/><div><input aria-label="Montant du nouveau projet" inputMode="decimal" value={a.amount} onChange={e=>setEdits(prior=>({...prior,[a.allocationId]:{...a,amount:e.target.value}}))}/><span>€</span></div><button className="stamp-reading-remove" aria-label="Retirer le nouveau projet" onClick={()=>setEdits(prior=>{const next={...prior};delete next[a.allocationId];return next;})}><Trash2 size={15}/></button></div>)}
     <button className="stamp-add-project" aria-label="Ajouter un projet" title="Ajouter un projet" disabled={busy} onClick={()=>{const id='manual-'+crypto.randomUUID();setEdits(prior=>({...prior,[id]:{...value(group.allocations[0]),groupId:group.id,allocationId:id,project:'',amount:'',added:true,excluded:false}}));}}><Plus size={17}/></button>
-    <details><summary>{services?'Montant de la facture identifié':'Salaire brut chargé identifié'}</summary><label>Montant identifié (EUR)<input inputMode="decimal" value={value(group.allocations[0]).baseAmount} onChange={e=>identity({baseAmount:e.target.value})}/></label></details>
+    <details><summary><Banknote size={15} aria-hidden="true"/> {services?'Montant de la facture identifié':'Salaire brut chargé identifié'}</summary><label>Montant identifié (EUR)<input inputMode="decimal" value={value(group.allocations[0]).baseAmount} onChange={e=>identity({baseAmount:e.target.value})}/></label></details>
     {group.errors.map((error:string)=><p className="stamp-reading-error" key={error}>{error}</p>)}
    </div>:<p>Aucune ligne ne correspond à la recherche.</p>}
   </div>
-  {reading.errors.length>0&&<details open><summary>{reading.errors.length} ligne(s) à vérifier</summary>{reading.errors.map((e:any,i:number)=><p role="alert" key={i}>{e.sheet} · ligne {e.row} : {e.message}</p>)}</details>}
+  {reading.errors.length>0&&<details open><summary><TriangleAlert size={15} aria-hidden="true"/> {reading.errors.length} ligne(s) à vérifier</summary>{reading.errors.map((e:any,i:number)=><p role="alert" key={i}>{e.sheet} · ligne {e.row} : {e.message}</p>)}</details>}
   <div className="stamp-actions"><button className="stamp-primary" disabled={busy} onClick={()=>onConfirm(Object.values(edits).map(({employee,period,...edit})=>services?{...edit,supplier:employee,invoiceNumber:period}:{...edit,employee,period}))}><Check size={17}/>Confirmer la répartition</button></div>
  </section>;
 }

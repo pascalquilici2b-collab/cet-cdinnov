@@ -1,4 +1,5 @@
 "use client";
+import { Calculator } from "lucide-react";
 import {currency,sum,round,type DR,type Project,type Workspace,type RecoveryChoice} from "@/lib/budget-model";
 import {projectReceipts} from "@/lib/project-receipts";
 import {fullDate} from "@/lib/project-dates";
@@ -9,7 +10,7 @@ import PendingExpensesBadge from "./pending-expenses-badge";
 function ManualCosts({period,project,dr,disabled,onUpdate}:{period:string;project:Project;dr?:DR;disabled:boolean;onUpdate:(period:string,patch:Partial<DR>)=>void}){
   const fields=([['realHr','RH au réel',project.rules.hrMode],['realMission','Missions au réel',project.rules.missionMode],['realOffice','Bureau au réel',project.rules.officeMode]] as const).filter(f=>f[2]==="réel");
   if(!fields.length)return null;
-  return <details className="dr-manual"><summary>Coûts au réel</summary>{fields.map(([field,label])=><label key={field}>{label}<input type="number" min="0" step="0.01" defaultValue={dr?.[field]??""} placeholder="Calcul automatique" aria-label={`${label} ${period}`} disabled={disabled} onBlur={e=>{const value=e.target.value===""?undefined:Number(e.target.value);if(value===undefined||Number.isFinite(value)&&value>=0)onUpdate(period,{[field]:value})}}/></label>)}</details>;
+  return <details className="dr-manual"><summary><Calculator className="mr-1 inline-block align-middle" size={14} aria-hidden="true"/>Coûts au réel</summary>{fields.map(([field,label])=><label key={field}>{label}<input type="number" min="0" step="0.01" defaultValue={dr?.[field]??""} placeholder="Calcul automatique" aria-label={`${label} ${period}`} disabled={disabled} onBlur={e=>{const value=e.target.value===""?undefined:Number(e.target.value);if(value===undefined||Number.isFinite(value)&&value>=0)onUpdate(period,{[field]:value})}}/></label>)}</details>;
 }
 
 export default function DRReceipts({workspace,project,funding=projectReceipts(workspace,project),disabled,onUpdate,onReports,onRecoveryChange}:{workspace:Workspace;project:Project;funding?:ReturnType<typeof projectReceipts>;disabled:boolean;onUpdate:(period:string,patch:Partial<DR>)=>void;onReports:(period:string)=>void;onRecoveryChange:(period:string,choice:RecoveryChoice)=>void}){

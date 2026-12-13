@@ -1,5 +1,7 @@
 import type {BusinessCodeAssignmentAPI,BusinessCodeOption} from './billing-code-assignment-api';
 import {InvoiceBusinessCodeAssignment,businessCodeName} from './billing-code-assignment';
+import {Icon} from './icon';
+import {ExpenseStatus} from './expense-status';
 import {ActivitySelect} from './activity-select';
 import {projectActivity} from '../project-activity';
 import {useEffect,useLayoutEffect,useState} from 'react';
@@ -30,7 +32,7 @@ function CodeEditor({record,act,existing,pending}:EditorProps & {pending:boolean
   <Field id="caC1" label="Code (1re partie)" type="number" initial={c.code1} placeholder="ex. 23"/><Field id="caC2" label="Code (2e partie)" type="number" initial={c.code2} placeholder="ex. 145"/>
   <Field id="caPil" label="Pilotage" initial={c.pilote} placeholder="ex. PQ"/><Field id="caProg" label="Avancement (%)" type="number" min={0} max={100} initial={c.progress??0}/>
   <Field id="caLabel" label="Nom de l’affaire" initial={c.label} full/><Field id="caClient" label="Client" initial={c.client} list="cdiClientsList"/><Field id="caHT" label="Montant HT (€)" type="number" step="0.01" initial={c.montantHT}/>
-  </div></div><Buttons><button type="button" className="btn btn-ghost" disabled={pending} onClick={()=>act('close')}>Annuler</button><button type="submit" className="btn btn-primary" disabled={pending}>{pending?'Enregistrement…':'Enregistrer'}</button></Buttons></>;}
+  </div></div><Buttons><button type="button" className="btn btn-ghost" disabled={pending} onClick={()=>act('close')}><Icon name="close"/>Annuler</button><button type="submit" className="btn btn-primary" disabled={pending}><Icon name="save"/>{pending?'Enregistrement…':'Enregistrer'}</button></Buttons></>;}
 function InvoiceEditor(p:EditorProps & {pending:boolean}){
  const f=p.record as Invoice;
  const [assigned,setAssigned]=useState<BusinessCodeOption|null>(null),[manualCode,setManualCode]=useState(f.code||'');
@@ -38,13 +40,13 @@ function InvoiceEditor(p:EditorProps & {pending:boolean}){
  const currentCode=f.businessCodeAssociation?.code||assigned?.code||manualCode;
  const currentLabel=assigned?.label||businessCodeName(p.codes.map(c=>({id:c.id,code:codeLabel(c),label:c.label})),currentCode,f.businessCodeAssociation?.codeId);
  return <><header className="modal-head"><h3 id="financeEditorTitle">{p.existing?'Modifier la facture':'Nouvelle facture'}</h3></header><div className="modal-body"><div className="form-grid">
-  {!p.existing&&<div className="form-row full finance-pdf-box"><label htmlFor="fvPdfInput">Déposer le PDF pour préremplir la facture</label><input className="inp" id="fvPdfInput" type="file" accept="application/pdf,.pdf" onChange={e=>p.act('choosePdf',e.currentTarget)}/><div className="hint" id="fvPdfStatus" role="status">{f.pdfSource?f.pdfSource.name+' · PDF déjà joint. Vous pouvez le remplacer.':'Le numéro, la date, le client, le code affaire et les montants reconnus seront proposés ci-dessous. Vous pourrez les modifier avant de créer la facture.'}</div></div>}
+  {!p.existing&&<div className="form-row full finance-pdf-box"><label htmlFor="fvPdfInput"><Icon name="upload"/>Déposer le PDF pour préremplir la facture</label><input className="inp" id="fvPdfInput" type="file" accept="application/pdf,.pdf" onChange={e=>p.act('choosePdf',e.currentTarget)}/><div className="hint" id="fvPdfStatus" role="status">{f.pdfSource?f.pdfSource.name+' · PDF déjà joint. Vous pouvez le remplacer.':'Le numéro, la date, le client, le code affaire et les montants reconnus seront proposés ci-dessous. Vous pourrez les modifier avant de créer la facture.'}</div></div>}
   <Field id="fvDate" label="Date de facture" type="date" initial={p.existing?f.dateFacture:p.today}/><Field id="fvNum" label="N° de facture" initial={f.number} placeholder="ex. 26 03 012"/>
   {(p.existing||associated)&&<InvoiceBusinessCodeAssignment api={p.existing?p.codeAssignmentApi:undefined} invoiceKey={'imported:'+f.id} code={currentCode} label={currentLabel} disabled={p.pending} onAssigned={option=>setAssigned(option)}/>}
   <Field id="fvCode" label={associated?'Code affaire d’origine':'Code affaire'} initial={f.code} list={associated?undefined:'fvCodeList'} readOnly={associated} onInput={event=>setManualCode(event.currentTarget.value)} placeholder={associated?'Non renseigné':'ex. 23145'}/><datalist id="fvCodeList">{p.codes.slice().sort((a,b)=>codeKey(a).localeCompare(codeKey(b))).map(c=><option key={c.id} value={codeKey(c)}>{codeLabel(c)} — {(c.label||'').slice(0,50)}</option>)}</datalist>
   <Field id="fvClient" label="Client" initial={f.client} list="cdiClientsList"/><Field id="fvHT" label="Montant HT (€)" type="number" step="0.01" initial={f.ht} onInput={()=>p.act('ttcAuto')}/><Field id="fvTTC" label="Montant TTC (€)" type="number" step="0.01" initial={f.ttc}/>
   <Field id="fvSent" label="Envoyée le" type="date" initial={f.dateEnvoi} min={f.dateFacture||undefined} max={p.today}/><Field id="fvPay" label="Date de paiement" type="date" initial={f.datePaiement}/>
-  </div></div><Buttons><button type="button" className="btn btn-ghost" onClick={()=>p.act('close')}>Annuler</button><button type="submit" className="btn btn-primary" id="fvSave">{p.existing?'Enregistrer':'Créer la facture'}</button></Buttons></>;}
+  </div></div><Buttons><button type="button" className="btn btn-ghost" onClick={()=>p.act('close')}><Icon name="close"/>Annuler</button><button type="submit" className="btn btn-primary" id="fvSave"><Icon name="save"/>{p.existing?'Enregistrer':'Créer la facture'}</button></Buttons></>;}
 function MileageItinerary({line,index,mapsDraft,act}:{line:ExpenseLine;index:number;mapsDraft?:MapsDraft;act:EditorProps['act']}){
   const [stops,setStops]=useState(Array.isArray(line.etapes)?line.etapes.filter(stop=>typeof stop==='string'):[]);
   const [error,setError]=useState('');
@@ -97,21 +99,21 @@ function MileageItinerary({line,index,mapsDraft,act}:{line:ExpenseLine;index:num
       </div>
     </div>
     <div className="finance-route-actions">
-      <button type="button" className="btn btn-ghost btn-sm" onClick={addStop}>Ajouter une étape</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={addStop}><Icon name="plus"/>Ajouter une étape</button>
       <label className="finance-check"><input type="checkbox" id={routeId('ar')} defaultChecked={line.allerRetour} onChange={()=>act('itinerarySync',index)}/> A/R ×2</label>
-      <button type="button" className="btn btn-primary btn-sm" onClick={()=>act('itinerary',index)}>Calculer les km</button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={()=>act('maps',index,storedLink)}>Google Maps</button>
+      <button type="button" className="btn btn-primary btn-sm" onClick={()=>act('itinerary',index)}><Icon name="road"/>Calculer les km</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={()=>act('maps',index,storedLink)}><Icon name="map"/>Google Maps</button>
     </div>
     <details className="finance-maps-import" open={mapsDraft?.open} onToggle={e=>act('mapsDraft',index,{open:e.currentTarget.open})}>
-      <summary>Importer depuis Google Maps</summary>
+      <summary><Icon name="map"/>Importer depuis Google Maps</summary>
       <p className="hint">Collez le lien partagé et la distance totale affichée dans Google Maps. Pour un aller-retour, renseignez la distance de l’ensemble du trajet.</p>
       <div className="finance-maps-fields">
         <Field id={linkId} label="Lien Google Maps" type="url" initial={mapsDraft?.link??storedLink} placeholder="https://maps.app.goo.gl/…" autoComplete="off" onInput={e=>act('mapsDraft',index,{link:e.currentTarget.value})}/>
         <Field id={distanceId} label="Distance affichée (km)" initial={mapsDraft?.distance??line.googleMapsKm?.toLocaleString('fr-FR',{maximumFractionDigits:20})} inputMode="decimal" placeholder="ex. 123,4" onInput={e=>act('mapsDraft',index,{distance:e.currentTarget.value})}/>
       </div>
       <div className="finance-route-actions">
-        <button type="button" className="btn btn-primary btn-sm" onClick={e=>apply(e.currentTarget.closest('details')!)}>Appliquer à la ligne</button>
-        {storedLink&&<a className="btn btn-ghost btn-sm" href={storedLink} target="_blank" rel="noopener noreferrer">Ouvrir le lien enregistré</a>}
+        <button type="button" className="btn btn-primary btn-sm" onClick={e=>apply(e.currentTarget.closest('details')!)}><Icon name="check"/>Appliquer à la ligne</button>
+        {storedLink&&<a className="btn btn-ghost btn-sm" href={storedLink} target="_blank" rel="noopener noreferrer"><Icon name="map"/>Ouvrir le lien enregistré</a>}
       </div>
       {error&&<p role="alert" className="finance-maps-error">{error}</p>}
     </details>
@@ -123,7 +125,7 @@ function ExpenseLineEditor({line:l,index:i,p}:{line:ExpenseLine;index:number;p:E
   return <div className="nf-line"><div className="nf-line-top">
     <Field id={id('date')} label="Date" type="date" initial={l.date}/><div className="form-row" style={{flex:'1 1 180px'}}><label htmlFor={id('cat')}>Catégorie</label><select className="inp slim" id={id('cat')} defaultValue={l.categorie} onChange={()=>p.act('lineChanged',i)}>{p.categories.map(c=><option key={c}>{c}</option>)}</select></div>
     <Field id={id('montant')} label="Montant €" type="number" step="0.01" readOnly={km} initial={l.montant} onInput={()=>p.act('total')}/>
-    <div className="form-row"><label>Justificatif</label><div className="finance-justif">{l.justificatif?<><button type="button" className="btn btn-ghost btn-sm" id={id('view-receipt')} title={l.justName||'Justificatif'} onClick={e=>p.act('previewReceipt',i,e.currentTarget)}>Voir</button><button type="button" className="icon-btn" title="Retirer le justificatif" aria-label="Retirer le justificatif" onClick={()=>p.act('removeReceipt',i)}>×</button></>:<label className="btn btn-ghost btn-sm finance-file">Joindre<input type="file" accept="image/*,application/pdf" aria-label="Joindre un justificatif" onChange={e=>p.act('receipt',i,e.currentTarget)}/></label>}<button type="button" className="btn btn-ghost btn-sm finance-danger" aria-label="Supprimer la ligne" onClick={()=>p.act('removeLine',i)}>Supprimer</button></div></div>
+    <div className="form-row"><label>Justificatif</label><div className="finance-justif">{l.justificatif?<><button type="button" className="btn btn-ghost btn-sm" id={id('view-receipt')} title={l.justName||'Justificatif'} onClick={e=>p.act('previewReceipt',i,e.currentTarget)}><Icon name="search"/>Voir</button><button type="button" className="icon-btn" title="Retirer le justificatif" aria-label="Retirer le justificatif" onClick={()=>p.act('removeReceipt',i)}>×</button></>:<label className="btn btn-ghost btn-sm finance-file"><Icon name="upload"/>Joindre<input type="file" accept="image/*,application/pdf" aria-label="Joindre un justificatif" onChange={e=>p.act('receipt',i,e.currentTarget)}/></label>}<button type="button" className="btn btn-ghost btn-sm finance-danger" aria-label="Supprimer la ligne" onClick={()=>p.act('removeLine',i)}><Icon name="trash"/>Supprimer</button></div></div>
   </div>
   {km&&<div className="nf-km"><MileageItinerary line={l} index={i} mapsDraft={p.mapsDrafts[i]} act={p.act}/>
   <div className="finance-km-fields"><div className="form-row"><label htmlFor={id('vt')}>Véhicule</label><select className="inp slim" id={id('vt')} defaultValue={vehicle} onChange={()=>p.act('lineChanged',i)}>{Object.entries(p.vehicles).map(([v,data])=><option key={v} value={v}>{data.label}</option>)}</select></div>
@@ -164,7 +166,7 @@ function ExpenseProjects({loadProjects,initial,change}:{loadProjects:EditorProps
       disabled={loading||!!error||!available.length}
       placeholder={loading?'Chargement…':error?'Projets indisponibles':available.length?'Ajouter un projet':'Aucun projet disponible'}
       options={available.map(project=>({value:project.id,label:project.name,detail:project.clientName,activity:projectActivity(project)}))}/>
-    {error&&<span role="alert">{error} <button type="button" className="btn btn-ghost btn-sm" onClick={()=>setRetry(attempt=>attempt+1)}>Réessayer</button></span>}
+    {error&&<span role="alert">{error} <button type="button" className="btn btn-ghost btn-sm" onClick={()=>setRetry(attempt=>attempt+1)}><Icon name="refresh"/>Réessayer</button></span>}
   </div>;
 }
 function ExpensePersonAvatar({person}:{person:Employee}){
@@ -190,16 +192,25 @@ function ExpenseEmployee({employees,lockedMat,matricule}:{employees:Employee[];l
     </>}
   </div>;
 }
-function ExpenseEditor(p:EditorProps){const n=p.record as Expense;return <>
-  <header className="modal-head"><h3 id="financeEditorTitle">Note de frais — N°{n.numero}</h3><div className="grow"/><button className="icon-btn" type="button" aria-label="Fermer" onClick={()=>p.act('close')}>×</button></header><div className="modal-body"><div className="form-grid">
+function ExpenseEditor(p:EditorProps){
+  const n=p.record as Expense;
+  const [status,setStatus]=useState(expenseStatus(n.statut));
+  return <>
+  <header className="modal-head"><h3 id="financeEditorTitle"><Icon name="receipt"/>Note de frais — N°{n.numero}</h3><div className="grow"/><button className="icon-btn" type="button" aria-label="Fermer" onClick={()=>p.act('close')}>×</button></header><div className="modal-body"><div className="form-grid">
     <ExpenseEmployee employees={p.employees} lockedMat={p.lockedMat} matricule={n.matricule}/>
-    <div className="form-row"><label htmlFor="nfStatut">Statut</label><select className="inp" id="nfStatut" defaultValue={expenseStatus(n.statut)} disabled={p.paymentLocked}>{p.statuses.map(s=><option key={s}>{s}</option>)}</select></div>
+    <div className="form-row">
+      <label htmlFor="nfStatusPicker">Statut</label>
+      <ActivitySelect label="Statut" id="nfStatusPicker" nativeId="nfStatut"
+        value={status} onChange={setStatus} disabled={p.paymentLocked}
+        placeholder="Choisir le statut" allowEmpty={false}
+        options={p.statuses.map(label=>({value:label,label,visual:<ExpenseStatus status={label} iconOnly/>}))}/>
+    </div>
     <Field id="nfObjet" label="Objet de la mission" initial={n.objet} full placeholder="ex. Mission Livorno"/><ExpenseProjects loadProjects={p.loadProjects} initial={n.projects||[]} change={projects=>p.act('projects',projects)}/><Field id="nfLieu" label="Lieu(x)" initial={n.lieu}/><Field id="nfCodeC" label="Code compta" initial={n.codeCompta}/>
     <Field id="nfD1" label="Date départ" type="date" initial={n.dateDepart} onChange={()=>p.act('duration')}/><Field id="nfD2" label="Date retour" type="date" initial={n.dateRetour} onChange={()=>p.act('duration')}/><Field id="nfDuree" label="Durée (jours)" initial={n.duree} disabled/><Field id="nfDateNote" label="Date de la note" type="date" initial={n.dateNote}/><Field id="nfFaitA" label="Fait à (lieu)" initial={n.faitA} placeholder="ex. Bastia"/>
-  </div><div className="section-title">Lignes de dépenses</div><div id="nfLines">{(n.lignes||[]).map((line,i)=><ExpenseLineEditor key={line.id||i} line={line} index={i} p={p}/>)}</div><button type="button" className="btn btn-ghost btn-sm" style={{marginTop:10}} onClick={()=>p.act('addLine')}>Ajouter une ligne</button>
+  </div><div className="section-title"><Icon name="wallet"/>Lignes de dépenses</div><div id="nfLines">{(n.lignes||[]).map((line,i)=><ExpenseLineEditor key={line.id||i} line={line} index={i} p={p}/>)}</div><button type="button" className="btn btn-ghost btn-sm" style={{marginTop:10}} onClick={()=>p.act('addLine')}><Icon name="plus"/>Ajouter une ligne</button>
   <div className="finance-refund"><Field id="nfAvance" label="Avance à déduire (€)" type="number" step="0.01" initial={n.avance} onInput={()=>p.act('total')}/><div className="finance-refund-total"><div className="hint">Total / Montant à rembourser</div><strong><span id="nfTotalDisp">{money(expenseTotal(n))}</span> / <span id="nfRembDisp">{money(expenseRefund(n))}</span></strong></div></div>
-  <div className="section-title">Signature de l’intéressé(e)</div><div className="finance-sign"><canvas id="nfSign" width={360} height={130} aria-label="Signature de l’intéressé"/><button type="button" className="btn btn-ghost btn-sm" onClick={()=>p.act('clearSignature')}>Effacer</button></div><div className="hint" style={{marginTop:6}}>Signez à la main (souris ou tactile) — la signature sera reprise sur le PDF.</div>
-  </div><Buttons><button type="button" className="btn btn-ghost" onClick={()=>p.act('close')}>Fermer</button><div className="grow"/><button type="button" className="btn btn-ghost" onClick={()=>p.act('previewExpense')}>Aperçu</button><button type="button" className="btn btn-ghost" onClick={()=>p.act('saveExpense',false)}>Enregistrer</button><button type="button" className="btn btn-primary" onClick={()=>p.act('saveExpense',true)}>Enregistrer + PDF</button></Buttons>
+  <div className="section-title"><Icon name="edit"/>Signature de l’intéressé(e)</div><div className="finance-sign"><canvas id="nfSign" width={360} height={130} aria-label="Signature de l’intéressé"/><button type="button" className="btn btn-ghost btn-sm" onClick={()=>p.act('clearSignature')}><Icon name="trash"/>Effacer</button></div><div className="hint" style={{marginTop:6}}>Signez à la main (souris ou tactile) — la signature sera reprise sur le PDF.</div>
+  </div><Buttons><button type="button" className="btn btn-ghost" onClick={()=>p.act('close')}><Icon name="close"/>Fermer</button><div className="grow"/><button type="button" className="btn btn-ghost" onClick={()=>p.act('previewExpense')}><Icon name="search"/>Aperçu</button><button type="button" className="btn btn-ghost" onClick={()=>p.act('saveExpense',false)}><Icon name="save"/>Enregistrer</button><button type="button" className="btn btn-primary" onClick={()=>p.act('saveExpense',true)}><Icon name="download"/>Enregistrer + PDF</button></Buttons>
   </>;
 }
 function Editor(p:EditorProps){

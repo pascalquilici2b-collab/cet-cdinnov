@@ -1,6 +1,6 @@
 import {showSuccess} from './action-feedback';
 import {QuoteTransition} from './billing-quote-transition';
-import {Send,CheckCheck,RotateCw} from 'lucide-react';
+import {Send,CheckCheck,RotateCw,FileCheck2,Download} from 'lucide-react';
 import './billing-issuance-ui.css';
 import {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {CheckCircle2,ChevronDown,FilePenLine,LoaderCircle,Check,Banknote,Clock3} from 'lucide-react';
@@ -72,7 +72,7 @@ export const DocumentStatus=forwardRef<DocumentStatusHandle,Props>(function Docu
 
 export function IssuanceFiles({record,busy,onDownload}:{record:BillingDocument;busy:boolean;onDownload:(kind:string)=>void}){
  const files=record.issuance?.files.filter(f=>f!=='pdf')||[];
- return files.length?<details className="bill-archive-tools"><summary>Fichiers techniques et contrôles</summary><div className="bill-issuance-actions">{files.map(kind=><button type="button" className="bill-button" key={kind} disabled={busy} onClick={()=>onDownload(kind)}>{({xml:'Télécharger le XML',validation:'Rapport de validation',verapdf:'Rapport PDF/A'} as Record<string,string>)[kind]||kind}</button>)}</div></details>:null;
+ return files.length?<details className="bill-archive-tools"><summary><FileCheck2 size={15} aria-hidden="true"/> Fichiers techniques et contrôles</summary><div className="bill-issuance-actions">{files.map(kind=><button type="button" className="bill-button" key={kind} disabled={busy} onClick={()=>onDownload(kind)}><Download size={15} aria-hidden="true"/> {({xml:'Télécharger le XML',validation:'Rapport de validation',verapdf:'Rapport PDF/A'} as Record<string,string>)[kind]||kind}</button>)}</div></details>:null;
 }
 export function NumberingPanel({onDirty,transport}:{transport:BillingTransport;sellerSiren:string;busy:boolean;onBusy:(value:string)=>void;onDirty:(value:boolean)=>void}){
  const [numbers,setNumbers]=useState<NonNullable<BillingContext['numbering']>>([]);
