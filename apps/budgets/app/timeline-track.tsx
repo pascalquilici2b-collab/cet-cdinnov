@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Save, Trash2, X } from "lucide-react";
 import { currency, dayIndex, newId, parseAmount } from "@/lib/budget-model";
 import type { Project, TimelineBlock } from "@/lib/budget-model";
 import { blockLanes, isoDay, moveBlock, TIMELINE_COLORS } from "@/lib/timeline";
@@ -66,7 +66,7 @@ export default function TimelineTrack({compact=false,label,blocks,project,color,
      <DialogHeader><DialogTitle>Positionnement</DialogTitle><DialogDescription>{label}</DialogDescription></DialogHeader>
      <div className="grid gap-4 py-5 sm:grid-cols-2"><label className="grid gap-1 text-sm">Début<input className="timeline-field" name="start" aria-label="Début du rectangle" type="date" min={project.start} max={project.end} defaultValue={editing.start} required/></label><label className="grid gap-1 text-sm">Fin<input className="timeline-field" name="end" aria-label="Fin du rectangle" type="date" min={project.start} max={project.end} defaultValue={editing.end} required/></label><label className="grid gap-1 text-sm">Montant (€)<input className="timeline-field" name="amount" aria-label="Montant du rectangle" type="number" min="0.01" step="0.01" defaultValue={editing.amount} required/></label><label className="grid gap-1 text-sm">Couleur<select className="timeline-field" name="color" aria-label="Couleur du rectangle" defaultValue={editing.color||color}>{!TIMELINE_COLORS.some(c=>c.value===(editing.color||color))&&<option value={editing.color||color}>Couleur de catégorie</option>}{TIMELINE_COLORS.map(c=><option key={c.value} value={c.value}>{c.name}</option>)}</select></label></div>
      {error&&<p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
-     <DialogFooter>{blocks.some(b=>b.id===editing.id)&&<Button type="button" variant="outline" className="text-destructive" onClick={()=>{onChange(blocks.filter(b=>b.id!==editing.id));setEditing(null)}}>Retirer du planning</Button>}<Button type="button" variant="outline" onClick={()=>setEditing(null)}>Annuler</Button><Button type="submit">Enregistrer</Button></DialogFooter>
+     <DialogFooter>{blocks.some(b=>b.id===editing.id)&&<Button type="button" variant="outline" className="text-destructive" onClick={()=>{onChange(blocks.filter(b=>b.id!==editing.id));setEditing(null)}}><Trash2 aria-hidden="true"/>Retirer du planning</Button>}<Button type="button" variant="outline" onClick={()=>setEditing(null)}><X aria-hidden="true"/>Annuler</Button><Button type="submit"><Save aria-hidden="true"/>Enregistrer</Button></DialogFooter>
    </form>}
  </DialogContent></Dialog></>;
 }

@@ -1,6 +1,6 @@
 import {useContext,useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {BookUser,Check,ChevronRight,Pencil,Plus,RotateCw} from 'lucide-react';
+import {BookUser,Check,ChevronRight,Pencil,Plus,RotateCw,UsersRound} from 'lucide-react';
 import type {BillingClientData,BillingClientDetails,BillingDirectoryRecord,BillingParty,BillingTransport} from '../billing-contracts';
 import {blankClient} from '../billing-directory-domain';
 import {enrichClient,sameClient} from '../billing-client-match';
@@ -122,7 +122,7 @@ export function BillingClientSelection(props:Props){
    <span role="status" aria-live="polite" title={changedAfterAdd?'La fiche du carnet reste inchangée.':undefined} className={'bill-client-enrollment-status'+(displayState==='added'?' is-success':'')}>
     {displayState==='checking'?'Vérification du carnet…':displayState==='existing'?(changedAfterAdd?'Modifications réservées au document':'Déjà dans le carnet clients'):displayState==='added'?<><span className="bill-client-success-check"><Check size={12} aria-hidden="true"/></span>Client ajouté</>:''}
    </span>
-   {error&&<div className="bill-client-enrollment-error" role="alert"><span>{error}</span>{failedAction==='check'&&<button type="button" disabled={props.disabled} onClick={()=>setRetry(n=>n+1)}>Vérifier le carnet clients</button>}</div>}
+   {error&&<div className="bill-client-enrollment-error" role="alert"><span>{error}</span>{failedAction==='check'&&<button type="button" disabled={props.disabled} onClick={()=>setRetry(n=>n+1)}><UsersRound size={15} aria-hidden="true"/> Vérifier le carnet clients</button>}</div>}
   </div>}
  </div>;
 }

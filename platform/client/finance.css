@@ -37,3 +37,10 @@
 .finance-editor .finance-pdf-box input[type=file]{max-width:100%;font:inherit;color:inherit}
 .finance-editor .finance-pdf-box input[type=file]::file-selector-button{margin-right:12px;padding:9px 13px;border:1px solid #b9d6f5;border-radius:9px;background:#e9f3ff;color:#0066cc;font:inherit;cursor:pointer}
 [data-theme=dark] .finance-editor .finance-pdf-box input[type=file]::file-selector-button{background:#1d3b59;border-color:#3c638a;color:#a4d1ff}
+
+:is(.finance-editor,.cdi-finance) .cdi-icon-wrap{display:inline-flex;vertical-align:middle;flex:none}
+:is(.finance-editor,.cdi-finance) .cdi-icon-wrap svg{width:16px;height:16px}
+:is(.finance-editor,.cdi-finance) :is(.section-title,h2,h3,summary,a,label:not(.btn))>.cdi-icon-wrap{margin-right:7px}
+.cdi-finance .finance-actions{flex-wrap:wrap}
+.cdi-finance .finance-actions .cdi-icon-wrap svg{width:14px;height:14px}
+.finance-expense-head .cdi-select-trigger{min-width:145px;min-height:36px;padding:4px 10px}

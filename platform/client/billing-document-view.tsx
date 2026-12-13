@@ -1,3 +1,4 @@
+import {ListChecks,Eye,FolderOpen} from 'lucide-react';
 import type {BusinessCodeAssignmentAPI} from './billing-code-assignment-api';
 import {InvoiceBusinessCodeAssignment} from './billing-code-assignment';
 import {TrackingEdit} from './billing-tracking-edit';
@@ -19,7 +20,7 @@ export function IssuedDocument({codeAssignmentApi,businessCodeLabel,record,trans
  useEffect(()=>{if(ready)setView('document');},[ready]);
  return <section className={'bill-issued-layout bill-issued-show-'+view} aria-label="Consultation du document">
   <div className="bill-issued-mobile-heading"><strong>{identity}</strong><span>{record.totals?formatMinor(record.totals.grossMinor):'—'}</span></div>
-  <div className="bill-issued-mobile-tabs" role="group" aria-label="Affichage du document"><button type="button" aria-pressed={view==='summary'} onClick={()=>setView('summary')}>Résumé</button><button type="button" aria-pressed={view==='document'} onClick={()=>setView('document')}>{ready?'Document PDF':'Aperçu'}</button></div>
+  <div className="bill-issued-mobile-tabs" role="group" aria-label="Affichage du document"><button type="button" aria-pressed={view==='summary'} onClick={()=>setView('summary')}><ListChecks size={15} aria-hidden="true"/> Résumé</button><button type="button" aria-pressed={view==='document'} onClick={()=>setView('document')}><Eye size={15} aria-hidden="true"/> {ready?'Document PDF':'Aperçu'}</button></div>
   <aside className="bill-document-summary">
    <div className="bill-document-identity"><span className="bill-document-state" data-status={billingDisplayState(record)}><BillingStateIcon state={billingDisplayState(record)}/>{billingStateLabel(record)}</span><p>{d.kind==='invoice'?'Facture':'Devis'}</p><h2>{identity}</h2><h3>{record.followup?.title||d.title||'Sans objet'}</h3></div>
    <TrackingEdit record={record} transport={transport} onDocument={onDocument}/><div className="bill-document-amount"><span>Total TTC</span><strong>{record.totals?formatMinor(record.totals.grossMinor):'—'}</strong><small>{record.totals?formatMinor(record.totals.netMinor)+' HT · '+formatMinor(record.totals.taxMinor)+' de TVA':''}</small></div>
@@ -27,7 +28,7 @@ export function IssuedDocument({codeAssignmentApi,businessCodeLabel,record,trans
    {d.kind==='invoice'&&<InvoiceBusinessCodeAssignment key={record.id} api={codeAssignmentApi} invoiceKey={"native:"+record.id} code={businessCode} label={businessCodeLabel} onAssigned={async()=>onDocument(await transport.get(record.id))}/>}
    <div className="bill-document-customer"><span>CLIENT</span><h3>{d.buyer.name}</h3><p>{d.buyer.addressLine1}<br/>{d.buyer.postalCode} {d.buyer.city}</p>{d.buyer.email&&<p>{d.buyer.email}</p>}</div>
    <dl className="bill-document-dates"><div><dt>Date du document</dt><dd>{date(d.issueDate)}</dd></div><div><dt>{d.kind==='quote'?'Valable jusqu’au':'Échéance'}</dt><dd>{date(d.kind==='quote'?d.validUntil:invoiceDueDate(d.issueDate,d.dueDate))}</dd></div></dl>
-   {(businessCode||d.references.marketReference)&&<details className="bill-document-details"><summary>Dossier associé</summary><p>{businessCode}</p><p>{d.references.marketReference}</p></details>}
+   {(businessCode||d.references.marketReference)&&<details className="bill-document-details"><summary><FolderOpen size={15} aria-hidden="true"/> Dossier associé</summary><p>{businessCode}</p><p>{d.references.marketReference}</p></details>}
    {d.kind==='quote'&&children}
   </aside>
   {ready?<PDFPreview record={record} transport={transport}/>:fallback}

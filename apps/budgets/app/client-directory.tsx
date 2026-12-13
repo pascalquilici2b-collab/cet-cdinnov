@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { Building2, Plus, Upload, X } from "lucide-react";
+import { Building2, Plus, Upload, X, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Client, Workspace } from "@/lib/budget-model";
@@ -25,6 +25,6 @@ export default function ClientDirectory({workspace,onChange,open,onOpenChange,sh
    <input ref={fileInput} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Logo du client" onChange={async e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(!file)return;const current=++request.current;setBusy(true);setError("");try{const image=await readLogo(file);if(current===request.current)setLogo(image)}catch(err){if(current===request.current)setError((err as Error).message)}finally{if(current===request.current)setBusy(false)}}}/>
    <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy} onClick={()=>fileInput.current?.click()}><Upload/>{busy?"Chargement…":logo?"Remplacer le logo":"Ajouter un logo"}</Button>{logo&&<Button type="button" variant="ghost" onClick={()=>{request.current++;setBusy(false);setLogo(undefined)}}><X/>Retirer</Button>}</div>
    <p className="logo-formats">PNG, JPG ou WebP · 5 Mo maximum</p>{error&&<p role="alert" className="text-destructive">{error}</p>}
-   <Button type="submit" disabled={busy}>{selected?"Enregistrer le client":"Créer le client"}</Button>
+   <Button type="submit" disabled={busy}><Save aria-hidden="true"/>{selected?"Enregistrer le client":"Créer le client"}</Button>
   </form></div></DialogContent></Dialog>;
 }

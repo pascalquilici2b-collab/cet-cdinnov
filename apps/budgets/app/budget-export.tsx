@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { FileSpreadsheet } from "lucide-react";
+import { FileSpreadsheet, Download, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Workspace, Project } from "@/lib/budget-model";
@@ -21,6 +21,6 @@ export default function BudgetExport({workspace,project,initialYear}:{workspace:
  {forecast&&<><div className="forecast-summary"><div><span>Prestations et coûts prévus</span><strong>{currency(forecast.totals.amount)}</strong></div><div><span>FEDER lié aux coûts · {project.federRate} %</span><strong>{currency(forecast.totals.feder)}</strong></div><div><span>Recettes FEDER {year}</span><strong>{forecast.undatedReceiptCount&&!forecast.receiptTotal?"À dater":currency(forecast.receiptTotal)}</strong></div></div>
  <div className="forecast-checks">{forecast.unsettled>0&&<p>{forecast.unsettled} code(s) proposé(s) à confirmer, identifiés dans l’export.</p>}{forecast.undatedReceiptCount>0&&<p>{forecast.undatedReceiptCount} versement(s) sans date : à renseigner dans « DR & recettes ».</p>}{forecast.unplanned.length>0&&<p>{forecast.unplanned.length} ligne(s) sans calendrier complet, listées dans « À compléter ».</p>}{forecast.warnings.map(w=><p key={w} role="alert">{w}</p>)}{!forecast.entries.length&&<p>Aucune prestation positionnée dans cette année.</p>}</div></>}
  {(error||prepared?.error)&&<p role="alert" className="text-sm text-destructive">{error||prepared?.error}</p>}
- <div className="export-structure"><strong>BP par comptes</strong><span>Rattachements des prestations</span><span>Financement FEDER</span><span>À compléter</span></div><DialogFooter><Button variant="ghost" onClick={()=>{try{downloadBudget(workspace,project)}catch(err){setError((err as Error).message)}}}>Budget complet</Button><Button variant="outline" onClick={()=>setOpen(false)}>Fermer</Button>{file?<Button asChild className="export-budget-button"><a href={file.href} download={file.filename}><FileSpreadsheet/>Télécharger le BP {year}</a></Button>:<Button disabled>Télécharger la prévision {year}</Button>}</DialogFooter>
+ <div className="export-structure"><strong>BP par comptes</strong><span>Rattachements des prestations</span><span>Financement FEDER</span><span>À compléter</span></div><DialogFooter><Button variant="ghost" onClick={()=>{try{downloadBudget(workspace,project)}catch(err){setError((err as Error).message)}}}><FileSpreadsheet aria-hidden="true"/>Budget complet</Button><Button variant="outline" onClick={()=>setOpen(false)}><X aria-hidden="true"/>Fermer</Button>{file?<Button asChild className="export-budget-button"><a href={file.href} download={file.filename}><FileSpreadsheet/>Télécharger le BP {year}</a></Button>:<Button disabled><Download aria-hidden="true"/>Télécharger la prévision {year}</Button>}</DialogFooter>
  </DialogContent></Dialog></>;
 }

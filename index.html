@@ -717,7 +717,7 @@ body.authed .auth-gate{display:none}
 <link rel="stylesheet" href="design/interactions.css?v=stamping-allocation-20261025">
 <link rel="stylesheet" href="design/rh-navigation.css?v=rh-workspace-20261106">
 <link rel="stylesheet" href="design/portal-mobile.css?v=20261119">
-<script src="platform/icons.js?v=section-heading-20261126"></script>
+<script src="platform/icons.js?v=actions-20261213"></script>
 
 <div id="authGate" class="auth-gate" data-loading="true" aria-busy="true">
   <span class="auth-startup-status cdi-loading-sr" role="status">Connexion en cours…</span>
@@ -1402,12 +1402,12 @@ function congeDayMenu(date){
         <select class="inp slim" id="cgdType" style="flex:1;min-width:130px">${CONGES_TYPES.map(t=>`<option>${t}</option>`).join('')}</select>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-primary btn-sm" style="flex:1" onclick="congePostDay(${inlineArg(date)},'FULL')">Journée entière</button>
-        <button class="btn btn-ghost btn-sm" style="flex:1" onclick="congePostDay(${inlineArg(date)},'AM')">Matin</button>
-        <button class="btn btn-ghost btn-sm" style="flex:1" onclick="congePostDay(${inlineArg(date)},'PM')">Après-midi</button>
+        <button class="btn btn-primary btn-sm" style="flex:1" onclick="congePostDay(${inlineArg(date)},'FULL')">${ic('sun')} Journée entière</button>
+        <button class="btn btn-ghost btn-sm" style="flex:1" onclick="congePostDay(${inlineArg(date)},'AM')">${ic('sunrise')} Matin</button>
+        <button class="btn btn-ghost btn-sm" style="flex:1" onclick="congePostDay(${inlineArg(date)},'PM')">${ic('sunset')} Après-midi</button>
       </div>
     </div>` : '';
-  modal(`<div class="modal-head"><h3>${dateFR(date)}</h3></div><div class="modal-body">${rows}${poser}</div><div class="modal-foot"><button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${mm?`<button class="btn btn-primary" onclick="closeModal();openConge(${inlineArg(mm)})">${ic('plus')} Poser une période</button>`:''}</div>`);
+  modal(`<div class="modal-head"><h3>${dateFR(date)}</h3></div><div class="modal-body">${rows}${poser}</div><div class="modal-foot"><button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Fermer</button>${mm?`<button class="btn btn-primary" onclick="closeModal();openConge(${inlineArg(mm)})">${ic('plus')} Poser une période</button>`:''}</div>`);
 }
 function congePostDay(date, period){
   const selMat=$('#cgdMat'), selType=$('#cgdType');
@@ -1519,7 +1519,7 @@ function congeCellMenu(mat,date,half){
       <p style="font-size:13px;color:var(--muted);margin:0">${dateFR(date)} · ${lib}<br>${esc(rec.type)} — statut : <b>en attente</b></p>
     </div>
     <div class="modal-foot" style="flex-wrap:wrap;gap:8px">
-      <button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Annuler</button>
       <button class="btn btn-danger" onclick="rejeterCongeHalf(${inlineArg(mat)},${inlineArg(date)},${inlineArg(half)})">${ic('trash')} Rejeter</button>
       <button class="btn btn-primary" onclick="validerCongeHalf(${inlineArg(mat)},${inlineArg(date)},${inlineArg(half)})">${ic('check')} Valider</button>
     </div>`);
@@ -1724,7 +1724,7 @@ async function previewPayslip(mat){
     <div class="modal-foot">
       <button class="btn btn-danger" onclick="removePayslip(${inlineArg(mat)})">${ic('trash')} Retirer la pièce jointe</button>
       <div class="grow"></div>
-      <button class="btn btn-ghost" onclick="closeModal()">Fermer</button>
+      <button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Fermer</button>
       <button class="btn btn-primary" onclick="recalcPayslip(${inlineArg(mat)})">${ic('refresh')} Recalculer le coût/jour</button>
     </div>`);
   renderPayslipThumb(s);
@@ -1840,7 +1840,7 @@ function openSuiviConfirm(p){
       <div style="font-size:12px;color:var(--muted);margin-top:8px">Déjà crédité via imports : <b>${already} j</b> · reste <b>${nbJours(reste)} h</b> non convertis (en attente d'atteindre ${HEURES_PAR_JOUR_CET} h).</div>
     </div>
     <div class="modal-foot">
-      <button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Annuler</button>
       <button class="btn btn-primary" ${delta>0?'':'disabled'} onclick="applySuiviCET(${inlineArg(p.matricule)},${delta},${p.total})">${ic('check')} ${delta>0?'Créditer +'+delta+' j':'Rien à créditer'}</button>
     </div>`);
 }
@@ -1874,7 +1874,7 @@ function openCoutCalc(mat, brut, via){
       </div>
     </div>
     <div class="modal-foot">
-      <button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Annuler</button>
       <button class="btn btn-primary" onclick="applyCoutCalc(${inlineArg(mat)})">${ic('check')} Appliquer ce coût/jour</button>
     </div>`);
   ['#ccY','#ccBrut'].forEach(id=>$(id).addEventListener('input',coutCalcRefresh));
@@ -2295,17 +2295,41 @@ async function nfJustifPreview(i,button){
     if(type==='application/pdf')ensureExpensePDFStyle();
     modal(`<div class="modal-head"><h3>Justificatif — ${esc(line.categorie||'')}</h3><div class="grow"></div><button type="button" class="icon-btn" id="nfReceiptClose" aria-label="Fermer le justificatif">${ic('close')}</button></div>
       <div class="modal-body"><div class="finance-receipt-name">${esc(line.justName||'')}</div><div id="nfReceiptPreview"></div></div>
-      <div class="modal-foot"><a class="btn btn-ghost" id="nfReceiptDownload">Télécharger</a><button type="button" class="btn btn-ghost" id="nfReceiptBack">Retour à la note</button></div>`,true,true);
+      <div class="modal-foot"><a class="btn btn-ghost" id="nfReceiptDownload">${ic('download')} Télécharger</a><button type="button" class="btn btn-ghost" id="nfReceiptBack">${ic('arrow-left')} Retour à la note</button></div>`,true,true);
     overlay.scrollTop=0;
     $('#nfReceiptClose').onclick=$('#nfReceiptBack').onclick=()=>renderNoteEditor(scroll);
     financeEditorDispose=module.mountExpenseReceipt($('#nfReceiptPreview'),$('#nfReceiptDownload'),blob,type,line.justName);
   }catch(e){if(current())toast(e.message||'Le justificatif ne peut pas être chargé.');}
   finally{button.disabled=false;}
 }
+function notifyExpenseStatus(note,previousStatus){
+  const status=nfStatutNorm(note.statut);
+  if(status===nfStatutNorm(previousStatus)||!['Envoyé','Payée'].includes(status))return;
+  const person=salByMat(note.matricule)||{};
+  const name=[person.prenom,person.nom].filter(Boolean).join(' ');
+  const number='N°'+note.numero;
+  const amount=eur2(nfTotal(note));
+  const details='<p>Objet : '+esc(note.objet||'—')+'</p>';
+  if(status==='Envoyé'){
+    notify('Note de frais '+number+' envoyée — '+name,
+      '<p><b>'+esc(name)+'</b> a déposé la note de frais <b>'+esc(number)+'</b> d’un montant de <b>'+amount+'</b>.</p>'+details);
+    return;
+  }
+  const email=normEmail(person.email)||salEmail(note.matricule);
+  if(!email){
+    toast('Notification de paiement non envoyée. Aucune adresse e-mail pour ce salarié.');
+    return;
+  }
+  const subject='Note de frais '+number+' payée — '+amount;
+  const payment='<p>La note de frais <b>'+esc(number)+'</b> d’un montant de <b>'+amount+'</b> a été <b>payée</b>.</p>';
+  const advance=Number(note.avance)||0;
+  const balance=advance?'<p>Avance : '+eur2(advance)+'<br>Net remboursé : <b>'+eur2(nfRembourse(note))+'</b></p>':'';
+  notify(subject,'<p>Bonjour '+esc(person.prenom)+',</p>'+payment+details+balance,email);
+}
 function saveNoteFrais(thenPdf){
   nfSync(); const n=nfDraft;if(!financeExpenseAllowed(n))return; if(!n.matricule){ toast('Salarié requis'); return; }
   const arr=notesFrais(); const idx=arr.findIndex(x=>x.id===n.id);
-  const prevPaid = idx>=0 && arr[idx] && arr[idx].statut==='Payée';
+  const previousStatus=arr[idx]?.statut;
   const copy=JSON.parse(JSON.stringify(n));
   for(const line of copy.lignes||[]){
     if(line.categorie==='Frais kilométriques'&&Array.isArray(line.etapes))line.etapes=nfMileagePath(line).slice(1,-1);
@@ -2313,8 +2337,7 @@ function saveNoteFrais(thenPdf){
   if(idx<0)copy.createdAt=new Date().toISOString();
   if(idx>=0) arr[idx]=copy; else arr.push(copy);
   save(); toastSaved('Note de frais enregistrée');
-  if(n.statut && n.statut!=='Brouillon'){ const _s=salByMat(n.matricule)||{}; notify('Note de frais N°'+n.numero+' — '+(_s.nom||'')+' '+(_s.prenom||''), '<p><b>'+esc(_s.nom)+' '+esc(_s.prenom)+'</b> a déposé la note de frais <b>N°'+n.numero+'</b> (statut : '+esc(n.statut)+').</p><p>Objet : '+esc(n.objet||'—')+'<br>Montant : <b>'+eur2(nfTotal(n))+'</b></p>'); }
-  if(n.statut==='Payée' && !prevPaid){ const em=salEmail(n.matricule); const _s2=salByMat(n.matricule)||{}; if(em) notify('Votre note de frais N°'+n.numero+' a été payée', '<p>Bonjour '+esc(_s2.prenom)+',</p><p>Votre note de frais <b>N°'+n.numero+'</b> ('+eur2(nfTotal(n))+') a été <b>payée</b>.</p>', em); }
+  notifyExpenseStatus(copy,previousStatus);
   nfDraft=null;
   nfInitial=null;
   closeModal(); render();
@@ -2342,7 +2365,7 @@ function loadJsPDF(){
 }
 function ensureExpensePDFStyle(){
   if($('#billingStyle'))return;
-  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=releves-semestre-20261208';document.head.append(css);
+  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=actions-20261213';document.head.append(css);
 }
 async function exportNoteFraisPDF(id,preview=false){
   if(preview&&!id)nfSync();
@@ -2441,7 +2464,7 @@ async function exportNoteFraisPDF(id,preview=false){
     if(preview){
       const blob=doc.output('blob'),module=await financeModule();if(!current())return;ensureExpensePDFStyle();
       if(!id)nfSync();
-      modal('<div class="modal-head"><h3>Aperçu — Note de frais N°'+esc(n.numero)+'</h3><div class="grow"></div><button type="button" class="btn btn-ghost" id="nfPreviewDownload">Télécharger PDF</button><button type="button" class="btn btn-ghost" id="nfPreviewClose">'+(id?'Fermer':'Retour')+'</button></div><div class="modal-body bill-app"><div id="nfPreviewRoot"></div></div>',true,!id);
+      modal('<div class="modal-head"><h3>Aperçu — Note de frais N°'+esc(n.numero)+'</h3><div class="grow"></div><button type="button" class="btn btn-ghost" id="nfPreviewDownload">' + ic('download') + ' Télécharger PDF</button><button type="button" class="btn btn-ghost" id="nfPreviewClose">'+ic(id?'close':'arrow-left')+(id?' Fermer':' Retour')+'</button></div><div class="modal-body bill-app"><div id="nfPreviewRoot"></div></div>',true,!id);
       $('#nfPreviewDownload').onclick=()=>doc.save(filename);
       $('#nfPreviewClose').onclick=()=>id?closeModal():renderNoteEditor();
       financeEditorDispose=module.mountExpensePreview($('#nfPreviewRoot'),blob);
@@ -2677,8 +2700,8 @@ let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=nul
 let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
-  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=invoice-code-20261206';document.head.append(link);}
-  return financeModulePromise ||= import('./platform/finance.js?v=invoice-code-20261206').catch(error=>{financeModulePromise=null;throw error;});
+  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=actions-20261213';document.head.append(link);}
+  return financeModulePromise ||= import('./platform/finance.js?v=actions-20261213').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
 function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
@@ -2714,7 +2737,7 @@ function renderReactFinance(view){
     financeModule().then(module=>{
       if(epoch!==financeEpoch||AUTH_USER!==user||currentView!==view||!element.isConnected)return;
       financeMounted=module.mountFinance(element,financeProps(view,user));
-    }).catch(()=>{if(epoch===financeEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Chargement impossible. <button class="btn btn-ghost" onclick="financeForget();render()">Réessayer</button></div>';});
+    }).catch(()=>{if(epoch===financeEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Chargement impossible. <button class="btn btn-ghost" onclick="financeForget();render()">' + ic('refresh') + ' Réessayer</button></div>';});
   }
   if(entering&&view==='facturier'&&canAccess('facturier'))setTimeout(()=>{if(AUTH_USER===user&&currentView===view)budgetsSyncClients().catch(budgetsClientsError);},0);
 }
@@ -2751,7 +2774,7 @@ async function financeOpenEditor(kind,record,existing,restore){
     }else element.querySelector('input:not([type=file]):not([type=hidden]):not([disabled]),select:not([hidden]):not([disabled])')?.focus();
   }catch(error){
     if(epoch!==financeEditorEpoch||!element.isConnected)return;
-    element.innerHTML='<div class="modal-body" role="alert">Le formulaire ne peut pas être chargé.</div><div class="modal-foot"><button type="button" class="btn btn-ghost">Fermer</button></div>';
+    element.innerHTML='<div class="modal-body" role="alert">Le formulaire ne peut pas être chargé.</div><div class="modal-foot"><button type="button" class="btn btn-ghost">' + ic('close') + ' Fermer</button></div>';
     const close=element.querySelector('button');
     close.onclick=expense?nfCloseEditor:closeModal;
     close.focus();
@@ -2761,7 +2784,7 @@ async function financeOpenEditor(kind,record,existing,restore){
 
 /* React personnel screens. Existing CET calculations, imports and storage remain authoritative. */
 let personnelPromise=null,personnelMounted=null,personnelEpoch=0,personnelView=null,personnelEditorDispose=null,personnelEditorEpoch=0;
-function personnelModule(){return personnelPromise||=import('./platform/personnel.js?v=access-design-20261025').catch(error=>{personnelPromise=null;throw error;});}
+function personnelModule(){return personnelPromise||=import('./platform/personnel.js?v=actions-20261213').catch(error=>{personnelPromise=null;throw error;});}
 function personnelStyle(){if(!$('#personnelStyle')){const css=document.createElement('link');css.id='personnelStyle';css.rel='stylesheet';css.href='platform/personnel.css';document.head.append(css);}}
 function personnelEditorForget(){personnelEditorEpoch++;if(personnelEditorDispose){personnelEditorDispose();personnelEditorDispose=null;}}
 function personnelForget(){personnelEpoch++;if(personnelMounted){personnelMounted.dispose();personnelMounted=null;}personnelView=null;$('#personnelRoot')?.remove();}
@@ -2787,7 +2810,7 @@ function renderReactPersonnel(view){
  personnelForget();personnelView=view;personnelStyle();
  $('#content').innerHTML='<div id="personnelRoot">'+loadingMarkup('Chargement…')+'</div>';
  const element=$('#personnelRoot'),epoch=personnelEpoch;
- personnelModule().then(module=>{if(epoch!==personnelEpoch||AUTH_USER!==user||currentView!==view||!element.isConnected)return;personnelMounted=module.mountPersonnel(element,personnelProps(view));}).catch(()=>{if(epoch===personnelEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Chargement impossible. <button class="btn btn-ghost" onclick="personnelForget();render()">Réessayer</button></div>';});
+ personnelModule().then(module=>{if(epoch!==personnelEpoch||AUTH_USER!==user||currentView!==view||!element.isConnected)return;personnelMounted=module.mountPersonnel(element,personnelProps(view));}).catch(()=>{if(epoch===personnelEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Chargement impossible. <button class="btn btn-ghost" onclick="personnelForget();render()">' + ic('refresh') + ' Réessayer</button></div>';});
 }
 async function personnelOpenEditor(kind,record,mat){
  const user=AUTH_USER;if(!user)return;
@@ -2958,7 +2981,7 @@ function confirmModal(title,msg,onYes){
     <div class="modal-head"><h3>${esc(title)}</h3></div>
     <div class="modal-body"><p style="color:var(--muted);margin:6px 0 4px">${esc(msg)}</p></div>
     <div class="modal-foot">
-      <button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Annuler</button>
       <button class="btn btn-danger" id="cYes">${ic('trash')} Confirmer</button>
     </div>`);
   $('#cYes').onclick=onYes;
@@ -3108,6 +3131,9 @@ function renderUserChip(){
 (function(){
 
   const c=$('#authContinue'); if(c) c.onclick=authContinue;
+  for(const [id,icon] of [['authContinue','chevR'],['authLogin','lock'],['authCreate','id-card']]){
+    document.getElementById(id)?.insertAdjacentHTML('afterbegin',ic(icon));
+  }
   const l=$('#authLogin'); if(l) l.onclick=authDoLogin;
   const cr=$('#authCreate'); if(cr) cr.onclick=authDoCreate;
   const em=$('#authEmail'); if(em) em.addEventListener('keydown',e=>{ if(e.key==='Enter') authContinue(); });
@@ -3310,9 +3336,9 @@ function facturxFileIcon(pdf=false){
 }
 function facturxRowActions(f){
   const id=f.id;
-  if(!f.pdfSource)return `<span class="facturx-actions"><button class="btn btn-ghost btn-sm" title="Téléverser un PDF dans cette facture" onclick="openFacturePdf(${inlineArg(id)})">Téléverser</button></span>`;
+  if(!f.pdfSource)return `<span class="facturx-actions"><button class="btn btn-ghost btn-sm" title="Téléverser un PDF dans cette facture" onclick="openFacturePdf(${inlineArg(id)})">${ic('upload')} Téléverser</button></span>`;
   return `<span class="facturx-actions"><span class="facturx-file"><button class="btn btn-ghost btn-sm" title="Visualiser le PDF original" onclick="facturxOriginal(${inlineArg(id)})">${facturxFileIcon(true)}PDF</button><button type="button" class="facturx-file-remove" aria-label="Supprimer le PDF" title="${f.facturx?'Supprimer le PDF et son Factur-X associé':'Supprimer le PDF'}" onclick="event.stopPropagation();facturxRemovePdf(${inlineArg(id)})"><span aria-hidden="true">×</span></button></span>`+
-    `<button class="btn btn-primary btn-sm" style="--accent:#1d4ed8;--accent-strong:#1e40af" title="Créer un Factur-X à partir du PDF" onclick="openFacturX(${inlineArg(id)})">Créer Factur-X</button>`+
+    `<button class="btn btn-primary btn-sm" style="--accent:#1d4ed8;--accent-strong:#1e40af" title="Créer un Factur-X à partir du PDF" onclick="openFacturX(${inlineArg(id)})">${ic('file')} Créer Factur-X</button>`+
     (facturxSnapshotMatches(f)?`<span class="facturx-file"><button class="btn btn-ghost btn-sm" title="Télécharger le Factur-X validé" onclick="facturxFinal(${inlineArg(id)})">${facturxFileIcon()}Factur-X</button><button type="button" class="facturx-file-remove" aria-label="Supprimer le Factur-X" title="Supprimer le Factur-X uniquement" onclick="event.stopPropagation();facturxRemoveFinal(${inlineArg(id)})"><span aria-hidden="true">×</span></button></span>`:'')+'</span>';
 }
 function facturxRemoveFinal(id){
@@ -3340,7 +3366,7 @@ async function facturxOriginal(id){
   if(!facturierAdmin())return;
   const f=factures().find(x=>x.id===id);if(!f?.pdfSource)return;
   facturxCloseViewer();
-  modal(`<div class="modal-head"><h3>PDF · ${esc(f.pdfSource.name)}</h3><div class="grow"></div><button class="icon-btn" title="Fermer" onclick="closeModal()">${ic('close')}</button></div><div class="modal-body"><div id="fvViewStatus" aria-live="polite">${loadingMarkup('Chargement du PDF…',true)}</div><div id="fvViewPages" hidden style="margin-bottom:12px"><button class="btn btn-ghost btn-sm" id="fvViewPrev" onclick="facturxViewPage(-1)">Page précédente</button><span id="fvViewPage"></span><button class="btn btn-ghost btn-sm" id="fvViewNext" onclick="facturxViewPage(1)">Page suivante</button></div><img id="fvViewImage" alt="Aperçu du PDF original" hidden style="width:100%;height:auto;border:1px solid #ddd"><object id="fvViewNative" type="application/pdf" hidden style="width:100%;height:68vh"><p>Utilisez « Ouvrir le PDF » pour consulter le document dans votre navigateur.</p></object></div><div class="modal-foot"><a id="fvViewOpen" class="btn btn-ghost" target="_blank" rel="noopener" hidden>Ouvrir le PDF</a><a id="fvViewDownload" class="btn btn-primary" hidden>Télécharger le PDF</a></div>`,true);
+  modal(`<div class="modal-head"><h3>PDF · ${esc(f.pdfSource.name)}</h3><div class="grow"></div><button class="icon-btn" title="Fermer" onclick="closeModal()">${ic('close')}</button></div><div class="modal-body"><div id="fvViewStatus" aria-live="polite">${loadingMarkup('Chargement du PDF…',true)}</div><div id="fvViewPages" hidden style="margin-bottom:12px"><button class="btn btn-ghost btn-sm" id="fvViewPrev" onclick="facturxViewPage(-1)">${ic('chevL')} Page précédente</button><span id="fvViewPage"></span><button class="btn btn-ghost btn-sm" id="fvViewNext" onclick="facturxViewPage(1)">${ic('chevR')} Page suivante</button></div><img id="fvViewImage" alt="Aperçu du PDF original" hidden style="width:100%;height:auto;border:1px solid #ddd"><object id="fvViewNative" type="application/pdf" hidden style="width:100%;height:68vh"><p>Utilisez « Ouvrir le PDF » pour consulter le document dans votre navigateur.</p></object></div><div class="modal-foot"><a id="fvViewOpen" class="btn btn-ghost" target="_blank" rel="noopener" hidden>Ouvrir le PDF</a><a id="fvViewDownload" class="btn btn-primary" hidden>Télécharger le PDF</a></div>`,true);
   const status=document.getElementById('fvViewStatus'),image=document.getElementById('fvViewImage');
   const s=_facturxViewer={status,image,page:0,pages:0,busy:false};
   try{
@@ -3384,7 +3410,7 @@ async function openFacturX(id){
   if(!facturierAdmin()){toast('Accès réservé à la direction.');return;}
   const f=facturxRecord(id);if(!f)return;
   if(!f.pdfSource){openFacture(id);toast('Joignez le PDF original, enregistrez puis cliquez sur Factur-X.');return;}
-  modal(`<div class="modal-head"><h3>Factur-X · ${esc(f.number||'Facture')}</h3><div class="grow"></div>${facturxSnapshotMatches(f)?'<button type="button" class="btn btn-primary" onclick="facturxFinal('+inlineArg(f.id)+')">Télécharger le Factur-X</button>':''}<button class="icon-btn" title="Fermer" onclick="closeModal()">${ic('close')}</button></div><div class="modal-body"><div id="facturxLoading" class="hint" role="status">${loadingMarkup('Chargement du PDF…',true)}</div><iframe id="facturxFrame" title="Conversion de la facture en Factur-X" style="width:100%;height:76vh;border:0" hidden></iframe></div>`,true);
+  modal(`<div class="modal-head"><h3>Factur-X · ${esc(f.number||'Facture')}</h3><div class="grow"></div>${facturxSnapshotMatches(f)?'<button type="button" class="btn btn-primary" onclick="facturxFinal('+inlineArg(f.id)+')">' + ic('download') + ' Télécharger le Factur-X</button>':''}<button class="icon-btn" title="Fermer" onclick="closeModal()">${ic('close')}</button></div><div class="modal-body"><div id="facturxLoading" class="hint" role="status">${loadingMarkup('Chargement du PDF…',true)}</div><iframe id="facturxFrame" title="Conversion de la facture en Factur-X" style="width:100%;height:76vh;border:0" hidden></iframe></div>`,true);
   document.querySelector('#overlay .modal').style.maxWidth='1260px';
   const frame=document.getElementById('facturxFrame');const session=crypto.randomUUID();
   try{
@@ -3487,7 +3513,7 @@ function budgetsClientsError(error){
   if($('#financeRoot')){renderReactFinance(currentView);return;}
   let status=document.getElementById('cdiClientsStatus');
   if(!status&&AUTH_USER){status=document.createElement('p');status.id='cdiClientsStatus';document.getElementById('content')?.prepend(status);}
-  if(status){status.textContent='Répertoire clients non synchronisé : '+error.message+' ';const retry=document.createElement('button');retry.className='btn btn-ghost btn-sm';retry.textContent='Réessayer';retry.onclick=()=>budgetsSyncClients().catch(budgetsClientsError);status.append(retry);}
+  if(status){status.textContent='Répertoire clients non synchronisé : '+error.message+' ';const retry=document.createElement('button');retry.className='btn btn-ghost btn-sm';retry.innerHTML=ic('refresh')+' Réessayer';retry.onclick=()=>budgetsSyncClients().catch(budgetsClientsError);status.append(retry);}
 }
 
 function budgetsClientsChanged(){
@@ -3569,7 +3595,7 @@ const agendaState={trips:[],leaves:null,members:[],loaded:false,loading:false,er
 let agendaTimer=null,agendaConfirmationTimer=null,agendaEditing=null,agendaFocus=null;
 let agendaPickers={},agendaSharedProjects=[];
 let agendaModeExplicit=false,agendaPromise=null,agendaMounted=null,agendaRenderEpoch=0,agendaEditorDispose=null,agendaEditorEpoch=0;
-function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=pdf-markets-followup-20261029').catch(error=>{agendaPromise=null;throw error;});}
+function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=actions-20261213').catch(error=>{agendaPromise=null;throw error;});}
 function agendaStyleSheet(){if(!$('#agendaReactStyle')){const link=document.createElement('link');link.id='agendaReactStyle';link.rel='stylesheet';link.href='platform/agenda.css';document.head.append(link);}}
 function agendaReactForget(){agendaRenderEpoch++;if(agendaMounted){agendaMounted.dispose();agendaMounted=null;}$('#agendaRoot')?.remove();}
 function agendaEditorForget(){agendaEditorEpoch++;if(agendaEditorDispose){agendaEditorDispose();agendaEditorDispose=null;}agendaPickers={};}
@@ -3670,7 +3696,7 @@ function renderAgenda(){
  if(agendaMounted&&$('#agendaRoot')){agendaMounted.update(agendaReactProps());return;}
  agendaReactForget();agendaStyleSheet();$('#content').innerHTML='<div id="agendaRoot">'+loadingMarkup('Chargement de l’agenda…')+'</div>';
  const element=$('#agendaRoot'),epoch=agendaRenderEpoch,user=AUTH_USER;
- agendaModule().then(module=>{if(epoch!==agendaRenderEpoch||user!==AUTH_USER||currentView!=='agenda'||!element.isConnected)return;agendaMounted=module.mountAgenda(element,agendaReactProps());}).catch(()=>{if(epoch===agendaRenderEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Chargement impossible. <button class="btn btn-ghost" onclick="agendaReactForget();renderAgenda()">Réessayer</button></div>';});
+ agendaModule().then(module=>{if(epoch!==agendaRenderEpoch||user!==AUTH_USER||currentView!=='agenda'||!element.isConnected)return;agendaMounted=module.mountAgenda(element,agendaReactProps());}).catch(()=>{if(epoch===agendaRenderEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Chargement impossible. <button class="btn btn-ghost" onclick="agendaReactForget();renderAgenda()">' + ic('refresh') + ' Réessayer</button></div>';});
 }
 function agendaBindTrips(root){root.querySelectorAll('[data-ag-trip]').forEach(el=>el.onclick=()=>agendaShowTrip(el.dataset.agTrip));root.querySelectorAll('[data-ag-leave]').forEach(el=>el.onclick=()=>agendaOpenLeave(el.dataset.agLeave));root.querySelectorAll('[data-ag-leave-period]').forEach(el=>el.onclick=()=>agendaOpenLeavePeriod(el.dataset.agLeavePeriod));}
 function agendaModal(html,compact=false){
@@ -3787,7 +3813,7 @@ async function agendaSaveTrip(event){
 }
 function agendaShowTrip(id){
   const t=agendaState.trips.find(x=>x.id===id);if(!t)return;
-  agendaModal(`<div class="modal-head"><h3 id="agendaModalTitle">Détail du déplacement</h3><div class="grow"></div><button class="icon-btn" onclick="agendaClose()" aria-label="Fermer">${ic('close')}</button></div><div class="modal-body"><div class="agenda-detail-head" style="${agendaStyle(t.kind)}"><p>${esc(t.type)} · ${esc(agendaNames(t))}</p><h4>${esc(agendaTitle(t))}</h4><p>${esc(t.location)} · ${t.days} jour${t.days>1?'s':''}</p></div><dl class="agenda-details"><div><dt>Départ</dt><dd>${dateFR(t.start)}${t.startTime?' à '+esc(t.startTime):''}</dd></div><div><dt>Retour</dt><dd>${dateFR(t.end)}${t.endTime?' à '+esc(t.endTime):''}</dd></div>${[['title','Précision / événement'],['event','Événement (ancienne saisie)'],['project','Projets concernés'],['client','Clients suivis'],['notes','Informations complémentaires']].filter(([key])=>t[key]).map(([key,label])=>`<div class="${key==='notes'?'wide':''}"><dt>${label}</dt><dd>${esc(t[key])}</dd></div>`).join('')}<div class="wide"><dt>Durée</dt><dd>${t.days} jour${t.days>1?'s':''} calendaires, départ et retour inclus.</dd></div></dl>${agendaNotificationHTML(t)}<p id="agendaDeleteError" class="agenda-error" role="alert" hidden></p><div id="agendaDeleteConfirm" class="agenda-conflict" hidden>Supprimer ce déplacement pour toute l’équipe ? <button class="btn btn-danger btn-sm" id="agendaDeleteYes">Confirmer la suppression</button></div></div><div class="modal-foot">${agendaCanEdit(t)?'<button class="btn btn-danger" id="agendaDelete">Supprimer</button>':''}<button class="btn btn-ghost" onclick="agendaClose()">Fermer</button>${agendaCanEdit(t)?'<button class="btn btn-primary" id="agendaEdit">Modifier</button>':''}</div>`);
+  agendaModal(`<div class="modal-head"><h3 id="agendaModalTitle">Détail du déplacement</h3><div class="grow"></div><button class="icon-btn" onclick="agendaClose()" aria-label="Fermer">${ic('close')}</button></div><div class="modal-body"><div class="agenda-detail-head" style="${agendaStyle(t.kind)}"><p>${esc(t.type)} · ${esc(agendaNames(t))}</p><h4>${esc(agendaTitle(t))}</h4><p>${esc(t.location)} · ${t.days} jour${t.days>1?'s':''}</p></div><dl class="agenda-details"><div><dt>Départ</dt><dd>${dateFR(t.start)}${t.startTime?' à '+esc(t.startTime):''}</dd></div><div><dt>Retour</dt><dd>${dateFR(t.end)}${t.endTime?' à '+esc(t.endTime):''}</dd></div>${[['title','Précision / événement'],['event','Événement (ancienne saisie)'],['project','Projets concernés'],['client','Clients suivis'],['notes','Informations complémentaires']].filter(([key])=>t[key]).map(([key,label])=>`<div class="${key==='notes'?'wide':''}"><dt>${label}</dt><dd>${esc(t[key])}</dd></div>`).join('')}<div class="wide"><dt>Durée</dt><dd>${t.days} jour${t.days>1?'s':''} calendaires, départ et retour inclus.</dd></div></dl>${agendaNotificationHTML(t)}<p id="agendaDeleteError" class="agenda-error" role="alert" hidden></p><div id="agendaDeleteConfirm" class="agenda-conflict" hidden>Supprimer ce déplacement pour toute l’équipe ? <button class="btn btn-danger btn-sm" id="agendaDeleteYes">${ic('trash')} Confirmer la suppression</button></div></div><div class="modal-foot">${agendaCanEdit(t)?'<button class="btn btn-danger" id="agendaDelete">' + ic('trash') + ' Supprimer</button>':''}<button class="btn btn-ghost" onclick="agendaClose()">${ic('close')} Fermer</button>${agendaCanEdit(t)?'<button class="btn btn-primary" id="agendaEdit">' + ic('edit') + ' Modifier</button>':''}</div>`);
   if(agendaCanEdit(t)){
     const retry=$('#agendaRetryMail');if(retry)retry.onclick=async()=>{retry.disabled=true;try{const result=await agendaRequest('/agenda/'+encodeURIComponent(t.id)+'/notify',{method:'POST'});t.notificationStatus=result.notificationStatus;if(t.notificationStatus==='sent'){agendaState.notice='';agendaConfirm(agendaMailMessage('sent'));if(currentView==='agenda')renderAgenda();}agendaShowTrip(t.id);}catch(error){toast(error.message);retry.disabled=false;}};
     $('#agendaEdit').onclick=()=>openAgendaTrip(id);$('#agendaDelete').onclick=()=>{$('#agendaDeleteConfirm').hidden=false;$('#agendaDeleteYes').focus();};
@@ -3942,7 +3968,7 @@ function agendaConfirm(message){
 }
 function agendaNotificationHTML(t){
   if(!agendaCanEdit(t)||!t.notificationStatus||['none','sent'].includes(t.notificationStatus))return '';
-  return `<div class="agenda-mail-status" role="status">${esc(agendaMailMessage(t.notificationStatus))}${['failed','pending'].includes(t.notificationStatus)?'<button class="btn btn-ghost btn-sm" id="agendaRetryMail">Réessayer l’envoi</button>':''}</div>`;
+  return `<div class="agenda-mail-status" role="status">${esc(agendaMailMessage(t.notificationStatus))}${['failed','pending'].includes(t.notificationStatus)?'<button class="btn btn-ghost btn-sm" id="agendaRetryMail">' + ic('mail') + ' Réessayer l’envoi</button>':''}</div>`;
 }
 /* CDI_AGENDA_END */
 
@@ -5929,10 +5955,10 @@ function agendaNotificationHTML(t){
         const link = document.createElement("link");
         link.id = "marketStyle";
         link.rel = "stylesheet";
-        link.href = "platform/markets.css?v=stamping-allocation-20261025";
+        link.href = "platform/markets.css?v=actions-20261213";
         document.head.append(link);
       }
-      marketPromise = import("./platform/markets.js?v=security-contrast-20261030").then((module) => {
+      marketPromise = import("./platform/markets.js?v=actions-20261213").then((module) => {
         marketModule = module;
         marketPromise = null;
         if (currentView === "marches" && allowed()) render();
@@ -6510,7 +6536,7 @@ async function authAccountAction(email,action){
     await cloudLoad({discard:true});
     if(result.token){
       const url=new URL(location.href);url.search='';url.hash=new URLSearchParams({invitation:result.token,email:result.email}).toString();
-      modal('<div class="modal-head"><h3>Lien d’activation du compte</h3></div><div class="modal-body"><p>Transmettez ce lien à la personne concernée. Il est utilisable une seule fois, pendant 24 heures.</p><input class="inp" id="accountInviteLink" readonly value="'+esc(url.href)+'" aria-label="Lien d’activation"><p class="hint">Le lien permet de choisir un mot de passe. Il doit rester confidentiel.</p></div><div class="modal-foot"><button class="btn" onclick="navigator.clipboard.writeText(document.getElementById(\'accountInviteLink\').value).then(()=>toast(\'Lien copié\'))">Copier le lien</button><button class="btn btn-primary" onclick="closeModal()">Fermer</button></div>');
+      modal('<div class="modal-head"><h3>Lien d’activation du compte</h3></div><div class="modal-body"><p>Transmettez ce lien à la personne concernée. Il est utilisable une seule fois, pendant 24 heures.</p><input class="inp" id="accountInviteLink" readonly value="'+esc(url.href)+'" aria-label="Lien d’activation"><p class="hint">Le lien permet de choisir un mot de passe. Il doit rester confidentiel.</p></div><div class="modal-foot"><button class="btn" onclick="navigator.clipboard.writeText(document.getElementById(\'accountInviteLink\').value).then(()=>toast(\'Lien copié\'))">' + ic('copy') + ' Copier le lien</button><button class="btn btn-primary" onclick="closeModal()">' + ic('close') + ' Fermer</button></div>');
     }else toastSaved('Accès retiré');
   }catch(e){toast(e.message);}
 }
@@ -6548,8 +6574,8 @@ function renderDashboard(){
   const user=AUTH_USER,epoch=++dashboardEpoch;
   $('#content').innerHTML='<div id="dashboardRoot">'+loadingScreenMarkup('Chargement du tableau de bord…')+'</div>';
   const element=$('#dashboardRoot');
-  if(!document.getElementById('dashboardStyle')){const css=document.createElement('link');css.id='dashboardStyle';css.rel='stylesheet';css.href='platform/dashboard.css?v=stamping-allocation-20261025';document.head.append(css);}
-  dashboardModule ||= import('./platform/dashboard.js?v=stamping-allocation-20261025').catch(error=>{dashboardModule=null;throw error;});
+  if(!document.getElementById('dashboardStyle')){const css=document.createElement('link');css.id='dashboardStyle';css.rel='stylesheet';css.href='platform/dashboard.css?v=actions-20261213';document.head.append(css);}
+  dashboardModule ||= import('./platform/dashboard.js?v=actions-20261213').catch(error=>{dashboardModule=null;throw error;});
   dashboardModule.then(module=>{
     if(epoch!==dashboardEpoch||AUTH_USER!==user||currentView!=='dashboard'||!element.isConnected)return;
     dashboardDispose=module.mountDashboard(element,{
@@ -6591,7 +6617,7 @@ function renderDashboard(){
         }else{nfFilter={sal:'',statut:'',q:''};setView('notesfrais');if(action.id)openNoteFrais(action.id);}
       }
     });
-  }).catch(()=>{if(epoch===dashboardEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Le tableau de bord n’a pas pu être chargé. <button class="btn btn-ghost" onclick="dashboardForget();renderDashboard()">Réessayer</button></div>';});
+  }).catch(()=>{if(epoch===dashboardEpoch&&element.isConnected)element.innerHTML='<div class="card card-pad" role="alert">Le tableau de bord n’a pas pu être chargé. <button class="btn btn-ghost" onclick="dashboardForget();renderDashboard()">' + ic('refresh') + ' Réessayer</button></div>';});
 }
 
 function budgetsSyncClients(){
@@ -6675,8 +6701,8 @@ let billingMode='modern',billingModulePromise=null,billingMounted=null,billingTr
 function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=true;}
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
-  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=releves-semestre-20261208';document.head.append(link);}
-  return billingModulePromise ||= import('./platform/billing.js?v=releves-semestre-20261208').catch(error=>{billingModulePromise=null;throw error;});
+  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=actions-20261213';document.head.append(link);}
+  return billingModulePromise ||= import('./platform/billing.js?v=actions-20261213').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
 function billingForget(){
@@ -6698,7 +6724,7 @@ function renderBillingWorkspace(){
     billingMounted=module.mountBilling(element,billingWorkspaceProps());
   }).catch(()=>{
     if(!active())return;
-    element.innerHTML='<div class="card card-pad" role="alert">Le chargement de la facturation a échoué. <button type="button" class="btn btn-ghost" onclick="billingForget();render()">Réessayer</button></div>';
+    element.innerHTML='<div class="card card-pad" role="alert">Le chargement de la facturation a échoué. <button type="button" class="btn btn-ghost" onclick="billingForget();render()">' + ic('refresh') + ' Réessayer</button></div>';
   });
 }
 function billingWorkspaceProps(){
@@ -6768,10 +6794,10 @@ function renderStamping(){
  if(stampingMounted&&document.getElementById('stampingRoot'))return;
  stampingForget();const epoch=++stampingEpoch,user=AUTH_USER;
  if(!user||!canAccess('tamponnage')){$('#content').innerHTML='<div class="card card-pad">Le tamponnage est réservé à la direction.</div>';return;}
- if(!document.getElementById('stampingStyle')){const css=document.createElement('link');css.id='stampingStyle';css.rel='stylesheet';css.href='platform/stamping.css?v=rh-documents-20261105';document.head.append(css);}
+ if(!document.getElementById('stampingStyle')){const css=document.createElement('link');css.id='stampingStyle';css.rel='stylesheet';css.href='platform/stamping.css?v=actions-20261213';document.head.append(css);}
  $('#content').innerHTML='<div id="stampingRoot">'+loadingMarkup('Chargement du tamponnage…')+'</div>';
  const element=document.getElementById('stampingRoot'),active=()=>epoch===stampingEpoch&&AUTH_USER===user&&currentView==='tamponnage'&&element.isConnected;
- import('./platform/stamping.js?v=rh-documents-20261105').then(module=>{if(active()){const initialBatchId=stampingInitialBatchId;stampingInitialBatchId='';stampingMounted=module.mountStamping(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,initialBatchId,creator:owner=>({name:agendaName(owner),photo:agendaPortrait(owner)})});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
+ import('./platform/stamping.js?v=actions-20261213').then(module=>{if(active()){const initialBatchId=stampingInitialBatchId;stampingInitialBatchId='';stampingMounted=module.mountStamping(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,initialBatchId,creator:owner=>({name:agendaName(owner),photo:agendaPortrait(owner)})});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
 }
 
 let rhMounted=null,rhEpoch=0,rhInitialDocumentId='';
@@ -6786,10 +6812,10 @@ function renderRh(){
  if(rhMounted&&document.getElementById('rhRoot'))return;
  const initialDocumentId=rhInitialDocumentId;rhForget();const epoch=++rhEpoch,user=AUTH_USER;
  if(!user||!canAccess('facturier')){$('#content').innerHTML='<div class="card card-pad">Accès aux documents RH requis.</div>';return;}
- if(!document.getElementById('rhStyle')){const css=document.createElement('link');css.id='rhStyle';css.rel='stylesheet';css.href='platform/rh.css?v=rh-workspace-20261106';document.head.append(css);}
+ if(!document.getElementById('rhStyle')){const css=document.createElement('link');css.id='rhStyle';css.rel='stylesheet';css.href='platform/rh.css?v=actions-20261213';document.head.append(css);}
  $('#content').innerHTML='<div id="rhRoot">'+loadingMarkup('Chargement des documents RH…')+'</div>';
  const element=document.getElementById('rhRoot'),active=()=>epoch===rhEpoch&&AUTH_USER===user&&currentView==='rh'&&element.isConnected;
- import('./platform/rh.js?v=rh-workspace-20261106').then(module=>{if(active()){rhMounted=module.mountRh(element,{initialDocumentId,baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onStamping:()=>setView('tamponnage'),onStampBatch:id=>openRhStampingBatch(id)});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
+ import('./platform/rh.js?v=actions-20261213').then(module=>{if(active()){rhMounted=module.mountRh(element,{initialDocumentId,baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onStamping:()=>setView('tamponnage'),onStampBatch:id=>openRhStampingBatch(id)});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
 }
 
 let missionLettersMounted=null,missionLettersEpoch=0;
@@ -6799,10 +6825,10 @@ function renderMissionLetters(){
  if(missionLettersMounted&&document.getElementById('missionLettersRoot'))return;
  missionLettersForget();const epoch=++missionLettersEpoch,user=AUTH_USER;
  if(!user||!canAccess('missions')){$('#content').innerHTML='<div class="card card-pad" role="alert">Accès aux lettres de mission requis.</div>';return;}
- if(!document.getElementById('missionLettersStyle')){const css=document.createElement('link');css.id='missionLettersStyle';css.rel='stylesheet';css.href='platform/mission-letters.css?v=rh-workspace-20261106';document.head.append(css);}
+ if(!document.getElementById('missionLettersStyle')){const css=document.createElement('link');css.id='missionLettersStyle';css.rel='stylesheet';css.href='platform/mission-letters.css?v=actions-20261213';document.head.append(css);}
  $('#content').innerHTML='<div id="missionLettersRoot">'+loadingMarkup('Chargement des lettres de mission…')+'</div>';
  const element=document.getElementById('missionLettersRoot'),active=()=>epoch===missionLettersEpoch&&AUTH_USER===user&&currentView==='missions'&&element.isConnected;
- import('./platform/mission-letters.js?v=rh-workspace-20261106').then(module=>{if(active())missionLettersMounted=module.mountMissionLetters(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onPaymentDocument:id=>openRhPaymentDocument(id)});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
+ import('./platform/mission-letters.js?v=actions-20261213').then(module=>{if(active())missionLettersMounted=module.mountMissionLetters(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onPaymentDocument:id=>openRhPaymentDocument(id)});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
 }
 
 setView('dashboard');

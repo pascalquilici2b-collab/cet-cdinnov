@@ -1,7 +1,7 @@
 "use client";
 import {BrandMark} from '../../../platform/client/loading';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Check, ImagePlus } from "lucide-react";
+import { Check, ImagePlus, Image, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { PartnerReport, Project, Workspace } from "@/lib/budget-model";
@@ -44,7 +44,7 @@ export default function ReportCapture({workspace,project,report,setWorkspace,dis
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Capture de la liste des dépenses" onChange={e=>{const file=e.target.files?.[0];if(file)void read(file)}}/>
       <Button variant="outline" disabled={busy||disabled} onClick={()=>input.current?.click()}><ImagePlus/>{reading?"Choisir une autre capture":"Choisir une capture"}</Button>
       <p className="report-note">La lecture de l’image se fait dans votre navigateur. Seuls les libellés vérifiés sont enregistrés. Vous pouvez importer plusieurs captures successivement.</p>
-      {preview&&<details className="capture-original"><summary>Voir la capture originale</summary><div><img src={preview} alt="Capture de la liste des dépenses à vérifier"/></div></details>}
+      {preview&&<details className="capture-original"><summary><Image className="mr-1 inline-block align-middle" size={14} aria-hidden="true"/>Voir la capture originale</summary><div><img src={preview} alt="Capture de la liste des dépenses à vérifier"/></div></details>}
       {busy&&<p className="report-loading" role="status"><BrandMark/>{progress}</p>}
       {error&&<p className="report-warning" role="alert">{error}</p>}
       {reading&&<>
@@ -57,7 +57,7 @@ export default function ReportCapture({workspace,project,report,setWorkspace,dis
         {validation&&<p role="alert" className="report-warning">{validation}</p>}
         <label className="capture-confirm"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>Cette capture concerne {project.acronym}, {report.partnerId}, R.{report.number} et j’ai vérifié les identifiants et les libellés sélectionnés.</label>
       </>}
-      <DialogFooter><Button variant="outline" onClick={close}>{busy?"Annuler la lecture":"Fermer"}</Button><Button disabled={busy||disabled||!reading||!selected.length||!reviewed||!!validation} onClick={commit}>Enregistrer {selected.length} libellés</Button></DialogFooter>
+      <DialogFooter><Button variant="outline" onClick={close}><X aria-hidden="true"/>{busy?"Annuler la lecture":"Fermer"}</Button><Button disabled={busy||disabled||!reading||!selected.length||!reviewed||!!validation} onClick={commit}><Save aria-hidden="true"/>Enregistrer {selected.length} libellés</Button></DialogFooter>
     </DialogContent></Dialog>
   </div>;
 }
