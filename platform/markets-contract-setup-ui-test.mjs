@@ -22,7 +22,7 @@ test('market creation and editing preserve directory identity, UGAP choice, four
  // Build source modules privately: the test never changes the shipped bundles.
  const react=await build({entryPoints:[resolve(root,'platform/client/markets.tsx'),resolve(root,'platform/client/billing.tsx')],outdir:out,bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,jsx:'automatic',external:['/platform/pdf-editor-font.ttf'],define:{'process.env.NODE_ENV':'"production"'}});
  const assets=new Map(react.outputFiles.map(file=>['/platform/'+file.path.split(/[\\/]/).at(-1),file.contents]));
- const controller=await build({entryPoints:[resolve(root,'marches/ui.js')],bundle:true,format:'iife',platform:'browser',write:false,external:['./marches/vendor/pdf.mjs','./marches/reader.mjs?v=stamping-allocation-20261025','./platform/markets.js?v=security-contrast-20261030']});
+ const controller=await build({entryPoints:[resolve(root,'marches/ui.js')],bundle:true,format:'iife',platform:'browser',write:false,external:['./marches/vendor/pdf.mjs','./marches/reader.mjs?v=stamping-allocation-20261025','./platform/markets.js?v=*']});
  const outbound=[],errors=[],external=[],requests=[];
  const ctx=await testEnvironment({outboundService:request=>{outbound.push({method:request.method,url:request.url});return new Response('External services disabled in this synthetic test',{status:503});}});
  let server,browser,page;

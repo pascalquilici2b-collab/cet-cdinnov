@@ -1,3 +1,4 @@
+import {BillingNavigation} from './billing-navigation';
 import {EngagementMeter} from './engagement-meter';
 import {Loading} from './loading';
 import {
@@ -1185,6 +1186,7 @@ function Markets(props: MarketsProps) {
       )[s.tab] || Summary;
   return (
     <Busy.Provider value={s.busy}>
+      {props.onSection && <BillingNavigation active="contracts" onSelect={props.onSection} disabled={s.busy}/>}
       <section
         id="marketRoot"
         className="mk-root"

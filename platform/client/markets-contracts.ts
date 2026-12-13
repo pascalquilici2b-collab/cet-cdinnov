@@ -169,6 +169,7 @@ export interface MarketsSnapshot {
   suggestions: { documentId: string; items: ReadingSuggestion[] } | null;
 }
 export interface MarketsProps {
+  onSection?: (section: import('./billing-navigation').BillingSectionKey) => void;
   state: MarketsSnapshot;
   onQuery: (query: string) => void;
 }

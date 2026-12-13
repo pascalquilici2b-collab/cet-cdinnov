@@ -14,7 +14,7 @@ import {quoteFixture,quoteFixtureTools,samplePDF} from './billing-quote-fixture.
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const appRequire=createRequire(new URL('../package.json',import.meta.url));
-const runtimeRequire=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const runtimeRequire=createRequire(process.env.PLAYWRIGHT_PACKAGE||join(root,'package.json'));
 const {chromium,expect}=runtimeRequire('playwright/test');
 const output=resolve(process.env.PORTAL_QA||join(root,'platform/.private/engagement-tracking-qa'));
 const read=async(response,status=200)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
@@ -23,8 +23,8 @@ test('engagement folders retain market identity, commercial links, annual histor
  const ctx=await testEnvironment();let browser,server,page;const requests=[],errors=[],captures=[];let failedScenarios=0;
  try{
   await migrateBilling(ctx.db);await mkdir(output,{recursive:true});
-  const token=(await ctx.login(users[0])).token,auth={Authorization:'Bearer '+token};
-  const q=await quoteFixtureTools(ctx,token),f=await quoteFixtureTools(ctx,token,{kind:'invoice',prefix:'FAC-QA-'});
+  const session=await ctx.login(users[0]),auth={Cookie:session.cookie,'X-CDInnov-Request':'1'};
+  const q=await quoteFixtureTools(ctx,session.cookie),f=await quoteFixtureTools(ctx,session.cookie,{kind:'invoice',prefix:'FAC-QA-'});
   const year=Number(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()).slice(0,4)),today=new Date().toISOString().slice(0,10);
   const ids={a:randomUUID(),b:randomUUID(),c:randomUUID(),project:randomUUID(),a1:randomUUID(),a2:randomUUID(),b1:randomUUID(),c1:randomUUID()};
   const order=(id,reference,amountMinor,date=year+'-01-01',extra={})=>({id,reference,date,amountMinor,documentId:'',notes:'',archived:false,...extra});
@@ -47,25 +47,38 @@ test('engagement folders retain market identity, commercial links, annual histor
   assert.equal(initial.orders.find(o=>o.id===ids.a1).invoicedMinor,30000);assert.equal(initial.orders.find(o=>o.id===ids.a1).reservedMinor,10000);
   assert.equal(initial.orders.find(o=>o.id===ids.b1).invoicedMinor,120000);assert.equal(initial.orders.find(o=>o.id===ids.a2).amountMinor,null);
   assert.equal(initial.markets.find(m=>m.id===ids.a).consumption.quotedMinor,20000);assert.equal(initial.markets.find(m=>m.id===ids.a).consumption.periods.find(p=>!p.current).quotedMinor,80000);
-  const source=`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {EngagementTracking} from './platform/client/billing-engagement-tracking';import {mountBilling} from './platform/client/billing';import {createBillingTransport} from './platform/client/billing-api';import './platform/client/billing.css';import './platform/client/billing-apple.css';import './platform/client/billing-polish.css';
-   const api=createBillingTransport({baseUrl:location.origin,getToken:async()=>${JSON.stringify(token)},isActive:()=>true}),transport={...api,engagements:async()=>{const data=await api.engagements();if(new URLSearchParams(location.search).get('visual')==='overrun')data.orders=data.orders.map(o=>o.id===${JSON.stringify(ids.b1)}?{...o,amountMinor:100000}:o);return data;}};
-   function App(){const [opened,setOpened]=useState('');return <main className="bill-app"><EngagementTracking transport={transport} onOpen={setOpened}/><output id="opened-document" className="bill-sr-only">{opened}</output></main>};if(new URLSearchParams(location.search).has('shell'))mountBilling(document.getElementById('root'),{transport,onLegacy:section=>{document.getElementById('legacy-opened').textContent=section;}});else createRoot(document.getElementById('root')).render(<App/>);`;
+  const source=`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {EngagementTracking} from './platform/client/billing-engagement-tracking';import {mountBilling} from './platform/client/billing';import {BillingNavigation} from './platform/client/billing-navigation';import {createBillingTransport} from './platform/client/billing-api';import './platform/client/billing.css';import './platform/client/billing-apple.css';import './platform/client/billing-polish.css';
+   const api=createBillingTransport({baseUrl:location.origin,getSession:async()=>${JSON.stringify(session.sessionId)},isActive:()=>true}),transport={...api,engagements:async()=>{const data=await api.engagements();if(new URLSearchParams(location.search).get('visual')==='overrun')data.orders=data.orders.map(o=>o.id===${JSON.stringify(ids.b1)}?{...o,amountMinor:100000}:o);return data;}};
+   function App(){const [opened,setOpened]=useState('');return <main className="bill-app"><EngagementTracking transport={transport} onOpen={setOpened}/><output id="opened-document" className="bill-sr-only">{opened}</output></main>};if(new URLSearchParams(location.search).has('shell')){
+    const root=document.getElementById('root');
+    function mount(initialSection){
+     const imported={invoices:[],act:(action,id)=>document.getElementById('legacy-opened').textContent=action+':'+id};
+     const shell=mountBilling(root,{transport,initialSection,imported,onLegacy:section=>{
+      if(!shell.canLeave())return;
+      document.getElementById('legacy-opened').textContent=section;
+      shell.dispose();
+      const contractView=createRoot(root);
+      contractView.render(<BillingNavigation active="contracts" onSelect={key=>{contractView.unmount();mount(key);}}/>);
+     }});
+    }
+    mount('quote');
+   }else createRoot(document.getElementById('root')).render(<App/>);`;
   const bundle=await build({stdin:{contents:source,resolveDir:root,loader:'tsx'},bundle:true,write:false,platform:'browser',format:'esm',jsx:'automatic',alias:{react:dirname(appRequire.resolve('react/package.json')),'react-dom':dirname(appRequire.resolve('react-dom/package.json'))},external:['/platform/pdf-editor-font.ttf'],outfile:'bundle.js',logLevel:'silent'});
   const assets=new Map(bundle.outputFiles.map(o=>['/'+o.path.split(/[\\/]/).at(-1),o.contents]));
   server=createServer(async(req,res)=>{try{
    const url=new URL(req.url,'http://local');
    if(url.pathname.startsWith('/api/')||url.pathname.startsWith('/budgets/')){
     const chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks),headers={Origin:'https://app.cdinnov.eu'};
-    for(const key of ['authorization','content-type','if-match','if-none-match'])if(req.headers[key])headers[key]=req.headers[key];
+    for(const key of ['cookie','x-cdinnov-request','content-type','if-match','if-none-match'])if(req.headers[key])headers[key]=req.headers[key];
     const response=await ctx.worker.dispatchFetch('https://local'+url.pathname+url.search,{method:req.method,headers,...(bytes.length?{body:bytes}:{})});requests.push({method:req.method,path:url.pathname,status:response.status});res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
    }
-   if(url.pathname==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html lang="fr" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/bundle.css"><style>body{margin:0;padding:24px;background:#f5f5f7}html[data-theme=dark] body{background:#151517}@media(max-width:500px){body{padding:12px}}</style><div id="root"></div><output id="legacy-opened" class="bill-sr-only"></output><script type="module" src="/bundle.js"></script></html>');return;}
+   if(url.pathname==='/'){res.setHeader('Set-Cookie',session.cookie+'; Path=/; HttpOnly; Secure; SameSite=Strict');res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html lang="fr" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/bundle.css"><style>body{margin:0;padding:24px;background:#f5f5f7}html[data-theme=dark] body{background:#151517}@media(max-width:500px){body{padding:12px}}</style><div id="root"></div><output id="legacy-opened" class="bill-sr-only"></output><script type="module" src="/bundle.js"></script></html>');return;}
    if(['/marches/vendor/pdf.mjs','/marches/vendor/pdf.worker.mjs'].includes(url.pathname)){res.setHeader('Content-Type','application/javascript');res.end(await readFile(join(root,url.pathname.slice(1))));return;}
    if(url.pathname==='/platform/pdf-editor-font.ttf'){res.setHeader('Content-Type','font/ttf');res.end(await readFile(join(root,'platform/pdf-editor-font.ttf')));return;}
    const asset=assets.get(url.pathname);res.statusCode=asset?200:404;res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'application/javascript');res.end(asset);
   }catch(error){res.writeHead(500);res.end(String(error));}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
-  browser=await chromium.launch({channel:'msedge',headless:true});page=await browser.newPage({viewport:{width:1400,height:1050},locale:'fr-FR'});page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true});page=await browser.newPage({viewport:{width:1400,height:1050},locale:'fr-FR'});page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>route.request().url().startsWith(base+'/')||/^(blob:|data:)/.test(route.request().url())?route.continue():route.abort());await page.goto(base);
   const scenario=(name,fn)=>t.test(name,{timeout:60000},async()=>{try{await fn();}catch(error){failedScenarios++;console.error(name+': '+error.message+'; UI='+(await page.locator('body').innerText()).slice(0,4000));await page.screenshot({path:join(output,'failure-'+name.replace(/[^a-z]+/gi,'-')+'.png')});throw error;}});
   const tracking=page.locator('.bill-engagement-tracking'),search=page.getByRole('textbox',{name:'Rechercher un engagement'}),client=page.getByRole('combobox',{name:'Client des engagements'});
@@ -161,13 +174,27 @@ test('engagement folders retain market identity, commercial links, annual histor
     for(const check of checks)assert.ok(check.ratio>=4.5,theme+' '+check.selector+' contrast '+check.ratio.toFixed(2)+' must reach 4.5');
    }
   });
-  await scenario('the real billing menu opens purchase orders and global markets directly on desktop and mobile',async()=>{
+  await scenario('the billing menu groups global markets under contracts and keeps purchase orders accessible',async()=>{
    await page.goto(base+'/?shell=1');const navigation=page.getByRole('navigation',{name:'Documents commerciaux'}),ordersEntry=navigation.getByRole('button',{name:'Bons de commande',exact:true}),marketsEntry=navigation.getByRole('button',{name:'Marchés globaux',exact:true});
    for(const width of [1400,390]){await page.setViewportSize({width,height:width===390?844:1050});for(const theme of ['light','dark']){
-    await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);await expect(ordersEntry).toBeVisible();await expect(marketsEntry).toBeVisible();await expect(navigation.getByRole('button',{name:'Marchés et contrats',exact:true})).toBeVisible();
-    await ordersEntry.click();await expect(tracking.getByRole('heading',{name:'Bons de commande',exact:true})).toBeVisible();await expect(groups).toHaveCount(4);await expect(ordersEntry).toHaveAttribute('aria-current','page');await expect(marketsEntry).not.toHaveAttribute('aria-current','page');
+    await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);await expect(ordersEntry).toBeVisible();await expect(marketsEntry).toHaveCount(0);await expect(navigation.getByRole('button',{name:'Marchés et contrats',exact:true})).toBeVisible();
+    await ordersEntry.click();await expect(tracking.getByRole('heading',{name:'Bons de commande',exact:true})).toBeVisible();await expect(groups).toHaveCount(4);await expect(ordersEntry).toHaveAttribute('aria-current','page');await expect(marketsEntry).toHaveCount(0);
+    await expect(tracking.getByRole('tablist')).toHaveCount(0);
+    const importedOrder=orderCard(groupFor(marketB.title),'BC-COMMUN');
+    await openOrder(importedOrder);
+    await importedOrder.getByRole('button',{name:'FAC-IMP-042',exact:true}).click();
+    await expect(page.locator('#legacy-opened')).toHaveText('edit:engagement-imported');
+    await expect(importedOrder).toBeVisible();
+    const linkedOrder=orderCard(groupFor(marketA.title),'BC-COMMUN');
+    await openOrder(linkedOrder);
+    await linkedOrder.getByRole('button',{name:native.issuance.number,exact:true}).click();
+    await page.locator('.bill-editor-toolbar').getByRole('button',{name:'Bons de commande',exact:true}).click();
+    await expect(groups).toHaveCount(4);
+    await expect(ordersEntry).toHaveAttribute('aria-current','page');
+    await navigation.getByRole('button',{name:'Marchés et contrats',exact:true}).click();
+    await expect(navigation.getByRole('button',{name:'Gestion des contrats',exact:true})).toHaveAttribute('aria-current','page');
     await marketsEntry.click();await expect(tracking.getByRole('heading',{name:'Marchés globaux',exact:true})).toBeVisible();await expect(page.locator('.bill-engagement-market-card')).toHaveCount(3);await expect(marketsEntry).toHaveAttribute('aria-current','page');await expect(ordersEntry).not.toHaveAttribute('aria-current','page');
-    await tracking.getByRole('tab',{name:'Bons de commande',exact:true}).click();await expect(ordersEntry).toHaveAttribute('aria-current','page');await expect(marketsEntry).not.toHaveAttribute('aria-current','page');
+    await ordersEntry.click();await expect(ordersEntry).toHaveAttribute('aria-current','page');await expect(marketsEntry).toHaveCount(0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'real billing navigation must fit viewport '+width);
     await capture('engagement-real-menu-'+width+'-'+theme,page.locator('.bill-app'));
    }}
