@@ -7,7 +7,7 @@ import {build} from 'esbuild';
 import {emptyMarket} from './domain.mjs';
 
 const source=await readFile(new URL('./ui.js',import.meta.url),'utf8');
-const bundle=await build({stdin:{contents:source+'\nexport {enter,open,newMarket,inputValue,add,bind,save,forget,applyAnalysis,resolveIssue};export const snapshot=()=>s;export const fixture=patch=>Object.assign(s,patch);',resolveDir:import.meta.dirname,loader:'js'},bundle:true,format:'iife',globalName:'ControllerFixture',platform:'browser',write:false,logLevel:'silent',external:['./marches/vendor/pdf.mjs','./marches/reader.mjs?v=stamping-allocation-20261025','./platform/markets.js?v=security-contrast-20261030']});
+const bundle=await build({stdin:{contents:source+'\nexport {enter,open,newMarket,inputValue,add,bind,save,forget,applyAnalysis,resolveIssue};export const snapshot=()=>s;export const fixture=patch=>Object.assign(s,patch);',resolveDir:import.meta.dirname,loader:'js'},bundle:true,format:'iife',globalName:'ControllerFixture',platform:'browser',write:false,logLevel:'silent',external:['./marches/vendor/pdf.mjs','./marches/reader.mjs?v=stamping-allocation-20261025','./platform/markets.js?v=*']});
 const plain=value=>JSON.parse(JSON.stringify(value));
 const price=(id,label='Ancien tarif')=>({id,label,unit:'day',amountMinor:75000,profile:'Profil conservé',location:'Lieu conservé',startDate:'2026-01-01',endDate:'2026-12-31',notes:'Note conservée',status:'proposed',source:{documentId:'',locator:'',note:''}});
 const market=extra=>({...emptyMarket(),id:'market-fict',version:3,title:'Marché fictif',clientName:'Client historique',clientId:'',...extra});

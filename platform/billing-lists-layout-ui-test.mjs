@@ -88,7 +88,7 @@ test('real quote and invoice lists retain every field and control inside the por
   page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>dialog.accept());
   await page.goto(base);
   const codes=page.locator('[data-react-finance="facturier"]');
-  await codes.getByRole('button',{name:'Retour vers factures et devis',exact:true}).click();
+  await codes.getByRole('button',{name:'Devis',exact:true}).click();
   const table=()=>page.locator('.bill-list-table'),rows=()=>table().locator('tbody>tr'),card=()=>page.locator('.bill-list');
   const navigate=async kind=>{await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:kind==='quote'?'Devis':'Factures',exact:true}).click();await expect(table()).toHaveAttribute('data-kind',kind);await expect(rows()).toHaveCount(kind==='quote'?2:4);await page.evaluate(()=>document.fonts.ready);};
   const results=[],baselines=new Map();

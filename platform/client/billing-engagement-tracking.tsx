@@ -18,7 +18,7 @@ const dateLabel=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)?value.split('-
 const fileKey=(file:EngagementFile)=>JSON.stringify([file.marketId||'',file.documentId]);
 const errorText=(error:unknown)=>error instanceof Error?error.message:'Le document est indisponible. Réessayez.';
 
-export function EngagementTracking({transport,onOpen,initialTab='orders',onTabChange}:{transport:BillingTransport;onOpen:(id:string)=>void;initialTab?:'orders'|'markets';onTabChange?:(tab:'orders'|'markets')=>void}){
+export function EngagementTracking({transport,onOpen,initialTab='orders',onTabChange,embedded=false}:{embedded?:boolean;transport:BillingTransport;onOpen:(id:string)=>void;initialTab?:'orders'|'markets';onTabChange?:(tab:'orders'|'markets')=>void}){
  const [data,setData]=useState<BillingEngagementTracking|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[revision,refresh]=useState(0);
  const [tab,setTab]=useState<'orders'|'markets'>(initialTab),[search,setSearch]=useState(''),[client,setClient]=useState(''),[preview,setPreview]=useState<PreviewState|null>(null),[downloading,setDownloading]=useState<string[]>([]);
  const panelId=useId(),dialog=useRef<HTMLDialogElement>(null),previewEpoch=useRef(0),alive=useRef(true),downloadLocks=useRef(new Set<string>()),objectURLs=useRef(new Map<string,ReturnType<typeof setTimeout>>());
@@ -37,10 +37,10 @@ export function EngagementTracking({transport,onOpen,initialTab='orders',onTabCh
  const fileActions={onPreview:openPreview,onDownload:download,downloading};
  return <section className="bill-engagement-tracking" aria-label="Suivi des engagements">
   <header className="bill-engagement-heading"><h2>{tab==='orders'?'Bons de commande':'Marchés globaux'}</h2><button type="button" className="bill-icon-button" title="Actualiser" aria-label="Actualiser le suivi" disabled={loading} onClick={()=>refresh(n=>n+1)}><RefreshCw size={17}/></button></header>
-  <div className="bill-engagement-tabs" role="tablist" aria-label="Type d’engagement" onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'orders':event.key==='End'?'markets':tab==='orders'?'markets':'orders';chooseTab(next);event.currentTarget.querySelector<HTMLButtonElement>('[data-tab="'+next+'"]')?.focus();}}>
+  {!embedded&&<div className="bill-engagement-tabs" role="tablist" aria-label="Type d’engagement" onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'orders':event.key==='End'?'markets':tab==='orders'?'markets':'orders';chooseTab(next);event.currentTarget.querySelector<HTMLButtonElement>('[data-tab="'+next+'"]')?.focus();}}>
    <button type="button" id={panelId+'-orders'} data-tab="orders" role="tab" aria-label="Bons de commande" tabIndex={tab==='orders'?0:-1} aria-selected={tab==='orders'} aria-controls={panelId} onClick={()=>chooseTab('orders')}><FileCheck2 size={19}/><span>Bons de commande</span></button>
    <button type="button" id={panelId+'-markets'} data-tab="markets" role="tab" aria-label="Marchés globaux" tabIndex={tab==='markets'?0:-1} aria-selected={tab==='markets'} aria-controls={panelId} onClick={()=>chooseTab('markets')}><Gauge size={19}/><span>Marchés globaux</span></button>
-  </div>
+  </div>}
   <div className="bill-engagement-summary" aria-live="polite"><div><span>{tab==='orders'?'Bons reçus':'Marchés suivis'}</span><strong>{data?(tab==='orders'?totals.orders:markets.length):'—'}</strong></div>{tab==='orders'&&<>
    <div><span>Engagé HT</span><strong>{!data?'—':totals.unknown?'À compléter':money(totals.amount)}</strong>{!!totals.unknown&&<small>{totals.unknown} montant{totals.unknown>1?'s':''} à renseigner</small>}</div>
    <div><span>Facturé HT</span><strong>{data?money(totals.invoiced):'—'}</strong></div>
@@ -48,7 +48,7 @@ export function EngagementTracking({transport,onOpen,initialTab='orders',onTabCh
   </>}</div>
   <div className="bill-engagement-tools"><label className="bill-search"><Search size={16}/><input placeholder="Client, projet ou référence…" aria-label="Rechercher un engagement" value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button type="button" aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={15}/></button>}</label><select aria-label="Client des engagements" value={client} onChange={e=>setClient(e.target.value)}><option value="">Tous les clients</option>{clients.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></div>
   {error&&<div role="alert" className="bill-engagement-error"><AlertCircle size={17}/><span>{error}</span><button type="button" disabled={loading} onClick={()=>refresh(n=>n+1)}><RefreshCw size={15} aria-hidden="true"/> Réessayer</button></div>}
-  <div id={panelId} role="tabpanel" aria-labelledby={panelId+'-'+tab} aria-busy={loading}>
+  <div id={panelId} role={embedded?undefined:'tabpanel'} aria-labelledby={embedded?undefined:panelId+'-'+tab} aria-busy={loading}>
    {!data&&loading?<div className="bill-engagement-loading" role="status"><BrandMark/>Chargement des engagements…</div>:data&&<>
     {loading&&<p className="bill-engagement-refreshing" role="status">Actualisation du suivi…</p>}
     {tab==='orders'?<div className="bill-engagement-folders">{groups.map(group=><OrderFolder key={group.key} group={group} onOpen={onOpen} {...fileActions}/>)}</div>:<div className="bill-engagement-market-grid">{markets.map(m=><MarketCard key={m.id} market={m}/>)}</div>}

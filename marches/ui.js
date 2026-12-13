@@ -874,8 +874,8 @@ function render(preserveFields = false) {
   if (!marketModule) {
     if (marketPromise) return;
     container.innerHTML = loadingMarkup('Chargement des marchés…');
-    if (!document.getElementById("marketStyle")) { const link=document.createElement("link"); link.id="marketStyle"; link.rel="stylesheet"; link.href="platform/markets.css?v=actions-20261213"; document.head.append(link); }
-    marketPromise = import("./platform/markets.js?v=actions-20261213")
+    if (!document.getElementById("marketStyle")) { const link=document.createElement("link"); link.id="marketStyle"; link.rel="stylesheet"; link.href="platform/markets.css?v=navigation-20261213"; document.head.append(link); }
+    marketPromise = import("./platform/markets.js?v=navigation-20261213")
       .then((module) => {
         marketModule = module;
         marketPromise = null;
@@ -898,11 +898,11 @@ function render(preserveFields = false) {
     marketMounted?.dispose();
     marketMounted = null;
     boundRoot = null;
-    container.innerHTML =
-      billingNavigation("marches") + '<div id="marketsReactRoot"></div>';
+    container.innerHTML = '<div id="marketsReactRoot"></div>';
   }
   const props = {
     state: { ...s },
+    onSection: setBillingSection,
     onQuery: (query) => {
       s.query = query;
     },

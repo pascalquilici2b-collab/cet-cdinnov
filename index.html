@@ -1032,7 +1032,7 @@ $('.sidebar').addEventListener('keydown',e=>{
 });
 matchMedia('(max-width:880px)').addEventListener('change',()=>toggleSidebar(false));
 $$('.nav-item[data-view]').forEach(n=>{n.setAttribute('role','button');n.tabIndex=0;n.addEventListener('click',()=>{setView(n.dataset.view);toggleSidebar(false);});if(!n.hasAttribute('onkeydown'))n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.click();}});});
-function setView(v,billingSection='modern'){
+function setView(v,billingSection='modern',initialSection){
   if(billingLogoutPending)return;
   if(AUTH_USER&&!canAccess(v)){toast('Votre compte n’a pas accès à cette rubrique.');return;}
   const nextBillingMode=billingSection==='modern'?'modern':'legacy';
@@ -1045,7 +1045,11 @@ function setView(v,billingSection='modern'){
   if(typeof budgetsDirty!=='undefined'&&currentView==='budgetsprojets'&&v!==currentView&&!budgetsLeave())return;
   document.querySelector('.year-pick').style.display=['dashboard','budgetsprojets','marches','facturier','tamponnage','rh','missions'].includes(v)?'none':'';
   if(v!=='agenda'){clearInterval(agendaTimer);agendaTimer=null;}
-  if(v==='facturier'){billingMode=nextBillingMode;if(nextBillingMode==='legacy')factTab=billingSection;}
+  if(v==='facturier'){
+    billingMode=nextBillingMode;
+    if(nextBillingMode==='legacy')factTab=billingSection;
+    else billingInitialSection=initialSection;
+  }
   const viewChanged=currentView!==v;
   currentView=v;document.body.dataset.view=v;
   const inRh=['rh','tamponnage','missions'].includes(v);document.getElementById('rhNavigation')?.setAttribute('data-active',String(inRh));if(inRh)toggleRhNavigation(true);
@@ -2365,7 +2369,7 @@ function loadJsPDF(){
 }
 function ensureExpensePDFStyle(){
   if($('#billingStyle'))return;
-  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=actions-20261213';document.head.append(css);
+  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=navigation-20261213';document.head.append(css);
 }
 async function exportNoteFraisPDF(id,preview=false){
   if(preview&&!id)nfSync();
@@ -2509,13 +2513,17 @@ function caCode(c){ return [c.code1,c.code2].filter(x=>x!==''&&x!=null).join(' '
 function caCodeKey(c){ return String(c.code1==null?'':c.code1)+String(c.code2==null?'':c.code2); }
 function eurHT(n){ return (Number(n)||0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
 function moisAnnee(d){ if(!d) return '—'; const dd=new Date(String(d).slice(0,10)+'T00:00:00'); if(isNaN(dd)) return '—'; return MOIS_FR[dd.getMonth()]+' '+dd.getFullYear(); }
-function billingNavigation(active){
-  return '<nav class="billing-nav no-print" aria-label="Rubriques du logiciel de facturation">'+[['modern','Retour vers factures et devis','arrow-left'],['codes','Codes affaires','tag'],['marches','Marchés et contrats','folders']].map(([id,label,icon])=>`<button type="button" class="btn btn-ghost" onclick="setBillingSection(${inlineArg(id)})" ${active===id?'aria-current="page"':''}>${ic(icon)}${label}</button>`).join('')+'</nav>';
-}
 function setBillingSection(section){
-  if(section==='factures')section='modern';
-  if(section==='marches'){setView('marches');return;}
-  setView('facturier',section);
+  if(section==='marches'||section==='contracts'){
+    if(currentView!=='marches')setView('marches');
+    return;
+  }
+  if(section==='codes'){
+    setView('facturier','codes');
+    return;
+  }
+  const target=section==='modern'||section==='factures'?undefined:section;
+  setView('facturier','modern',target);
 }
 function setFactTab(t){ factTab=t; if(t==='codes') codePage=1; else factPage=1; renderFacturier(); }
 function factYears(){
@@ -2700,8 +2708,8 @@ let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=nul
 let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
-  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=actions-20261213';document.head.append(link);}
-  return financeModulePromise ||= import('./platform/finance.js?v=actions-20261213').catch(error=>{financeModulePromise=null;throw error;});
+  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=navigation-20261213';document.head.append(link);}
+  return financeModulePromise ||= import('./platform/finance.js?v=navigation-20261213').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
 function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
@@ -3504,7 +3512,7 @@ function budgetsRefreshClients(clients){
   let list=document.getElementById('cdiClientsList');if(!list){list=document.createElement('datalist');list.id='cdiClientsList';document.body.append(list);}
   list.replaceChildren(...budgetsClients.map(c=>{const option=document.createElement('option');option.value=c.name;return option;}));
   document.querySelectorAll('[data-cdi-client]').forEach(element=>{element.outerHTML=budgetsClientHTML(element.dataset.cdiClient)});
-  financeClientStatus=budgetsClients.length+' clients · répertoire partagé';financeClientError=false;
+  financeClientStatus=budgetsClients.length+(budgetsClients.length>1?' clients':' client')+' · répertoire partagé';financeClientError=false;
   if($('#financeRoot'))renderReactFinance(currentView);
   const status=document.getElementById('cdiClientsStatus');if(status)status.textContent=financeClientStatus;
 }
@@ -5955,10 +5963,10 @@ function agendaNotificationHTML(t){
         const link = document.createElement("link");
         link.id = "marketStyle";
         link.rel = "stylesheet";
-        link.href = "platform/markets.css?v=actions-20261213";
+        link.href = "platform/markets.css?v=navigation-20261213";
         document.head.append(link);
       }
-      marketPromise = import("./platform/markets.js?v=actions-20261213").then((module) => {
+      marketPromise = import("./platform/markets.js?v=navigation-20261213").then((module) => {
         marketModule = module;
         marketPromise = null;
         if (currentView === "marches" && allowed()) render();
@@ -5979,10 +5987,11 @@ function agendaNotificationHTML(t){
       marketMounted?.dispose();
       marketMounted = null;
       boundRoot = null;
-      container.innerHTML = billingNavigation("marches") + '<div id="marketsReactRoot"></div>';
+      container.innerHTML = '<div id="marketsReactRoot"></div>';
     }
     const props = {
       state: { ...s },
+      onSection: setBillingSection,
       onQuery: (query) => {
         s.query = query;
       }
@@ -6697,12 +6706,13 @@ async function facturxApi(path,options={}){
 /* CDI_PORTAL_END */
 /* CDI_BILLING_START */
 /* Modern billing runs inside the authenticated CDInnov shell. */
+let billingInitialSection;
 let billingMode='modern',billingModulePromise=null,billingMounted=null,billingTransport=null,billingEpoch=0,billingLogoutPending=false;
 function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=true;}
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
-  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=actions-20261213';document.head.append(link);}
-  return billingModulePromise ||= import('./platform/billing.js?v=actions-20261213').catch(error=>{billingModulePromise=null;throw error;});
+  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=navigation-20261213';document.head.append(link);}
+  return billingModulePromise ||= import('./platform/billing.js?v=navigation-20261213').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
 function billingForget(){
@@ -6721,7 +6731,7 @@ function renderBillingWorkspace(){
   billingModule().then(module=>{
     if(!active())return;
     billingTransport=module.createBillingTransport({baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active});
-    billingMounted=module.mountBilling(element,billingWorkspaceProps());
+    billingMounted=module.mountBilling(element,{...billingWorkspaceProps(),initialSection:billingInitialSection});
   }).catch(()=>{
     if(!active())return;
     element.innerHTML='<div class="card card-pad" role="alert">Le chargement de la facturation a échoué. <button type="button" class="btn btn-ghost" onclick="billingForget();render()">' + ic('refresh') + ' Réessayer</button></div>';
