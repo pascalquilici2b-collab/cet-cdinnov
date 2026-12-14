@@ -196,10 +196,12 @@ def test_long_editor_content_is_preserved_in_the_xml(tmp_path):
 
 
 @pytest.mark.parametrize('section,field,limit', [('lines', 'description', 4000), ('payment', 'terms', 4000),
-                                              ('notes', 'description', 20000), ('notes', 'penalties', 2000)])
+                                              ('notes', 'description', 30000), ('notes', 'penalties', 2000)])
 def test_text_limits_reject_overflow_instead_of_truncating(section, field, limit):
     payload = invoice_payload(FRACTIONAL)
     target = payload[section][0] if section == 'lines' else payload[section]
+    target[field] = 'a' * limit
+    Invoice.model_validate(payload)
     target[field] = 'a' * (limit + 1)
     with pytest.raises(ValidationError, match='string_too_long'):
         Invoice.model_validate(payload)

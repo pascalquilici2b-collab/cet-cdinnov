@@ -45,6 +45,20 @@ test('only an explicitly supported intervention is suggested and differing roles
  const singleFee=await assign([rows[1]],{...doc,text:'Nous avons transmis le rapport financier.'});assert.equal(singleFee.analyses[0].leads[0].text,sent.text);
 });
 
+test('local, OneDrive and Outlook sources lose private details before any request, without modifying local evidence',async()=>{
+ const work='COPIL du 15/10/2026 · IF MARITTIMO 123456 · 18 250,00 € · RP12 avec deux mots · COTECH 02-05-2026 10:00';
+ const sources=['file:local','drive:folder','mail:outlook'].map(id=>source(id,{
+  kind:id.startsWith('mail')?'mail':'file',title:'ASTER — Contact@example.test — '+id,
+  text:[work,'FR0000000000000000000000000','2 00 01 2B 000 000 00','https://example.test/PRIVATE-LINK','06.00.00.00.00','Clé API : PRIVATE-CODE'].join('\n')
+ }));
+ const f=fixture({scope:{...scope,otherTerms:['Autre projet contact@example.test']},sources,rows:[{id:'one',label:'Contrôle privé contact@example.test'}]});
+ await analyzeReportRows(f.options);
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0].sources.length,3);
+ assert.doesNotMatch(JSON.stringify(f.calls),/PRIVATE-|example\.test|FR00|2B 000|06\.00/);
+ for(const item of f.calls[0].sources)assert.ok(item.text.includes(work));
+ for(const item of sources)assert.match(item.text,/PRIVATE-CODE/);
+});
+
 test('scope, dates, source identity and private browser metadata are checked once across disjoint batches',async()=>{
  const inputs=[...routine(32),source('copy',{...routine(1)[0],id:'copy'}),source('late',{date:'2027-01-03'}),source('early',{date:'2026-09-30'}),source('other',{title:'Régularisation',text:'Autre projet'}),source('indirect',{title:'CRF',text:'Nous avons transmis le compte rendu financier.',projectEvidence:{kind:'folder',reference:'ASTER',graphId:'PRIVATE-GRAPH-ID'}})];
  inputs.push(source('italian',{kind:'mail',direction:'sent',title:'Aggiornamento tecnico',text:'Abbiamo partecipato al comitato tecnico.',projectEvidence:{kind:'folder',reference:'ASTER'}}));

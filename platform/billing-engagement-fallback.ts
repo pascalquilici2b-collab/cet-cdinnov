@@ -36,6 +36,12 @@ function sourceAmount(value:string,label:string):number|null{
 }
 function valueFor(field:EngagementField,value:string,label:string):string|number|null{
  value=value.trim();if(!value||value.length>300||marked(value)||labelField(value)||/[\x00-\x1f\x7f]/.test(value))return null;
+ // OCR sometimes joins a standalone order number and a sentence of prose.
+ // Keep internal dots, and never trim a second label or a possible identifier.
+ if(field==='reference'){
+  const sentence=value.match(/^([\p{L}\p{N}][\p{L}\p{N}._/-]*)\.\s+(\p{Lu}[\p{L} ]+)\.?$/u);
+  if(sentence&&!possibleLabel(sentence[2]))value=sentence[1];
+ }
  // A flattened sentence can contain several labels without table delimiters.
  // Keep such composite values manual rather than absorbing another field.
  if(/[:=]|\.\s+(?:service|date|total|montant|reference|ref\.|marche|contrat|engagement|n[°ºo]|numero)\b/i.test(normalized(value)))return null;

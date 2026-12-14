@@ -27,6 +27,7 @@ required.push(...['Regular','Bold','Italic','BoldItalic'].map(style=>'marches/ve
 for(const name of required)assert.ok(archive[name]?.length>0,name);
 for(const name of names.filter(name=>name.endsWith('.traineddata.gz')))assert.ok(gunzipSync(archive[name]).length>100000,name);
 const text=name=>new TextDecoder().decode(archive[name]);
+assert.deepEqual(names.filter(n=>n.endsWith('.html')),['budgets-projets/index.html','feuilles/index.html','index.html','platform/outlook-callback.html']);
 let inlineScripts=0;
 for(const name of names.filter(name=>name.endsWith('.html'))){
   let index=0;
@@ -52,6 +53,9 @@ const resolved=await build({entryPoints,bundle:true,write:false,outdir:path.join
   });
   builder.onLoad({filter:/.*/,namespace:'archive'},args=>({contents:archive[args.path],loader:args.path.endsWith('.css')?'css':/\.(?:js|mjs)$/.test(args.path)?'js':'file'}));
 }}]});
+for(const name of names.filter(n=>/^(?:platform\/chunks|(?:feuilles|budgets-projets)\/assets)\/.*\.js$/.test(n))){
+  assert.ok(Object.hasOwn(resolved.metafile.inputs,'archive:'+name),'Unused module in release: '+name);
+}
 console.log('OK archive/manifest/output identical: '+names.length+' files; '+inlineScripts+' inline scripts parsed; required PDF/OCR assets and '+Object.keys(resolved.metafile.inputs).length+' compiled imports resolved');
 
 const frontend=(await import(pathToFileURL(path.join(dir,'_worker.js')).href)).default;
@@ -68,6 +72,11 @@ const browser=await chromium.launch({...process.env.CHROMIUM_PATH?{executablePat
 try{
  const context=await browser.newContext();await context.route('**/*',route=>{if(route.request().url().startsWith(base+'/'))return route.continue();external.push(route.request().url());return route.abort();});
  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));const response=await page.goto(base+'/artifact-smoke.html');assert.match(response.headers()['content-security-policy'],/frame-ancestors 'self'/);
+ const policy=response.headers()['content-security-policy'],scripts=policy.split('; ').find(d=>d.startsWith('script-src '));
+ assert.doesNotMatch(scripts,/'unsafe-inline'|'unsafe-eval'/);
+ assert.equal(scripts.match(/'sha256-[^']+'/g)?.length,3);
+ assert.match(policy,/base-uri 'none'/);
+ assert.doesNotMatch(policy,/workers\.dev/);
  const result=await page.evaluate(async()=>{
    const missionResponse=await fetch('/templates/client-mission-v2.docx'),missionBytes=new Uint8Array(await missionResponse.arrayBuffer());if(!missionResponse.ok||missionBytes[0]!==80||missionBytes[1]!==75)throw Error('Published mission template unavailable');
    const pdfjs=await import('/marches/vendor/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/marches/vendor/pdf.worker.mjs';

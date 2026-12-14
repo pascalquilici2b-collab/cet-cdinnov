@@ -1,6 +1,6 @@
 import {importedInvoicePaid} from './imported-invoice-state.ts';
 import {accountAccess} from './access';
-import {portalAdmin} from './identity.ts';
+import {employeeDirectory,portalAdmin} from './identity.ts';
 import {leavePeriods} from '../agenda/leave-periods.mjs';
 import type {Database, Environment} from './contracts';
 import type {DashboardData, DocumentSummary, Leave, Member, Trip} from './dashboard-contracts';
@@ -11,11 +11,6 @@ const text = (value:unknown) => typeof value==='string' ? value : '';
 const email = (value:unknown) => text(value).trim().toLowerCase();
 const validDay = (value:string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value+'T12:00:00Z')) && new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
 const addDays = (day:string,n:number) => new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
-const legacyEmails:Record<string,string> = {
-  '001':'quilici.pascal@cdinnov.com','002':'pasqualini.david@cdinnov.com',
-  '003':'boulanger.albert@cdinnov.com','004':'calendini.matthieu@cdinnov.com',
-  '005':'vincenti.paulmichel@cdinnov.com'
-};
 
 /** Identity and the summary share a single KV read within this request only. */
 export function dashboardEnvironment(env:Environment):Environment {
@@ -45,7 +40,9 @@ export async function readDashboard(request:Request,env:Environment,db:Database,
   const admin=portalAdmin(portal,user),access=accountAccess(portal.auth?.accounts?.[user]?.access,admin);
   if(!access.agenda){portal.conges=[];storedTrips.results=[];}
   if(!access.notesfrais)portal.notesFrais=[];
-  const members:Member[]=rows(portal.salaries).map(s=>({id:String(s.matricule),name:[s.prenom,s.nom].filter(Boolean).join(' '),email:email(s.email)||legacyEmails[String(s.matricule)]||''}));
+  const directory=employeeDirectory(portal.salaries);
+  const memberEmails=new Map(Array.from(directory,([address,id])=>[id,address]));
+  const members:Member[]=rows(portal.salaries).map(s=>({id:String(s.matricule),name:[s.prenom,s.nom].filter(Boolean).join(' '),email:memberEmails.get(String(s.matricule))||''}));
   const byId=new Map(members.map(m=>[m.id,m]));
   const byEmail=new Map(members.filter(m=>m.email).map(m=>[m.email,m]));
   const periods=leavePeriods(rows(portal.conges));
@@ -69,12 +66,12 @@ export async function readDashboard(request:Request,env:Environment,db:Database,
       date:hasCreated?created:documentDate,dateSource:hasCreated?'created':'document',amount:Number.isFinite(rawAmount)?Math.round(rawAmount*100)/100:0,
       status:kind==='invoice'?(importedInvoicePaid(p)?'Payée':'À encaisser'):['Soumis','Soumise','Validé','Validée'].includes(p.statut)?'Envoyé':text(p.statut)||'Brouillon'} as DocumentSummary;
   }).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,5);
-  const ownIds=new Set(members.filter(m=>m.email===user).map(m=>m.id));
+  const ownId=directory.get(user);
   return {generatedAt:now.toISOString(),weekStart:start,today,admin,members,
     leaves:periods.filter((p:any)=>p.start<=end&&p.end>=start).map(summarize),
     trips:allTrips.filter(p=>p.start<=end&&p.end>=start),
     counts:{leaveToday:new Set(periods.filter((p:any)=>p.statut==='Validé'&&p.entries.some((e:any)=>e.date===today)).map((p:any)=>p.matricule)).size,
       travelToday:new Set(allTrips.filter(t=>t.start<=today&&t.end>=today).flatMap(t=>t.memberIds)).size,pending:pending.length},
     pending,invoices:access.facturier?recent(rows(portal.factures),'invoice'):null,
-    expenses:recent(rows(portal.notesFrais).filter(n=>admin||ownIds.has(String(n.matricule))),'expense')};
+    expenses:recent(rows(portal.notesFrais).filter(n=>admin||!!ownId&&n.matricule===ownId),'expense')};
 }

@@ -20,7 +20,7 @@ export function AuthGate({children, application = 'sheets'}: {children?: React.R
       const attempt = ++generation, current = readSession();
       if (!current) { if (alive) {setLoading(false); setExpired(window.CDISession.isExpired());} return; }
       try {
-        await verifySession(application);
+        await verifySession(application, current);
         if (alive && attempt === generation && readSession()?.sessionId === current.sessionId) {setSession(current);setReady(true);setError('');setExpired(false);}
       } catch (failure) {
         if (alive && attempt === generation) {

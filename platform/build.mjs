@@ -48,7 +48,8 @@ const controller=await build({absWorkingDir:root,entryPoints:[path.join(root,'ma
 portal=portal.replace(marker,()=> '/* CDI_MARKETS_START */\n'+controller.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'\n/* CDI_MARKETS_END */');
 // One visual theme for the standalone converter and the embedded mini-software.
 const converterStyle=await readFile(path.join(root,'facturx-service/cdi_facturx/static/apple.css'),'utf8');
-const converterTheme=await readFile(path.join(root,'facturx-service/cdi_facturx/static/theme.js'),'utf8');
+const converterTheme=`{const config=document.getElementById("cdi-embed-config");if(config)window.FACTURX_EMBED_CONFIG=JSON.parse(config.textContent);}\n`+
+  await readFile(path.join(root,'facturx-service/cdi_facturx/static/theme.js'),'utf8');
 const converterApp=await readFile(path.join(root,'facturx-service/cdi_facturx/static/app.js'),'utf8');
 portal=portal.replace(/const CDI_FACTURX_DOCUMENT = ("(?:[^"\\]|\\.)*");/,(_match,encoded)=>{
  let doc=JSON.parse(encoded).replace(/<style id="cdi-converter-apple">[\s\S]*?<\/style>/g,'').replace(/<script id="cdi-converter-theme">[\s\S]*?<\/script>/g,'');

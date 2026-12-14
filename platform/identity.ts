@@ -6,7 +6,13 @@ import type {ModuleAccess} from './access';
 import type {Database, Environment, Reply} from './contracts';
 
 // Existing accounts retain their rights until an administrator explicitly changes them.
-export const admins = ['quilici.pascal@cdinnov.com','pasqualini.david@cdinnov.com','boulanger.albert@cdinnov.com'];
+const legacyEmployees = new Map([
+  ['001','quilici.pascal@cdinnov.com'],['002','pasqualini.david@cdinnov.com'],
+  ['003','boulanger.albert@cdinnov.com'],['004','calendini.matthieu@cdinnov.com'],
+  ['005','vincenti.paulmichel@cdinnov.com']
+]);
+const seededAccounts = [...legacyEmployees.values()];
+export const admins = ['001','002','003'].map(id=>legacyEmployees.get(id)!);
 export function accountRole(email:string,account?:{role?:unknown}):'admin'|'collaborator' {
   return account?.role===undefined ? (admins.includes(email)?'admin':'collaborator') : account.role==='admin'?'admin':'collaborator';
 }
@@ -14,20 +20,50 @@ export function portalAdmin(portal:Record<string,any>,email:string):boolean {
   const allowed=seededAccounts.includes(email)||(portal.auth?.allowed||[]).some((value:unknown)=>String(value).trim().toLowerCase()===email);
   return allowed && !!portal.auth?.accounts?.[email] && accountRole(email,portal.auth.accounts[email])==='admin';
 }
-const seededAccounts = [...admins,'calendini.matthieu@cdinnov.com','vincenti.paulmichel@cdinnov.com'];
 // A new audience deliberately invalidates every legacy browser-readable bearer.
 const sessionAudience = 'cdinnov-cookie-session-v3';
 export const sessionCookieName = '__Host-cdi_session';
 const challengeAudience = 'cdinnov-budget-login';
 const sessionDuration = 8 * 60 * 60 * 1000;
 type ObjectValue = Record<string, unknown>;
-interface Account {salt:string; iter:number; hash:string; name?:string;role:'admin'|'collaborator';access:ModuleAccess;}
+interface Account {salt:string; iter:number; hash:string; sessionGeneration?:string; name?:string;role:'admin'|'collaborator';access:ModuleAccess;}
 interface Claims {aud:string; email:string; exp:number; fingerprint:string; nonce:string;}
 export interface SessionIdentity {email:string; name:string; expiresAt:number; sessionId:string; admin:boolean;access:ModuleAccess;}
 const object = (value:unknown):ObjectValue|null => value !== null && typeof value==='object' && !Array.isArray(value) ? value as ObjectValue : null;
 const normalize = (value:unknown) => typeof value==='string' ? value.trim().toLowerCase() : '';
 const validEmail = (value:string) => value.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-const fingerprint = (account:Account) => createHash('sha256').update(JSON.stringify([account.salt,account.iter,account.hash])).digest('hex');
+// Existing sessions stay valid. A newly activated account never resumes the
+// previous session, even when its password verifier happens to be identical.
+const fingerprint = (account:Account) => {
+  const fields=[account.salt,account.iter,account.hash];
+  if(account.sessionGeneration)fields.push(account.sessionGeneration);
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+};
+
+/** Match one account to one employee. An explicit assignment always supersedes
+ * the original directory. Ambiguous imports cannot confer private access. */
+export function employeeDirectory(value:unknown):Map<string,string> {
+  const records = Array.isArray(value)?value:[];
+  const ids=new Map<string,number>(),emails=new Map<string,number>();
+  for(const row of records){
+    const id=String(row?.matricule??''),email=normalize(row?.email);
+    if(id)ids.set(id,(ids.get(id)||0)+1);
+    if(email)emails.set(email,(emails.get(email)||0)+1);
+  }
+  const matches=new Map<string,string>();
+  for(const row of records){
+    const id=String(row?.matricule??'');
+    if(ids.get(id)!==1)continue;
+    const email=normalize(row.email);
+    if(email){
+      if(validEmail(email)&&emails.get(email)===1)matches.set(email,id);
+    }else if(row.email==null||typeof row.email==='string'){
+      const historical=legacyEmployees.get(id);
+      if(historical&&!emails.has(historical))matches.set(historical,id);
+    }
+  }
+  return matches;
+}
 // A challenge is public. Its binding must not be an offline password verifier:
 // SHA256([salt, iterations, PBKDF2(password)]) would reveal a guessable oracle.
 const challengeFingerprint = (current:Account|null,email:string,key:string) => createHmac('sha256',key).update('login-challenge:'+email+':'+(current?fingerprint(current):'unknown')).digest('hex');
@@ -101,7 +137,8 @@ async function account(env:Environment,email:string):Promise<Account|null> {
   if(!candidate || typeof candidate.salt!=='string' || !/^[a-f0-9]{32}$/i.test(candidate.salt) ||
     typeof candidate.hash!=='string' || !/^[a-f0-9]{64}$/i.test(candidate.hash) ||
     !Number.isInteger(candidate.iter) || (candidate.iter as number)<100000 || (candidate.iter as number)>1000000) return null;
-  return {salt:candidate.salt,hash:candidate.hash,iter:candidate.iter as number,role:accountRole(email,candidate),access:accountAccess(candidate.access,accountRole(email,candidate)==='admin'),...(typeof candidate.name==='string'?{name:candidate.name}:{})};
+  if(candidate.sessionGeneration!==undefined&&(typeof candidate.sessionGeneration!=='string'||!/^[a-f0-9]{32}$/.test(candidate.sessionGeneration)))return null;
+  return {salt:candidate.salt,hash:candidate.hash,iter:candidate.iter as number,sessionGeneration:candidate.sessionGeneration,role:accountRole(email,candidate),access:accountAccess(candidate.access,accountRole(email,candidate)==='admin'),...(typeof candidate.name==='string'?{name:candidate.name}:{})};
 }
 
 /** Read the account on every request: no identity or permission cache across users. */

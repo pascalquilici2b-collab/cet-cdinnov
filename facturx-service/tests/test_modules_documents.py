@@ -40,13 +40,14 @@ def test_quote_reference_preserves_legacy_hash_shape():
     d['references']['quoteNumber']='20261022-001'
     assert DraftDocument.model_validate(d).model_dump()['references']['quoteNumber']=='20261022-001'
 
-def test_reserved_number_and_payment_spacing():
+def test_draft_hides_final_number_and_preserves_payment_spacing():
     d,t=fixture('invoice')
     d['seller']['siren']='322556580'
     request=PreviewRequest.model_validate({'document':d,'number':'F-20261022-001','editable':True})
     raw=render_document(d,t,number=request.number,editable=True)
     text=extract(raw)
-    assert 'F-20261022-001' in text and 'BROUILLON' in text
+    assert 'F-20261022-001' not in text and 'BROUILLON' in text
+    assert 'Numéro attribué à la finalisation' in text
     assert 'Règlement et mentions' not in text
     assert 'Conditions de paiement' in text
     with fitz.open(stream=raw,filetype='pdf') as pdf:

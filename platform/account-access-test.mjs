@@ -13,6 +13,8 @@ try{
  const original=JSON.parse((await ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);
  const initial=(await call(staff,'/api/v1/session').then(r=>r.json())).access;
  assert.deepEqual(initial,{dashboard:true,mouvements:true,salaries:false,notesfrais:true,agenda:true,tamponnage:false,facturier:false,budgetsprojets:true,sheets:true});
+ const [reference]=(await portal(staff)).workspace.codesAffaires;
+ assert.deepEqual(reference,{id:'code-test',code1:26,code2:10,label:'Accompagnement fictif',client:'Client fictif'});
  assert.equal((await set(denied,users[1],staff)).status,403);
  assert.equal((await set({...denied,secret:true})).status,400);
  assert.equal((await set({...denied,agenda:'true'})).status,400);
@@ -33,6 +35,7 @@ try{
  assert.equal((await set({...denied,facturier:true})).status,200);
  for(const path of ['/api/v1/billing/context','/api/v1/billing/documents','/budgets/markets','/api/v1/projects'])assert.equal((await call(staff,path)).status,200,path);
  view=await portal(staff);assert.equal(view.workspace.factures.length,original.factures.length);assert.deepEqual(view.workspace.notesFrais,[]);
+ assert.deepEqual(view.workspace.codesAffaires,original.codesAffaires);
  assert.equal((await call(staff,'/api/v1/portal/backup')).status,403);
  const edit=structuredClone(view.workspace);edit.factures[0].label='Libellé corrigé';assert.equal((await call(staff,'/api/v1/portal',edit,view.version,'PUT')).status,200);
  const forged=await portal(staff);forged.workspace.salaries[0].coutJour=9;assert.equal((await call(staff,'/api/v1/portal',forged.workspace,forged.version,'PUT')).status,403);
@@ -46,9 +49,12 @@ try{
  const grant={...denied,notesfrais:true};await set(grant);
  const invitation=await call(admin,'/api/v1/portal/accounts',{action:'reset',email:users[1]}).then(r=>r.json());
  assert.equal((await call(staff,'/api/v1/session')).status,401);
+ assert.equal((await call(admin,'/api/v1/portal/accounts',{action:'reset',email:users[1]})).status,404,'a pending invitation is not an active account');
  const account=ctx.accounts[users[1]];
  const enrol=await ctx.worker.dispatchFetch('https://test/api/v1/portal/enrol',{method:'POST',headers:{'Content-Type':'application/json','X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu'},body:JSON.stringify({email:users[1],token:invitation.token,name:'Consultant',salt:account.salt,hash:account.hash,iter:150000})});assert.equal(enrol.status,200);
  const renewed=await ctx.login(users[1]);assert.deepEqual((await call(renewed,'/api/v1/session').then(r=>r.json())).access,grant);
+ assert.equal((await call(staff,'/api/v1/session')).status,401,'the old cookie stays revoked after activation with the same test password and salt');
+ assert.equal((await portal(renewed)).workspace.auth.accounts[users[1]].sessionGeneration,undefined);
  assert.equal((await call(admin,'/api/v1/portal/restore',{auth:{accounts:{}}},(await portal()).version,'PUT')).status,200);
  assert.deepEqual((await call(renewed,'/api/v1/session').then(r=>r.json())).access,grant);
  const saved=JSON.parse((await ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);

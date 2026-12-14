@@ -5,18 +5,23 @@ import {createRequire} from 'node:module';
 import {billingPreview} from './billing-preview.mjs';
 import {migrateStamping} from './stamping-schema.mjs';
 import {users} from '../marches/test.mjs';
-const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||import.meta.url);
 const {chromium}=require('playwright'),out=resolve('.private/stamping-qa');await mkdir(out,{recursive:true});
 const preview=await billingPreview({stamping:true});await migrateStamping(preview.ctx.db);
-const browser=await chromium.launch({channel:'msedge',headless:true});const errors=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const errors=[];
 try{
  const context=await browser.newContext({viewport:{width:1500,height:1000},locale:'fr-FR'});
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||route.request().url().startsWith('data:')?route.continue():route.abort());
  let releaseModule;const moduleGate=new Promise(resolve=>releaseModule=resolve);await context.route('**/platform/stamping.js*',async route=>{await moduleGate;await route.continue();});
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(preview.base);
  await page.locator('[data-react-billing]').waitFor();await page.locator('[data-view=tamponnage]').click();
+ try{
+  await page.locator('#stampingRoot .cdi-bolt').waitFor();
+  assert.equal(await page.locator('#stampingRoot .cdi-bolt').evaluate(e=>getComputedStyle(e).animationName),'none');
+  assert.equal(await page.locator('.auth-brand-mark .auth-logo').evaluate(e=>getComputedStyle(e).animationName),'none');
+  await page.screenshot({path:out+'/menu-triangle-rotation.png'});
+ }finally{releaseModule();}
  await page.getByRole('heading',{name:'Tamponnage des pièces'}).waitFor();
- await page.locator('#stampingRoot .cdi-bolt').waitFor();assert.equal(await page.locator('#stampingRoot .cdi-bolt').evaluate(e=>getComputedStyle(e).animationName),'none');assert.equal(await page.locator('.auth-brand-mark .cdi-bolt').evaluate(e=>getComputedStyle(e).animationName),'none');await page.screenshot({path:out+'/menu-triangle-rotation.png'});releaseModule();
  await page.waitForFunction(()=>!document.querySelector('.stamp-progress'));
  await page.screenshot({path:out+'/portail-tamponnage.png',fullPage:false});
  await page.locator('[data-theme-toggle]').click();

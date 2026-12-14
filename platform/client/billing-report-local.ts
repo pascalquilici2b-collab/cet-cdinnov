@@ -1,4 +1,5 @@
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
+import {maskReportText} from '../billing-report-privacy';
 import {projectReference,reportDatesInText,reportProjectPassages,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
 
 type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean,options:{reportText:boolean;maxOcrPages?:number})=>Promise<{text:string;complete:boolean;warnings:string[]}>};
@@ -52,7 +53,7 @@ export async function readReportDriveDocument(file:File,signal:AbortSignal):Prom
  signal.throwIfAborted();
  if(!reading.complete||typeof reading.text!=='string'||reading.text.length>500000)throw new Error('Lecture incomplète du document OneDrive.');
  if(/(?:^|\n)\s*relev[ée] d[’']intervention relatif [àa] la facture/im.test(reading.text))throw new Error('Ce relevé de facturation a été écarté de la recherche des travaux.');
- return {name:file.name.slice(0,300),text:reading.text};
+ return {name:maskReportText(file.name).slice(0,300),text:maskReportText(reading.text)};
 }
 
 /** Parse a selected folder once, independently of any project or date search. */
@@ -76,7 +77,7 @@ export async function loadReportFolder(files:File[],options:ReportFolderOptions=
   catch(error){abort(signal);onWarning?.('Lecture locale impossible pour « '+file.name.slice(0,200)+' ». '+(error instanceof Error?error.message.slice(0,500):'Choisissez un autre fichier.'));processed();continue;}
   abort(signal);
   if(reading.complete!==true||typeof reading.text!=='string'||reading.text.length>500000){onWarning?.('Lecture locale incomplète pour « '+file.name.slice(0,200)+' ». Vérifiez le fichier avant de l’utiliser comme source.');processed();continue;}
-  documents.push({name:file.name.slice(0,300),text:reading.text});processed();
+  documents.push({name:maskReportText(file.name).slice(0,300),text:maskReportText(reading.text)});processed();
  }
  abort(signal);return documents;
 }

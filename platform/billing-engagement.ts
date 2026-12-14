@@ -3,17 +3,23 @@ import type {Database,Environment,Reply} from './contracts';
 import type {BillingDocument} from './billing-contracts';
 import {boundedBody} from './portal';
 import {projectsForMarket} from './project-links';
+import {readVerified,type PrivateBucket} from './billing-generation';
 
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
-interface Bucket {put(key:string,value:Uint8Array,options:unknown):Promise<unknown>;get(key:string):Promise<{body:ReadableStream<Uint8Array<ArrayBuffer>>}|null>;}
+const maxEngagementBytes=10*1024*1024;
+const engagementKey=(id:string,sha:string)=>`billing/engagements/${id}/${sha}`;
 export async function engagementRoute(request:Request,db:Database,env:Environment,record:BillingDocument,email:string,reply:Reply,read:()=>Promise<BillingDocument>){
  if(record.data.kind!=='quote')return fail(400,'Un engagement est rattaché à un devis.');
- const bucket=env.CET_FILES as Bucket|undefined;if(!bucket)return fail(503,'L’archivage privé est indisponible.');
- const existing=await db.prepare('SELECT * FROM billing_quote_engagements WHERE document_id=?').bind(record.id).first<{sha256:string;object_key:string;filename:string;content_type:string;kind:string;metadata_json:string}>();
+ const bucket=env.CET_FILES as PrivateBucket|undefined;if(!bucket)return fail(503,'L’archivage privé est indisponible.');
+ const existing=await db.prepare('SELECT * FROM billing_quote_engagements WHERE document_id=?').bind(record.id).first<{sha256:string;object_key:string;filename:string;content_type:string;size:number;kind:string;metadata_json:string}>();
  if(request.method==='GET'){
   if(!existing)return fail(404,'Aucun engagement joint à ce devis.');
-  const file=await bucket.get(existing.object_key);if(!file)return fail(503,'La pièce archivée est indisponible.');
-  const headers=new Headers(reply(200,{}).headers);headers.set('Content-Type',existing.content_type);headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(existing.filename));headers.set('Cache-Control','no-store');headers.set('X-Content-Type-Options','nosniff');return new Response(file.body,{headers});
+  if(existing.object_key!==engagementKey(record.id,existing.sha256))return fail(503,'La référence de la pièce archivée est incohérente.');
+  const bytes=await readVerified(bucket,{key:existing.object_key,size:existing.size,contentType:existing.content_type,sha256:existing.sha256},maxEngagementBytes);
+  const headers=new Headers(reply(200,{}).headers);
+  headers.set('Content-Type',existing.content_type);headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(existing.filename));
+  headers.set('Cache-Control','no-store');headers.set('X-Content-Type-Options','nosniff');headers.set('Content-Security-Policy',"sandbox; default-src 'none'; frame-ancestors 'none'");
+  return new Response(new Uint8Array(bytes),{headers});
  }
  if(request.method!=='PUT')return reply(405,{error:'Méthode non autorisée.'});
  if(request.headers.get('if-match')!==String(record.version))return fail(409,'Rechargez le devis avant de joindre la pièce.');
@@ -33,12 +39,12 @@ export async function engagementRoute(request:Request,db:Database,env:Environmen
  const metadata={...extra,reference,date,amountMinor,marketId,marketReference:market?.reference||extra.marketReference||'',projectId,project:project?.name||(!refs.projectId?refs.project:''),client:record.data.buyer.name,orderId:kind==='order'?(order?.id||'engagement:'+record.id):''};
  let filename='';try{filename=decodeURIComponent(request.headers.get('x-filename')||'');}catch{}
  if(!filename.trim()||filename.length>200||/[\x00-\x1f\x7f/\\]/.test(filename))return fail(400,'Nom de fichier invalide.');
- const bytes=await boundedBody(request,10*1024*1024),head=new TextDecoder('latin1').decode(bytes.slice(0,8));
+ const bytes=await boundedBody(request,maxEngagementBytes),head=new TextDecoder('latin1').decode(bytes.slice(0,8));
  const mime=head.startsWith('%PDF-')?'application/pdf':bytes[0]===137&&head.slice(1,4)==='PNG'?'image/png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':'';
  if(!mime||!({ 'application/pdf':/\.pdf$/i,'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i }[mime]!).test(filename))return fail(422,'Choisissez un PDF, PNG ou JPEG valide (10 Mo maximum).');
  const sha=createHash('sha256').update(bytes).digest('hex');
  if(existing){if(existing.sha256===sha&&existing.kind===kind&&existing.metadata_json===JSON.stringify(metadata))return reply(200,await read());return fail(409,'Un engagement est déjà archivé pour ce devis.');}
- const key=`billing/engagements/${record.id}/${sha}`;await bucket.put(key,bytes,{httpMetadata:{contentType:mime}});
+ const key=engagementKey(record.id,sha);await bucket.put(key,bytes,{httpMetadata:{contentType:mime}});
  // Re-check the commercial state in the same SQL statement as the insert.
  const inserted=await db.prepare(`INSERT INTO billing_quote_engagements SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE
   (SELECT action FROM billing_quote_events WHERE document_id=? ORDER BY version DESC LIMIT 1)='accepted'

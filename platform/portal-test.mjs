@@ -55,9 +55,12 @@ try{
  await check('Notifications require an identity and cannot relay to an arbitrary recipient',async()=>{
    assert.equal((await call('/notify',{method:'POST',body:JSON.stringify({subject:'test',html:'test',to:'external@example.invalid'})},admin)).status,403);
  });
- await check('Admin backup retains account recovery data; business restore preserves live access',async()=>{
+ await check('Admin backup omits sign-in material and business restore preserves live access',async()=>{
    assert.equal((await call('/api/v1/portal/backup',{},staff)).status,403);
-   const backup=await(await call('/api/v1/portal/backup',{},admin)).json();assert.deepEqual(backup.auth,source.auth);
+   const backup=await(await call('/api/v1/portal/backup',{},admin)).json();
+   assert.deepEqual(backup,(await get(admin)).workspace);
+   assert.deepEqual(Object.keys(backup.auth.accounts).sort(),Object.keys(source.auth.accounts).sort());
+   assert.doesNotMatch(JSON.stringify(backup.auth),/"(?:hash|salt|iter|sessionGeneration|invitations|token)"/);
    const r=await call('/api/v1/portal/restore',{method:'PUT',headers:{'If-Match':String((await get(admin)).version)},body:JSON.stringify({params:{anneeSuivi:2027},auth:{accounts:{},allowed:[]}})},admin);assert.equal(r.status,200);
    assert.equal((await call('/api/v1/session',{},admin)).status,200);assert.deepEqual((await get(admin)).workspace.extension,{untouched:true,new:'kept'});
  });

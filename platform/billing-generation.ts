@@ -13,7 +13,7 @@ const digest=(data:Uint8Array|string)=>createHash('sha256').update(data).digest(
 const object=(value:unknown):value is Record<string,any>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const exactKeys=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).sort().join()===keys.sort().join();
 interface PrivateObject {size:number;body:ReadableStream<Uint8Array<ArrayBuffer>>;httpMetadata?:{contentType?:string};}
-interface PrivateBucket {get(key:string):Promise<PrivateObject|null>;put(key:string,value:Uint8Array,options:unknown):Promise<unknown>;}
+export interface PrivateBucket {get(key:string):Promise<PrivateObject|null>;put(key:string,value:Uint8Array,options:unknown):Promise<unknown>;}
 function bucketFor(env:Environment):PrivateBucket{
  const bucket=env.CET_FILES as Partial<PrivateBucket>|undefined;
  if(!bucket||typeof bucket.get!=='function'||typeof bucket.put!=='function')return fail(503,'L’archivage privé doit être configuré avant la finalisation.');
@@ -71,10 +71,12 @@ function decodeArtifacts(result:Record<string,any>,issuance:Issuance):{manifest:
  return {manifest:{schemaVersion:1,envelopeSha256:issuance.envelopeSha256,generatorVersion:result.generatorVersion,profile:result.profile,artifacts:files.map(f=>f.metadata)},files};
 }
 
-async function readVerified(bucket:PrivateBucket,metadata:IssuanceArtifact):Promise<Uint8Array>{
+/** Read the complete private file before returning any bytes to a caller. */
+export async function readVerified(bucket:PrivateBucket,metadata:Omit<IssuanceArtifact,'kind'>,limit=20*1024*1024):Promise<Uint8Array>{
+ if(!Number.isSafeInteger(metadata.size)||metadata.size<1||metadata.size>limit)return fail(503,'La taille du fichier archivé est incohérente.');
  const stored=await bucket.get(metadata.key);
  if(!stored||stored.size!==metadata.size||stored.httpMetadata?.contentType!==metadata.contentType)return fail(503,'Un fichier archivé est absent ou incomplet.');
- const bytes=await boundedBody(stored,20*1024*1024);
+ const bytes=await boundedBody(stored,limit);
  if(bytes.length!==metadata.size||digest(bytes)!==metadata.sha256)return fail(503,'L’intégrité du fichier archivé ne peut pas être confirmée.');
  return bytes;
 }
