@@ -138,6 +138,37 @@ try {
     return page;
   }
 
+  async function chooseCategory(page,index,label) {
+    const trigger = page.locator('#nfl-category-'+index);
+    await trigger.click();
+    const option = page.getByRole('option', {name: label, exact: true});
+    await option.locator('.cdi-icon-wrap svg').waitFor();
+    await option.click();
+    await trigger.filter({hasText: label}).locator('.cdi-icon-wrap svg').waitFor();
+    assert.equal(await page.locator('#nfl-cat-'+index).inputValue(), label);
+  }
+
+  async function checkActions(page, number, desktop) {
+    const table = page.locator('.expense-table-wrap');
+    const row = table.locator('tbody tr').filter({has: page.getByRole('button', {name:'N°'+number, exact:true})});
+    const actions = row.locator('.finance-actions button');
+    await actions.first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
+      const {top, left, right} = button.getBoundingClientRect();
+      return {top, left, right, name:button.getAttribute('aria-label')};
+    }));
+    assert.deepEqual(boxes.map(box => box.name), ['Exporter PDF', 'Dupliquer', 'Modifier', 'Supprimer']);
+    assert.ok(boxes.every(box => Math.abs(box.top - boxes[0].top) < 1));
+    assert.ok(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (desktop) {
+      const heading = table.getByRole('columnheader', {name:'Actions', exact:true});
+      const {x, width} = await heading.boundingBox();
+      assert.equal(await heading.evaluate(el => getComputedStyle(el).textAlign), 'center');
+      assert.ok(Math.abs((boxes[0].left + boxes[3].right) / 2 - (x + width / 2)) < 1);
+    }
+  }
+
   const page = await openSession(users[0], 1440);
   await page.locator('#financeRoot').getByRole('button', {name: 'Créer une note de frais', exact: true}).click();
   const editor = page.locator('[data-react-editor="expense"]');
@@ -212,7 +243,18 @@ try {
   assert.equal(await subjectField.inputValue(), subject);
 
   await editor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
-  await editor.locator('#nfl-cat-1').selectOption('Repas');
+  await editor.locator('#nfSign').waitFor();
+  assert.doesNotMatch(await editor.innerText(), /Signez à la main/);
+  const category = editor.locator('#nfl-category-1');
+  await category.click();
+  const menu = page.getByRole('listbox');
+  await menu.waitFor();
+  assert.equal(await menu.getByRole('option').count(), 15);
+  assert.equal(await menu.locator('[role="option"] .finance-category-icon svg').count(), 15);
+  await page.getByRole('option', {name: 'Location véhicule', exact: true}).press('Enter');
+  await category.filter({hasText: 'Location véhicule'}).waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'nfl-category-1');
+  await chooseCategory(page, 1, 'Repas');
   await editor.locator('#nfl-montant-1').fill('42.50');
   await editor.locator('#nfl-desc-1').fill('Déjeuner de test');
   await editor.locator('#nfLieu').fill('Bastia');
@@ -221,7 +263,7 @@ try {
   assert.equal(await subjectField.inputValue(), subject);
 
   await editor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
-  await editor.locator('#nfl-cat-2').selectOption('Frais kilométriques');
+  await chooseCategory(page, 2, 'Frais kilométriques');
   await editor.locator('#nfl-dep-2').fill('Bastia');
   await editor.locator('#nfl-arr-2').fill('Corte');
   const addStop = editor.getByRole('button', {name: 'Ajouter une étape', exact: true});
@@ -319,7 +361,9 @@ try {
   console.log('OK Desktop: portraits, two projects, accidental clicks and keys, preview, PDF, and local server persistence');
   console.log('OK Desktop mileage: ordered intermediate stops, routing distance doubled for a round trip, matching Google Maps loop and PDF');
 
+  await checkActions(page, saved.numero, true);
   const mobile = await openSession(users[1], 390);
+  await checkActions(mobile, saved.numero, false);
   const mobileEditor = mobile.locator('[data-react-editor="expense"]');
   await mobile.getByRole('button', {name: 'N°' + saved.numero, exact: true}).click();
   assert.equal(await mobileEditor.locator('#nfObjet').inputValue(), subject);
@@ -351,7 +395,7 @@ try {
   assert.equal(await mobileEditor.locator('#nfObjet').inputValue(), subject);
 
   await mobileEditor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
-  await mobileEditor.locator('#nfl-cat-3').selectOption('Frais kilométriques');
+  await chooseCategory(mobile, 3, 'Frais kilométriques');
   const importLine = mobileEditor.locator('.nf-line').nth(3);
   await importLine.locator('#nfl-ar-3').check();
   const importedLink = new URL('https://www.google.com/maps/dir/?api=1');
@@ -373,7 +417,7 @@ try {
   await importLine.locator('#nfl-ar-3').check();
   assert.equal(await importLine.locator('#nfl-km-3').inputValue(), '0');
   await enterMapsImport(importedLink.href, '75,4 km');
-  await mobileEditor.locator('#nfl-cat-1').selectOption('Restaurant');
+  await chooseCategory(mobile, 1, 'Restaurant');
   assert.equal(await importLine.locator('#nfl-maps-link-3').inputValue(), importedLink.href);
   assert.equal(await importLine.locator('#nfl-maps-km-3').inputValue(), '75,4 km');
   assert.equal(await applyMaps.isVisible(), true);
@@ -397,6 +441,8 @@ try {
   await mobile.getByRole('button', {name: 'Menu', exact: true}).click();
   await mobile.locator('.sidebar [data-view="notesfrais"]').click();
   await mobile.getByRole('button', {name: 'N°' + saved.numero, exact: true}).click();
+  assert.equal(await mobileEditor.locator('#nfl-category-1').innerText(), 'Restaurant');
+  assert.equal(await mobileEditor.locator('#nfl-category-3').innerText(), 'Frais kilométriques');
   assert.equal(await mobileEditor.locator('#nfl-km-3').inputValue(), '76.25');
   assert.equal(await mobileEditor.locator('#nfl-stop-3-1').inputValue(), 'Ponte Leccia');
   await importLine.getByText('Importer depuis Google Maps', {exact: true}).click();
