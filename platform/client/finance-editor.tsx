@@ -19,7 +19,7 @@ export interface EditorProps {
   kind:'code'|'invoice'|'expense';record:BusinessCode|Invoice|Expense;existing:boolean;today:string;
   employees:Employee[];codes:BusinessCode[];lockedMat:string|null;paymentLocked:boolean;
   mapsDrafts:(MapsDraft|undefined)[];
-  categories:string[];statuses:string[];vehicles:Record<string,{label:string;cv:Record<string,unknown>}>;
+  categories:string[];categoryIcons:Record<string,string>;statuses:string[];vehicles:Record<string,{label:string;cv:Record<string,unknown>}>;
   formula:(vehicle:string,cv:string,km:unknown)=>string;
   act:(name:string,...args:any[])=>any;save:(value:unknown)=>Promise<void>|void;init:()=>void;
 }
@@ -120,10 +120,28 @@ function MileageItinerary({line,index,mapsDraft,act}:{line:ExpenseLine;index:num
   </>;
 }
 function ExpenseLineEditor({line:l,index:i,p}:{line:ExpenseLine;index:number;p:EditorProps}){
-  const km=l.categorie==='Frais kilométriques',vehicle=l.vehicule||'voiture',cvs=Object.keys(p.vehicles[vehicle]?.cv||{});
+  const [current,setCurrent]=useState(l.categorie||p.categories[0]);
+  const km=current==='Frais kilométriques',vehicle=l.vehicule||'voiture',cvs=Object.keys(p.vehicles[vehicle]?.cv||{});
   const id=(field:string)=>'nfl-'+field+'-'+i;
+  const categories=p.categories.includes(current)?p.categories:[...p.categories,current];
+  function changeCategory(category:string){
+    // Capture the route before hiding it, then let the calculator read the updated controls.
+    if(km)p.act('total');
+    flushSync(()=>setCurrent(category));
+    p.act('categoryChanged',i);
+  }
   return <div className="nf-line"><div className="nf-line-top">
-    <Field id={id('date')} label="Date" type="date" initial={l.date}/><div className="form-row" style={{flex:'1 1 180px'}}><label htmlFor={id('cat')}>Catégorie</label><select className="inp slim" id={id('cat')} defaultValue={l.categorie} onChange={()=>p.act('lineChanged',i)}>{p.categories.map(c=><option key={c}>{c}</option>)}</select></div>
+    <Field id={id('date')} label="Date" type="date" initial={l.date}/>
+    <div className="form-row finance-category">
+      <label htmlFor={id('category')}>Catégorie</label>
+      <ActivitySelect label="Catégorie" id={id('category')} nativeId={id('cat')}
+        value={current} placeholder="Choisir la catégorie" allowEmpty={false}
+        onChange={changeCategory}
+        options={categories.map(label=>({
+          label,value:label,
+          visual:<span className="finance-category-icon"><Icon name={Object.hasOwn(p.categoryIcons,label)?p.categoryIcons[label]:'file'}/></span>
+        }))}/>
+    </div>
     <Field id={id('montant')} label="Montant €" type="number" step="0.01" readOnly={km} initial={l.montant} onInput={()=>p.act('total')}/>
     <div className="form-row"><label>Justificatif</label><div className="finance-justif">{l.justificatif?<><button type="button" className="btn btn-ghost btn-sm" id={id('view-receipt')} title={l.justName||'Justificatif'} onClick={e=>p.act('previewReceipt',i,e.currentTarget)}><Icon name="search"/>Voir</button><button type="button" className="icon-btn" title="Retirer le justificatif" aria-label="Retirer le justificatif" onClick={()=>p.act('removeReceipt',i)}>×</button></>:<label className="btn btn-ghost btn-sm finance-file"><Icon name="upload"/>Joindre<input type="file" accept="image/*,application/pdf" aria-label="Joindre un justificatif" onChange={e=>p.act('receipt',i,e.currentTarget)}/></label>}<button type="button" className="btn btn-ghost btn-sm finance-danger" aria-label="Supprimer la ligne" onClick={()=>p.act('removeLine',i)}><Icon name="trash"/>Supprimer</button></div></div>
   </div>
@@ -209,7 +227,7 @@ function ExpenseEditor(p:EditorProps){
     <Field id="nfD1" label="Date départ" type="date" initial={n.dateDepart} onChange={()=>p.act('duration')}/><Field id="nfD2" label="Date retour" type="date" initial={n.dateRetour} onChange={()=>p.act('duration')}/><Field id="nfDuree" label="Durée (jours)" initial={n.duree} disabled/><Field id="nfDateNote" label="Date de la note" type="date" initial={n.dateNote}/><Field id="nfFaitA" label="Fait à (lieu)" initial={n.faitA} placeholder="ex. Bastia"/>
   </div><div className="section-title"><Icon name="wallet"/>Lignes de dépenses</div><div id="nfLines">{(n.lignes||[]).map((line,i)=><ExpenseLineEditor key={line.id||i} line={line} index={i} p={p}/>)}</div><button type="button" className="btn btn-ghost btn-sm" style={{marginTop:10}} onClick={()=>p.act('addLine')}><Icon name="plus"/>Ajouter une ligne</button>
   <div className="finance-refund"><Field id="nfAvance" label="Avance à déduire (€)" type="number" step="0.01" initial={n.avance} onInput={()=>p.act('total')}/><div className="finance-refund-total"><div className="hint">Total / Montant à rembourser</div><strong><span id="nfTotalDisp">{money(expenseTotal(n))}</span> / <span id="nfRembDisp">{money(expenseRefund(n))}</span></strong></div></div>
-  <div className="section-title"><Icon name="edit"/>Signature de l’intéressé(e)</div><div className="finance-sign"><canvas id="nfSign" width={360} height={130} aria-label="Signature de l’intéressé"/><button type="button" className="btn btn-ghost btn-sm" onClick={()=>p.act('clearSignature')}><Icon name="trash"/>Effacer</button></div><div className="hint" style={{marginTop:6}}>Signez à la main (souris ou tactile) — la signature sera reprise sur le PDF.</div>
+  <div className="section-title"><Icon name="edit"/>Signature de l’intéressé(e)</div><div className="finance-sign"><canvas id="nfSign" width={360} height={130} aria-label="Signature de l’intéressé"/><button type="button" className="btn btn-ghost btn-sm" onClick={()=>p.act('clearSignature')}><Icon name="trash"/>Effacer</button></div>
   </div><Buttons><button type="button" className="btn btn-ghost" onClick={()=>p.act('close')}><Icon name="close"/>Fermer</button><div className="grow"/><button type="button" className="btn btn-ghost" onClick={()=>p.act('previewExpense')}><Icon name="search"/>Aperçu</button><button type="button" className="btn btn-ghost" onClick={()=>p.act('saveExpense',false)}><Icon name="save"/>Enregistrer</button><button type="button" className="btn btn-primary" onClick={()=>p.act('saveExpense',true)}><Icon name="download"/>Enregistrer + PDF</button></Buttons>
   </>;
 }

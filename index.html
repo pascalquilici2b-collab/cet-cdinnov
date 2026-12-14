@@ -1902,7 +1902,14 @@ function applyCoutCalc(mat){
 }
 
 /* ===================== NOTES DE FRAIS ===================== */
-const NF_CATS=['Repas','Restaurant','Hébergement','Transport (train/avion/bateau)','Bus/Car/Métro','Parking','Péage','Carburant','Taxi','Location véhicule','Fournitures','Frais kilométriques','Invitation client','Taxe de séjour','Autres frais professionnels'];
+const NF_CAT_ICON={
+  'Repas':'meal', 'Restaurant':'meal', 'Hébergement':'bed',
+  'Transport (train/avion/bateau)':'plane', 'Bus/Car/Métro':'bus',
+  'Parking':'parking', 'Péage':'road', 'Carburant':'fuel', 'Taxi':'car',
+  'Location véhicule':'car', 'Fournitures':'inbox', 'Frais kilométriques':'map',
+  'Invitation client':'team', 'Taxe de séjour':'receipt', 'Autres frais professionnels':'file'
+};
+const NF_CATS=Object.keys(NF_CAT_ICON);
 const NF_STATUTS=['Brouillon','Envoyé','Payée'];
 /* Barème kilométrique 2026 (identique 2025, non revalorisé) — [seuil km, coef, constante] */
 const BAREME_KM={
@@ -2137,8 +2144,6 @@ function nfStatutPickerHTML(cur){ cur=nfStatutNorm(cur); const opts=nfStatutOpti
 }
 function stPickToggle(e){ e.stopPropagation(); const l=$('#stpickList'); if(l) l.style.display=l.style.display==='none'?'block':'none'; }
 function stPickSelect(st){ const h=$('#nfStatut'); if(h) h.value=st; const b=$('#stpick .salpick-btn'); if(b) b.innerHTML=nfStatutBadge(st)+'<span style="flex:1"></span>'+ic('chevR'); const l=$('#stpickList'); if(l) l.style.display='none'; }
-const NF_CAT_ICON={'Repas':'meal','Restaurant':'meal','Hébergement':'bed','Transport (train/avion/bateau)':'plane','Bus/Car/Métro':'bus','Parking':'parking','Péage':'road','Carburant':'fuel','Taxi':'car','Location véhicule':'car','Fournitures':'inbox','Frais kilométriques':'car','Invitation client':'wallet','Taxe de séjour':'bed','Autres frais professionnels':'file'};
-function nfCatIcon(cat){ return ic(NF_CAT_ICON[cat]||'file'); }
 function nfCalcDuree(d1,d2){ if(!d1||!d2) return ''; const a=new Date(d1+'T00:00:00'),b=new Date(d2+'T00:00:00'); if(isNaN(a)||isNaN(b)||b<a) return ''; return Math.round((b-a)/86400000)+1; }
 
 let nfFilter={sal:'',statut:'',q:''};
@@ -2708,8 +2713,8 @@ let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=nul
 let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
-  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=navigation-20261213';document.head.append(link);}
-  return financeModulePromise ||= import('./platform/finance.js?v=navigation-20261213').catch(error=>{financeModulePromise=null;throw error;});
+  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=notes-20261214';document.head.append(link);}
+  return financeModulePromise ||= import('./platform/finance.js?v=notes-20261214').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
 function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
@@ -2763,9 +2768,9 @@ async function financeOpenEditor(kind,record,existing,restore){
       const email=normEmail(s.email)||salEmail(s.matricule);
       return {matricule:s.matricule,nom:s.nom,prenom:s.prenom,photo:photoURL(s.photo)||(email?agendaPortrait(email):'')};
     }):[];
-    const actions={close:expense?nfCloseEditor:closeModal,projects:nfSetProjects,choosePdf:fvChoosePdf,ttcAuto:fvTtcAuto,lineChanged:nfLineChanged,total:nfTot,lineKm:nfLineKm,address:nfAddrInput,itinerarySync:nfMileageRouteEdited,itinerary:nfCalcItineraire,maps:nfOpenMaps,importMaps:nfImportMaps,mapsDraft:nfSetMapsDraft,duration:nfDureeUpd,addLine:nfAddLine,removeLine:nfRemoveLine,receipt:nfJustif,removeReceipt:nfJustifRemove,previewReceipt:nfJustifPreview,clearSignature:nfSignClear,saveExpense:saveNoteFrais,previewExpense:()=>exportNoteFraisPDF(null,true)};
+    const actions={close:expense?nfCloseEditor:closeModal,projects:nfSetProjects,choosePdf:fvChoosePdf,ttcAuto:fvTtcAuto,lineChanged:nfLineChanged,categoryChanged:nfRefreshMileageLine,total:nfTot,lineKm:nfLineKm,address:nfAddrInput,itinerarySync:nfMileageRouteEdited,itinerary:nfCalcItineraire,maps:nfOpenMaps,importMaps:nfImportMaps,mapsDraft:nfSetMapsDraft,duration:nfDureeUpd,addLine:nfAddLine,removeLine:nfRemoveLine,receipt:nfJustif,removeReceipt:nfJustifRemove,previewReceipt:nfJustifPreview,clearSignature:nfSignClear,saveExpense:saveNoteFrais,previewExpense:()=>exportNoteFraisPDF(null,true)};
     const mapsDrafts=expense?(record.lignes||[]).map(line=>nfMapsDrafts.get(line)):[];
-    financeEditorDispose=module.mountFinanceEditor(element,{codeAssignmentApi:kind==='invoice'?invoiceBusinessCodeAPI:undefined,loadProjects:nfLoadProjects,kind,record:expense?{...record,projects:nfProjects(record)}:record,existing,today:ymd(new Date()),employees,codes:codesAff(),lockedMat,mapsDrafts,paymentLocked:!isAlbert()&&record.statut==='Payée',categories:NF_CATS,statuses:nfStatutOptions(record.statut),vehicles:BAREME_KM,formula:baremeFormule,
+    financeEditorDispose=module.mountFinanceEditor(element,{codeAssignmentApi:kind==='invoice'?invoiceBusinessCodeAPI:undefined,loadProjects:nfLoadProjects,kind,record:expense?{...record,projects:nfProjects(record)}:record,existing,today:ymd(new Date()),employees,codes:codesAff(),lockedMat,mapsDrafts,paymentLocked:!isAlbert()&&record.statut==='Payée',categories:NF_CATS,categoryIcons:NF_CAT_ICON,statuses:nfStatutOptions(record.statut),vehicles:BAREME_KM,formula:baremeFormule,
       act:(name,...args)=>{if(AUTH_USER===user&&element.isConnected)return actions[name]?.(...args);},
       save:values=>{if(AUTH_USER!==user||!element.isConnected)throw new Error('La session ou le formulaire a changé.');return kind==='code'?saveCodeAffaire(existing?record.id:'',values):saveFacture(existing?record.id:'',values);},
       init:()=>{if(kind==='invoice')fvInitPdfForm(existing);if(kind==='expense')nfInitSign();}
