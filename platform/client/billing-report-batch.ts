@@ -3,6 +3,7 @@ import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion,Rep
 import {normalizeReportIdentity,reportActivityScore,reportSubjectHasWorkTopic,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
 import {reportDraftLeads} from '../billing-report-leads';
 import {ownsReportAction} from '../billing-report-evidence';
+import {maskReportText} from '../billing-report-privacy';
 
 export interface AnalyzeReportRowsOptions {
  rows:{id:string;label:string}[];
@@ -63,7 +64,8 @@ function sourceBatches(sources:ReportSource[],scope:ReportSearchScope){
  const unique=new Map<string,Excerpt>();
  for(const {id,kind,title,text,date,direction,projectEvidence} of sources){
   // Identity and timestamps displayed in the tooltip remain in the browser.
-  const source:Source={id,kind,title,text,date,...(direction?{direction}:{}),
+  if(maskReportText(id)!==id||projectEvidence&&maskReportText(projectEvidence.reference)!==projectEvidence.reference)continue;
+  const source:Source={id,kind,title:maskReportText(title),text:maskReportText(text),date,...(direction?{direction}:{}),
    ...(projectEvidence?{projectEvidence:{kind:projectEvidence.kind,reference:projectEvidence.reference}}:{})};
   const item=scopedExcerpt(source,scope);
   if(!item)continue;
@@ -140,11 +142,11 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
  const batches=targets.length?sourceBatches(sources,project):[];
  // Scope is a model hint only. Actual proposals and row assignment must be
  // grounded in a passage from the current batch, never in the supplied labels.
- const labels=[...new Set(targets.map(row=>row.label))];
+ const labels=[...new Set(targets.map(row=>maskReportText(row.label)))];
  const width=Math.floor((300-3*(labels.length-1))/Math.max(1,labels.length));
  const brief=width>=8?labels.map(label=>label.length<=width?label:
   label.slice(0,Math.floor((width-1)/2))+'…'+label.slice(-Math.ceil((width-1)/2))).join(' · '):'Travaux de la période';
- const context={...project,intervention:brief};
+ const context={...project,intervention:brief,...(project.otherTerms?{otherTerms:project.otherTerms.map(maskReportText)}:{})};
  const assigned=new Map<string,ReportSuggestion[]>(),seen=new Set<string>();
  let timedOut=false,completed=0;
  onProgress(0,batches.length);

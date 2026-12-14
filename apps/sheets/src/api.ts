@@ -131,7 +131,7 @@ export async function signIn(
   // The cookie already changed: retire the former account even if this new
   // account is subsequently denied access to the requested application.
   if (window.CDISession.current()?.email !== email && window.CDISession.current()) window.CDISession.accept(session);
-  await verifySession(application);
+  await verifySession(application, session);
   if (attempt !== loginAttempt || signingOut) throw new Error('La demande de connexion a changé.');
   if (commit) window.CDISession.accept(session);
   return session;
@@ -139,8 +139,17 @@ export async function signIn(
   pendingLogin = pending;
   try { return await pending; } finally { if (pendingLogin === pending) pendingLogin = null; }
 }
-export async function verifySession(application: 'sheets' | 'budgets' = 'sheets'): Promise<void> {
+export async function verifySession(application: 'sheets' | 'budgets', expected: Session): Promise<void> {
   const response = await fetch(apiBase + (application === 'sheets' ? '/sheets/session' : '/api/v1/session'), {credentials:'same-origin', cache:'no-store',signal:AbortSignal.timeout(30000)});
-  if (response.ok && application === 'budgets') {const identity = await response.json(); if (!identity.admin && identity.access?.budgetsprojets !== true) throw Object.assign(new Error('Votre compte n’a pas accès aux budgets projets.'), {status:403});}
-  if (!response.ok) throw Object.assign(new Error(response.status === 403 ? 'Votre compte n’a pas accès à CDInnovSheets.' : response.status === 401 ? 'Reconnectez-vous avec votre compte CDInnov.' : 'Le service est indisponible. Réessayez dans un instant.'), {status:response.status});
+  const denied = application === 'budgets' ? 'Votre compte n’a pas accès aux budgets projets.' : 'Votre compte n’a pas accès à CDInnovSheets.';
+  if (!response.ok) throw Object.assign(new Error(response.status === 403 ? denied : response.status === 401 ? 'Reconnectez-vous avec votre compte CDInnov.' : 'Le service est indisponible. Réessayez dans un instant.'), {status:response.status});
+  // The cookie can change in another tab before the storage event arrives.
+  // The Sheets endpoint returns only the account, Budgets also returns the session id.
+  const identity = await response.json();
+  if (identity?.email !== expected.email || (application === 'budgets' && identity.sessionId !== expected.sessionId)) {
+    throw Object.assign(new Error('La session a changé. Reconnectez-vous pour continuer.'), {status:401});
+  }
+  if (application === 'budgets' && identity.admin !== true && identity.access?.budgetsprojets !== true) {
+    throw Object.assign(new Error(denied), {status:403});
+  }
 }

@@ -1,6 +1,7 @@
 import type {BillingContext,BillingDraft,BillingInterventionReport} from './billing-contracts';
 import type {ReportSearchScope,ReportSource} from './billing-report-assist';
 import {documentPeriods} from './billing-periods.ts';
+import {maskReportText} from './billing-report-privacy.ts';
 
 export interface ReportDateRange {start:string;end:string;}
 export interface ReportScopeSuggestion {
@@ -269,7 +270,10 @@ export function validateReportSearchScope(value:unknown):ReportSearchScope {
  if(!rangeValid({start,end}))throw new Error('Choisissez une date de début et une date de fin valides, dans cet ordre.');
  const terms=identities([project,...raw.terms as string[]]),own=new Set(terms.map(normalizeReportIdentity));
  const otherTerms=identities(Array.isArray(raw.otherTerms)?raw.otherTerms:[]).filter(term=>!own.has(normalizeReportIdentity(term)));
- return {project,terms,...(otherTerms.length?{otherTerms}:{}),start,end,intervention:(raw.intervention as string).trim()};
+ // Never search for a private address or a shared URL as a project identifier.
+ // Dropping part of a reference could silently broaden it to another project.
+ if(terms.some(term=>maskReportText(term)!==term))throw new Error('Utilisez un nom ou un code de projet sans lien ni coordonnées personnelles.');
+ return {project,terms,...(otherTerms.length?{otherTerms}:{}),start,end,intervention:maskReportText((raw.intervention as string).trim())};
 }
 
 const contextualScore={folder:55,attachment:54,conversation:44,correspondents:32};

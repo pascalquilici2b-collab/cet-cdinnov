@@ -53,7 +53,8 @@ def test_custom_period_quote_object_order_forfait_and_invoice_no_return_email():
             assert text.index('DESTINATAIRE')<text.index(d['title'])<text.index('Période concernée')
             assert 'retour@example.test' in text
         else:
-            assert d['title'] not in text and 'retour@example.test' not in text
+            assert 'Objet du document' in text and d['title'] in text
+            assert 'retour@example.test' not in text
             assert 'N° : BC-TEST' in text
     # No references other than the quote subject: no zero-row ReportLab table.
     d,t=fixture('quote');d['references']={k:'' for k in d['references']};assert d['title'] in pdf_text(render_document(d,t))

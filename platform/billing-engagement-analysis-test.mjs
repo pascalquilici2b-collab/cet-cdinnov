@@ -106,6 +106,17 @@ test('long readings are fully parsed without truncation, model call or budget mu
  const result=await endpoint('Texte sans champ.\n'.repeat(1400)+frenchOrder);assert.equal(result.status,200);assert.deepEqual(result.fields,frenchFields);assert.equal(result.calls,0);assert.equal(result.reservations,0);
 });
 
+test('a trailing prose sentence does not become part of a purchase reference or veto the exact model quote',async()=>{
+ const text='Bon BC-TEST.02. Document fictif pour validation.';
+ const facts=[fact('reference','BC-TEST.02','Bon BC-TEST.02.')];
+ for(const options of [{facts},{partial:true}]){
+  assert.equal((await endpoint(text,options)).fields.reference,'BC-TEST.02');
+  assert.equal((await endpoint(text+'\nBon BC-DIFFERENT',options)).fields.reference,undefined);
+  assert.equal((await endpoint(text+' [incertain]',options)).fields.reference,undefined);
+ }
+ assert.equal((await endpoint('Bon BC-TEST.02. Bon BC-DIFFERENT',{facts})).fields.reference,undefined);
+});
+
 test('valid model fields are supplemented, while model/source disagreement and raw ambiguity veto the field',async()=>{
  const result=await endpoint(frenchOrder,{facts:[fact('date','2026-12-04','Date de commande : 04/12/2026')]});assert.deepEqual(result.fields,frenchFields);assert.equal(result.calls,1);
  const conflict=frenchOrder+'\nN° de commande : BC-AUTRE-044\nTotal HT : 999,00 EUR\nDate de commande : 05/12/2026';

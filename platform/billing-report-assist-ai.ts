@@ -6,6 +6,7 @@ import {OCR_MODELS} from './document-ocr-domain.mjs';
 import {hasConflictingReportProject,normalizeReportIdentity,projectReference,reportDateValid,reportDatesInText,reportSubjectHasWorkTopic,sourceInReportScope,validateReportSearchScope} from './billing-report-scope';
 import {ownsReportAction,reportBusinessLines,reportEvidenceCandidates,reportProofContext,reportSourceFraming} from './billing-report-evidence';
 import {reportDraftLeads} from './billing-report-leads';
+import {hasMaskedReportText,maskReportText} from './billing-report-privacy';
 
 const MODEL='@cf/google/gemma-4-26b-a4b-it';
 const OUTPUT_TOKENS=2000;
@@ -60,6 +61,7 @@ const neutral=new Set(('a au aux avec ce ces d de des du en et la le les l pour 
 const activities:Record<string,RegExp>={preparation:/\bprepare(?:e|es|s)?\b/,transmission:/\btransmis(?:e|es)?\b/,depot:/\bdepose(?:e|es|s)?\b/,finalisation:/\bfinalise(?:e|es|s)?\b/,redaction:/\bredige(?:e|es|s)?\b/,verification:/\bverifie(?:e|es|s)?\b/,validation:/\bvalide(?:e|es|s)?\b/,controle:/\bcontrole(?:e|es|s)?\b/,actualisation:/\b(?:actualise(?:e|es|s)?|mis a jour)\b/,organisation:/\borganise(?:e|es|s)?\b/,animation:/\banime(?:e|es|s)?\b/,realisation:/\b(?:realise|effectue)(?:e|es|s)?\b/,production:/\bproduit(?:e|es|s)?\b/,consolidation:/\bconsolide(?:e|es|s)?\b/,coordination:/\bcoordonne(?:e|es|s)?\b/,echanges:/\bechange(?:e|es|s)?\b/,suivi:/\bsuivi(?:e|es|s)?\b/};
 Object.assign(activities,{saisie:/\bsaisi(?:e|es|s)?\b/,renseignement:/\brenseigne(?:e|es|s)?\b/,regularisation:/\bregularise(?:e|es|s)?\b/,formalisation:/\bformalise(?:e|es|s)?\b/,traitement:/\btraite(?:e|es|s)?\b/,transmission:/\b(?:transmis(?:e|es)?|transmets|transmettons)\b/});
 function professional(text:string,scope:ReportSearchScope,canonical:boolean){
+ if(hasMaskedReportText(text)||maskReportText(text)!==text)return false;
  if(/[\r\n`<>]|https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(text)||/\b(?:bonjour|bonsoir|salut|cordialement|madame|monsieur|password|secret|token|jeton|iban|bic|nir)\b|mot de passe|cle (?:d )?api|api key|code d acces|securite sociale/.test(normalizeReportIdentity(text))||/\b\d{1,4}\s+(?:rue|avenue|boulevard|chemin|route)\b/i.test(text)||/(?:\+33|0)[ .-]?[1-9](?:[ .-]?\d{2}){4}\b|\+\d[\d ().-]{7,}\d|\b00[1-9]\d[\d ().-]{6,}\d\b/.test(text))return false;
  // Canonical business labels consist of fixed vocabulary, a numbered
  // deliverable or an explicitly dated committee and its stated venue.
@@ -101,8 +103,11 @@ export function reportSuggestionInput(value:unknown):{scope:ReportSearchScope;so
    if(!reference||normalizeReportIdentity(reference)!==normalizeReportIdentity(evidence.reference)||hasConflictingReportProject(scope,evidence.reference))return fail(422,'Référence indirecte du projet invalide.');
    projectEvidence={kind:evidence.kind as NonNullable<ReportSource['projectEvidence']>['kind'],reference};
   }
+  if(maskReportText(id)!==id)return fail(422,'Identifiant d’extrait invalide.');
   ids.add(id);total+=text.length;if(total>60000)return fail(413,'Les extraits sont trop longs. Sélectionnez moins de sources.');
-  return {id,kind,title,text,date,...(direction?{direction}:{} ),...(projectEvidence?{projectEvidence}:{})};
+  // Repeat at the provider boundary for older clients. Quotes are checked
+  // against exactly the same masked text that the model receives.
+  return {id,kind,title:maskReportText(title),text:maskReportText(text),date,...(direction?{direction}:{} ),...(projectEvidence?{projectEvidence}:{})};
  });
  return {scope,sources:sources.filter(source=>(source.text.trim().length>=10||reportSubjectHasWorkTopic(source.title))&&sourceInReportScope(scope,source)&&!injected(source.text+'\n'+source.title)&&!reportSourceFraming(source.text))};
 }
@@ -141,8 +146,11 @@ export function decodeReportSuggestions(output:unknown,scope:ReportSearchScope,s
   const advisory=canonical||reformulatedActivity(text,provenQuotes,scope);
   if(!supported&&!advisory)continue;
   const normalized=normalizeReportIdentity(text);if(seen.has(normalized))continue;
-  const indirect=sourceIds.some(id=>!!known.get(id)?.projectEvidence);
-  seen.add(normalized);result.push({text:text.trim(),sourceIds:sourceIds as string[],confirmed:confirmed&&supported&&!indirect});
+  const manual=sourceIds.some(id=>{
+   const source=known.get(id)!;
+   return source.projectEvidence||hasMaskedReportText(source.text)||hasMaskedReportText(source.title);
+  });
+  seen.add(normalized);result.push({text:text.trim(),sourceIds:sourceIds as string[],confirmed:confirmed&&supported&&!manual});
   if(result.length===6)break;
  }
  return result;

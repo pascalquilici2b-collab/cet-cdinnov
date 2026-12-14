@@ -1,3 +1,9 @@
+# Tamponnage et confidentialité des pièces au 14 décembre 2026
+
+Le moteur documentaire conserve les montants d’origine pour calculer et vérifier les imputations. Pour identifier une pièce, le Worker exclut des extraits de texte les lignes de contrôle financier sans identifiant utile. Dans les lignes mixtes, il masque les montants reconnus, les adresses électroniques et les numéros de téléphone français reconnus. Le même filtre s’applique aux cellules de texte qui servent à comprendre la disposition des tableaux de paiement. Les citations proposées doivent provenir des fragments effectivement transmis et ne peuvent pas reprendre un marqueur de masquage.
+
+Les éléments nécessaires au rapprochement, dont le nom, le matricule, la période ou la référence du fournisseur, peuvent être transmis à Workers AI. Le filtrage du texte ne garantit pas l’anonymat. Quand le pont OCR visuel est activé, la transcription des scans constitue une étape distincte. Les pages qui nécessitent cette lecture peuvent être transmises sous forme d’image à Workers AI avant le filtrage des extraits.
+
 # Tamponnage — mise à jour du 27 octobre 2026
 
 - Consultation de tous les lots non expirés par les comptes ayant accès au module ; modifications réservées au créateur et aux administrateurs. Originaux et résultats restent servis par les routes authentifiées, sans URL publique de stockage.

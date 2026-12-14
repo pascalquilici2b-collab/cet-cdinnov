@@ -1,4 +1,5 @@
 import type {ReportSearchScope} from '../billing-report-assist';
+import {maskReportText} from '../billing-report-privacy';
 import {hasConflictingReportProject,projectReference,reportActivityScore,reportProjectPassages,validateReportSearchScope} from '../billing-report-scope';
 
 export const REPORT_ATTACHMENT_LIMITS={listings:10,metadata:30,perMessage:3,files:8,fileBytes:5*1024*1024,bytes:20*1024*1024,text:40000,documentText:500000,excerpt:4000,addresses:20} as const;
@@ -20,7 +21,7 @@ export interface ReportAttachmentOptions {
 type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean,options:{reportText:boolean})=>Promise<{text:string;complete:boolean;warnings:string[]}>};
 const externalLinks=/\b(?:https?:\/\/|ftp:\/\/|file:\/\/|www\.)[^\s<>"']+/gi;
 const emails=/[\p{L}\p{M}\p{N}_.+%-]+@[\p{L}\p{M}\p{N}.-]+\.[\p{L}\p{N}-]{2,}/gu;
-const masked=(value:string)=>value.replace(externalLinks,'[lien masqué]').replace(emails,'[adresse masquée]');
+const masked=(value:string)=>maskReportText(value.replace(externalLinks,'[lien masqué]').replace(emails,'[adresse masquée]'));
 function contacts(value:string){
  const result:string[]=[],seen=new Set<string>();
  for(const match of value.replace(externalLinks,'').matchAll(emails)){

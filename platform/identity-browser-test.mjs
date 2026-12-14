@@ -23,7 +23,9 @@ const boot=`state={...freshState(),...${JSON.stringify(fixture)}};cloudEnabled=(
 const assetRoot=process.env.FRONTEND_ARTIFACT?resolve(process.env.FRONTEND_ARTIFACT):root;
 const frontend=process.env.FRONTEND_ARTIFACT?(await import(pathToFileURL(join(assetRoot,'_worker.js')).href)).default:null;
 const assets=frontend?new Map():await sessionTestAssets(root);
-const html=(assets.get('/index.html')||await readFile(join(assetRoot,'index.html'),'utf8')).replace(/const CLOUD_ENDPOINT\s*=\s*['"][^'"]+['"]/,'const CLOUD_ENDPOINT=location.origin').replace('\nbootAuth();','\n'+boot);assert.ok(html.includes(boot));
+// The signed script in a compiled release must be served byte-for-byte.
+const html=frontend?await readFile(join(assetRoot,'index.html'),'utf8'):assets.get('/index.html').replace(/const CLOUD_ENDPOINT\s*=\s*['"][^'"]+['"]/,'const CLOUD_ENDPOINT=location.origin').replace('\nbootAuth();','\n'+boot);
+if(!frontend)assert.ok(html.includes(boot));
 const requests=[],errors=[],blocked=[],mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
 let holdVerify=null,verifyReached=null;
 const server=createServer(async(req,res)=>{try{
@@ -66,6 +68,34 @@ try {
   const visibility=await page.evaluate(async()=>({cookie:document.cookie,local:JSON.stringify(localStorage),session:JSON.stringify(sessionStorage),header:(await fetch('/api/v1/session')).headers.get('set-cookie')}));
   assert.equal(visibility.cookie.includes('__Host-cdi_session'),false);assert.equal(visibility.header,null);
   assert.equal(visibility.local.includes(capturedCookie.value),false);assert.equal(visibility.session.includes(capturedCookie.value),false);
+  const pending=await page.evaluate(()=>{
+    const snapshot=structuredClone(state);
+    state.params.temporaryNote='synthetic-in-memory-only';
+    save();clearTimeout(cloudTimer);
+    const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);
+    const persisted=[localStorage,sessionStorage].some(storage=>JSON.stringify(storage).includes('synthetic-in-memory-only'));
+    state=snapshot;
+    return {persisted,warned:event.defaultPrevented};
+  });
+  assert.deepEqual(pending,{persisted:false,warned:true});
+  if(frontend){
+    const embedded=await page.evaluate(async()=>{
+      const frame=document.createElement('iframe');
+      const data={apiBase:location.origin,parentOrigin:location.origin,session:'local-test'};
+      const config='<script type="application/json" id="cdi-embed-config">'+JSON.stringify(data)+'</script>';
+      bindBillingFacturxGuard(frame,{nativeDocumentId:'fixture',nativeSeed:{},number:'F-LOCAL-TEST'});
+      const ready=new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+      frame.srcdoc=CDI_FACTURX_DOCUMENT.replace('<!--FACTURX_CONFIG-->',()=>config);
+      document.body.append(frame);await ready;
+      const app=frame.contentWindow,form=frame.contentDocument.querySelector('#invoice-form');
+      let blocked=false;
+      app.message=()=>{blocked=true;};
+      form.dispatchEvent(new Event('submit',{cancelable:true}));
+      const result={configured:app.FACTURX_EMBED_CONFIG?.session===data.session,blocked};
+      frame.remove();return result;
+    });
+    assert.deepEqual(embedded,{configured:true,blocked:true});
+  }
   assert.equal(await page.evaluate(async()=>{const r=await fetch('/api/v1/session',{method:'DELETE'});return r.status;}),403,'A same-site forged mutation without the custom header is refused');
   assert.equal(await page.evaluate(()=>JSON.stringify(state).includes('"hash"')),false);
   page.on('dialog',d=>d.accept());

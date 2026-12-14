@@ -12,7 +12,6 @@ window.CDISession.configure({
   onExpired(session){
     if(!AUTH_USER||session.email!==AUTH_USER||portalLogoutPending)return;
     portalSuspendedUser=AUTH_USER;portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);budgetsTransport.suspend();
-    if(portalClean&&JSON.stringify(state)!==portalClean)portalRemember();
   },
   reconnect:portalReconnect,
   onAccountChange(next){if(AUTH_USER&&AUTH_USER!==next.email){portalForgetUser();portalSuspendedUser=null;}},
@@ -96,7 +95,8 @@ async function portalReconnect(email,password){
   if(access.email!==email)throw new Error('La session utilisateur a changé.');
   if(previous!==email){
     if(!await cloudLoad({discard:true}))throw new Error('Impossible de charger vos données. Réessayez.');unlockApp(email);
-  }else if(access.access&&JSON.stringify(CDIPlatform.accountAccess(access.access,!!access.admin))!==JSON.stringify(accountModules(email))){
+  }else if((typeof access.admin==='boolean'&&access.admin!==isAdmin(email))||
+    (access.access&&JSON.stringify(CDIPlatform.accountAccess(access.access,!!access.admin))!==JSON.stringify(accountModules(email)))){
     // Permissions changed while away: retire retained views before loading the authorised workspace.
     portalForgetUser();AUTH_USER=email;budgetsSession=session;setSession(email);
     if(!await cloudLoad({discard:true}))throw new Error('Impossible de charger vos données. Réessayez.');unlockApp(email);
@@ -160,12 +160,34 @@ async function portalFetch(url,options={}){
   return response;
 }
 async function portalRead(options={}){return (await portalFetch(cloudURL(),options)).json();}
-function portalRemember(){try{localStorage.removeItem(STORE_KEY);if(AUTH_USER)localStorage.setItem(STORE_KEY+':draft:'+AUTH_USER,JSON.stringify(state));}catch{}}
+const portalLegacyEmails={...SAL_EMAIL};
+function portalSetEmployeeAssignments(people,user,matricule){
+  // Replace both lookups together. Stale entries must not drive a personal
+  // editor, a remembered portrait or a leave notification after reassignment.
+  for(const key of Object.keys(AUTH_USER_MAT))delete AUTH_USER_MAT[key];
+  for(const key of Object.keys(SAL_EMAIL))delete SAL_EMAIL[key];
+  const explicit=new Set(people.map(person=>normEmail(person.email)).filter(Boolean));
+  for(const person of people){
+    const id=person.matricule,legacy=portalLegacyEmails[id];
+    const address=normEmail(person.email)||(!explicit.has(legacy)&&legacy);
+    if(typeof id!=='string'||!id||typeof address!=='string'||!address.includes('@'))continue;
+    if(address===user&&matricule!==undefined&&matricule!==id)continue;
+    AUTH_USER_MAT[address]=id;SAL_EMAIL[id]=address;
+  }
+}
+// Unsent edits stay in this tab, including during same-account reauthentication.
+// The server remains the source of truth. Never persist an entire HR workspace
+// in the browser's shared storage while waiting for an acknowledgement.
+window.addEventListener('beforeunload',event=>{
+  if(AUTH_USER&&portalClean&&JSON.stringify(state)!==portalClean){
+    event.preventDefault();event.returnValue='';
+  }
+});
 function save(){
   if(typeof budgetsClientsChanged==='function')budgetsClientsChanged();
   try{if(isAdmin(AUTH_USER))reconcileCetMovements();agendaState.leaves=null;}catch{}
   state.majAt=new Date().toISOString();state.majBy=AUTH_USER||'';
-  portalRemember();renderMajPill();cloudSave();
+  renderMajPill();cloudSave();
 }
 async function cloudLoad(options={}){
   if(!cloudEnabled()){setSync('local','Local');return true;}
@@ -173,13 +195,13 @@ async function cloudLoad(options={}){
   if(portalClean&&JSON.stringify(state)!==portalClean&&!options.discard){setSync('err','Modifications à enregistrer');return false;}
   setSync('busy','Chargement…');
   try{
-    const previousAccess=JSON.stringify(accountModules(user)),wasAdmin=isAdmin(user),data=await portalRead();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
+    const previousAccess=JSON.stringify(accountModules(user)),wasAdmin=isAdmin(user),previousEmployee=AUTH_USER_MAT[user],data=await portalRead();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
-    for(const person of state.salaries)if(person.email)AUTH_USER_MAT[normEmail(person.email)]=person.matricule;
+    portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
     portalVersion=data.version;portalClean=JSON.stringify(state);currentYear=Number(state.params.anneeSuivi)||currentYear;
     await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     setSync('ok','Synchronisé');
-    if(document.body.classList.contains('authed')&&(wasAdmin!==isAdmin(user)||previousAccess!==JSON.stringify(accountModules(user)))){
+    if(document.body.classList.contains('authed')&&(wasAdmin!==isAdmin(user)||previousEmployee!==AUTH_USER_MAT[user]||previousAccess!==JSON.stringify(accountModules(user)))){
       dashboardForget();financeForget();billingForget();stampingForget();rhForget();missionLettersForget();personnelForget();marchesForget();agendaForget();budgetsForget();facturxForgetAuth();closeModal();nfDraft=null;
       currentView=firstAllowedView();unlockApp(user);
     }else render();
@@ -203,7 +225,7 @@ async function cloudPush(){
       }
       try{localStorage.removeItem(STORE_KEY+':draft:'+user);}catch{}
       if(AUTH_USER===user)setSync('ok','Synchronisé');return true;
-    }catch(e){if(AUTH_USER===user&&portalEpoch===epoch){portalRemember();setSync('err',e.status===409?'Conflit : copie locale conservée':'Non enregistré');toast(e.message);}return false;}
+    }catch(e){if(AUTH_USER===user&&portalEpoch===epoch){setSync('err',e.status===409?'Conflit · saisie conservée dans cet onglet':'Non enregistré · gardez cet onglet ouvert');toast(e.message);}return false;}
   })();portalSending=pending;
   try{return await pending;}finally{if(portalSending===pending)portalSending=null;}
 }
@@ -251,6 +273,7 @@ async function toU8Async(src){if(!src)return new Uint8Array();if(String(src).sta
 async function toDataURLAsync(src){if(!src)return null;if(String(src).startsWith('data:'))return src;const r=await privateFileFetch(src);if(!r.ok)throw new Error('Lecture du fichier impossible.');return fileToDataURL(await r.blob());}
 function portalClear(){
   portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);portalVersion=0;portalClean='';portalSending=null;
+  portalSetEmployeeAssignments([]);
   for(const url of portalBlobs.values())URL.revokeObjectURL(url);portalBlobs.clear();
   try{localStorage.removeItem(STORE_KEY);}catch{}state=freshState();
 }
@@ -262,7 +285,7 @@ function authRecentAccount(){
 function authRecentInitials(account){return (account.name||account.email.split('@')[0]).split(/[\s._-]+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('fr-FR');}
 async function portalRememberAccount(email){
   email=normEmail(email);if(AUTH_USER!==email)return;
-  const epoch=portalEpoch,person=(state.salaries||[]).find(p=>normEmail(p.email||'')===email||AUTH_USER_MAT[email]&&p.matricule===AUTH_USER_MAT[email]);
+  const epoch=portalEpoch,person=(state.salaries||[]).find(p=>AUTH_USER_MAT[email]&&p.matricule===AUTH_USER_MAT[email]);
   const name=(person?[person.prenom,person.nom].filter(Boolean).join(' '):state.auth?.accounts?.[email]?.name)||email;
   const account={email,name:String(name).slice(0,180),photo:''};
   const persist=()=>{if(AUTH_USER===email&&portalEpoch===epoch)try{localStorage.setItem('cdi-last-account-v1',JSON.stringify(account));}catch{}};

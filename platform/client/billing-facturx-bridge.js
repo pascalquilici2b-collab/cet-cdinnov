@@ -28,15 +28,17 @@ async function billingOpenFacturX(document,seed){
   save();
   await openFacturX('billing:'+document.id);
 }
-function billingFacturxGuardScript(record){
-  if(!record.nativeDocumentId)return '';
-  const bound={nativeSeed:record.nativeSeed,number:record.number,dateFacture:record.dateFacture,ht:record.ht,ttc:record.ttc};
-  const attach=function(bound){
-    document.querySelector('#invoice-form').addEventListener('submit',event=>{
-      if(billingFacturxMatchesSnapshot(invoiceData(),bound))return;
+function bindBillingFacturxGuard(frame,record){
+  if(!record.nativeDocumentId)return;
+  const bound=structuredClone({nativeSeed:record.nativeSeed,number:record.number,dateFacture:record.dateFacture,ht:record.ht,ttc:record.ttc});
+  // Keep the invoice in memory. The converter needs neither generated code nor a copy of the record in srcdoc.
+  frame.addEventListener('load',()=>{
+    const converter=frame.contentWindow;
+    if(!converter||converter.location.href!=='about:srcdoc')return;
+    converter.document.querySelector('#invoice-form').addEventListener('submit',event=>{
+      if(billingFacturxMatchesSnapshot(converter.invoiceData(),bound))return;
       event.preventDefault();event.stopImmediatePropagation();
-      message('Les prestations, le numéro, la date et les montants doivent rester identiques au PDF finalisé. Vous pouvez compléter les coordonnées électroniques.',true);
+      converter.message('Les prestations, le numéro, la date et les montants doivent rester identiques au PDF finalisé. Vous pouvez compléter les coordonnées électroniques.',true);
     },true);
-  };
-  return '<script>'+facturxMatchesRecord.toString()+'\n'+billingFacturxMatchesSnapshot.toString()+'\n('+attach.toString()+')('+JSON.stringify(bound).replace(/</g,'\\u003c')+');<\/script>';
+  });
 }

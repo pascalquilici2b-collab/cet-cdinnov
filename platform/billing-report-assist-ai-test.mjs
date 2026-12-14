@@ -182,6 +182,24 @@ test('indirect evidence cannot hide another project, a mismatched reference, out
  assert.deepEqual(decodeReportSuggestions({response:{suggestions:[claim('Transmission du dossier CRF',wrongAction)]}},target,[wrongAction]),[]);
 });
 
+test('the Worker independently minimizes old browser excerpts before provider access and checks the masked evidence',async()=>{
+ const title='ASTER · dossier — écriture@example.test';
+ const work='Dossier CRF transmis.';
+ const secret=['https://example.test/PRIVATE-LINK?sig=PRIVATE-KEY','FR00 0000 0000 0000 0000 0000 000','1 00 01 2A 000 000 00','+33 (0)6 00 00 00 00','+39 333 000 0000','Mot de passe : PRIVATE-PASSWORD'];
+ const source={...file,title,text:[work,'RP.2 · COPIL du 15/10/2026 · AST-42 · 12 345,67 €',...secret].join('\n')};
+ const output={response:{suggestions:[claim(work,source,{evidence:[{sourceId:source.id,quote:work}]})]}};
+ const result=await endpoint({scope:{...scope,intervention:'Dossier PRIVATE-HINT@example.test'},sources:[source]},{output});
+ assert.equal(result.response.status,200);assert.equal(result.calls.length,1);
+ const sent=JSON.parse(result.calls[0].input.messages[1].content);
+ assert.doesNotMatch(JSON.stringify([sent,result.records,result.response]),/PRIVATE-|example\.test|FR00|2A 000|33 \(0\)|39 333/);
+ assert.ok(sent.sources[0].text.includes('RP.2 · COPIL du 15/10/2026 · AST-42 · 12 345,67 €'));
+ assert.deepEqual(result.response.suggestions,[{text:work,sourceIds:[file.id],confirmed:false}]);
+ for(const value of [{scope:{...scope,terms:['PRIVATE-TERM@example.test']},sources:[source]},{scope,sources:[{...source,id:'PRIVATE-ID@example.test'}]}]){
+  const blocked=await endpoint(value);
+  assert.equal(blocked.response.status,422);assert.equal(blocked.calls.length,0);assert.doesNotMatch(JSON.stringify(blocked.response),/PRIVATE-/);
+ }
+});
+
 test('model sees only canonical context and selected project, never rival terms or private mailbox metadata',async()=>{
  const source={...file,title:'Suivi administratif',text:'Dossier CRF transmis.',sender:'PRIVATE-SENDER',sentAt:'PRIVATE-TIMESTAMP',projectEvidence:{kind:'attachment',reference:'aster'}};
  const target={...scope,otherTerms:['PRIVATE-RIVAL-PROJECT']},result=await endpoint({scope:target,sources:[source]},{output:{response:{suggestions:[claim(undefined,source)]}}});

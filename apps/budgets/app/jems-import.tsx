@@ -1,6 +1,6 @@
 "use client";
 import { useState, type Dispatch, type SetStateAction } from "react";
-import * as XLSX from "xlsx";
+import { readJemsSheets } from "@/lib/jems-sheets";
 import { FileSpreadsheet, AlertTriangle, Check, List, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,7 +30,7 @@ export default function JemsImport({open,onOpenChange,project,workspace:ws,setWo
     setBusy(true);setError("");setBudget(null);setPartnerId("");setFile(input.name);setReplaceManual(false);setTextsOnly(false);
     try{
       if(input.size>10*1024*1024)throw new Error("Le fichier dépasse 10 Mo.");
-      const result=readJemsWorkbook(XLSX.read(await input.arrayBuffer(),{type:"array"}));
+      const result=readJemsWorkbook(readJemsSheets(await input.arrayBuffer(),"budget"));
       setBudget(result);
       const client=ws.clients.find(c=>c.id===project?.clientId);
       const match=result.partners.find(p=>project?.jems?.partnerId===p.id||!!client&&(normalize(p.name)===normalize(client.name)||normalize(p.abbreviation)===normalize(client.name)));

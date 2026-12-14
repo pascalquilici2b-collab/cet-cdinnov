@@ -1,18 +1,19 @@
 import {profileAliases,type ReportDirectoryProfile as Profile} from './billing-report-microsoft-profile';
-import {PublicClientApplication} from '@azure/msal-browser';
+import {microsoftSession} from './billing-report-microsoft-session';
 import type {AccountInfo,AuthenticationResult} from '@azure/msal-browser';
 import type {BillingTransport} from '../billing-contracts';
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
 import {validateReportSearchScope,sourceInReportScope,normalizeReportIdentity,projectReference,reportProjectPassages,isReportStatement,hasConflictingReportProject,reportActivityScore,reportSubjectHasWorkTopic} from '../billing-report-scope';
 import {readReportAttachments,createReportAttachmentBudget,REPORT_ATTACHMENT_LIMITS,REPORT_ATTACHMENT_LIMIT_WARNING} from './billing-report-attachments';
+import {maskReportText} from '../billing-report-privacy';
 import type {ReportAttachmentMetadata} from './billing-report-attachments';
 import {outlookConfig,outlookReportScopes} from '../microsoft-outlook-config';
 import {billingToday} from '../billing-quote-domain';
 
-/** This client never shares the sending flow's sessionStorage cache. Microsoft
+/** This client never shares the sending flow's in-memory cache. Microsoft
  * may include previously consented scopes for this app in a token; regardless,
  * only GET /me is implemented here and no token leaves this module. */
-const client=new PublicClientApplication({auth:{clientId:outlookConfig.clientId,authority:'https://login.microsoftonline.com/'+outlookConfig.tenantId,redirectUri:outlookConfig.redirectUri},cache:{cacheLocation:'memoryStorage'},system:{popupBridgeTimeout:600000,loggerOptions:{loggerCallback:()=>{},piiLoggingEnabled:false}}});
+const ms=microsoftSession(()=>{states=new WeakMap();sessionFlights=new WeakMap();});
 export const REPORT_OUTLOOK_LIMITS={pagesPerStream:4,pageSize:25,bodies:40,text:4000,folderPages:12,folders:200,projectFolders:8,metadataPages:20,folderMessagePages:8,periodPages:4};
 /** Observed work only: total is known after selecting the bounded body batch.
  * No mailbox identity, message metadata or content is passed to the observer. */
@@ -26,11 +27,9 @@ interface State {email:string;revision:number;connection?:Connection;}
 interface Address {emailAddress?:{address?:string;name?:string};}
 interface Message {id:string;subject?:string;parentFolderId?:string;isDraft?:boolean;receivedDateTime?:string;sentDateTime?:string;conversationId?:string;hasAttachments?:boolean;from?:Address;sender?:Address;toRecipients?:Address[];ccRecipients?:Address[];body?:{contentType?:string;content?:string};uniqueBody?:{contentType?:string;content?:string};}
 interface Folder {id:string;displayName?:string;childFolderCount?:number;}
-const states=new WeakMap<Transport,State>();
-const sessionFlights=new WeakMap<Transport,{state:State;revision:number;promise:ReturnType<Transport['session']>}>();
+let states=new WeakMap<Transport,State>();
+let sessionFlights=new WeakMap<Transport,{state:State;revision:number;promise:ReturnType<Transport['session']>}>();
 const normalize=(value:string)=>value.trim().toLowerCase();
-let initializing:Promise<void>|undefined,initialized=false;
-const initialize=()=>initializing||=(client.initialize().then(()=>{initialized=true;}));
 const changed=()=>Object.assign(new Error('La session CDInnov ou le compte Outlook a changé. Reconnectez votre propre compte.'),{code:'REPORT_SESSION_CHANGED'});
 const sessionFailure=(error:unknown)=>error&&typeof error==='object'&&('code' in error&&error.code==='REPORT_SESSION_CHANGED'||'status' in error&&[401,403].includes(error.status as number));
 const statusOf=(error:unknown)=>error&&typeof error==='object'&&'status'in error&&typeof error.status==='number'?error.status:undefined;
@@ -87,18 +86,21 @@ async function identity(transport:Transport,state:State,revision:number,result:A
  return {account,profileId:profile.id,email:normalize(profile.mail||profile.userPrincipalName||state.email),aliases};
 }
 export async function reportOutlookConnection(transport:Transport):Promise<{email:string}|null>{
- const [,session]=await Promise.all([initialize(),transport.session()]),email=normalize(session.email);let state=states.get(transport);
- if(!state||state.email!==email){if(state){state.revision++;if(state.connection)await client.clearCache({account:state.connection.account});}state={email,revision:0};states.set(transport,state);}
+ const {signal,client}=ms;
+ const [,session]=await Promise.all([ms.initialize(),transport.session()]),email=normalize(session.email);signal.throwIfAborted();let state=states.get(transport);
+ if(!state||state.email!==email){if(state){state.revision++;if(state.connection)await client.clearCache({account:state.connection.account});}signal.throwIfAborted();state={email,revision:0};states.set(transport,state);}
  return state.connection?{email:state.connection.email}:null;
 }
 export async function connectReportOutlook(transport:Transport):Promise<{email:string}>{
  // Modal opening prepares MSAL/session. In the normal click path there is no
  // asynchronous operation before loginPopup, preserving browser activation.
- if(!initialized||!states.has(transport))await reportOutlookConnection(transport);
+ const {signal,client}=ms;
+ if(!states.has(transport))await reportOutlookConnection(transport);
+ signal.throwIfAborted();
  const state=states.get(transport)!,revision=++state.revision,previous=state.connection;let result:AuthenticationResult|undefined;
  try{
   result=await client.loginPopup({scopes:[...outlookReportScopes],loginHint:state.email,prompt:'select_account'});
-  const connection=await identity(transport,state,revision,result,AbortSignal.timeout(45000));state.connection=connection;return {email:connection.email};
+  const connection=await identity(transport,state,revision,result,AbortSignal.any([signal,AbortSignal.timeout(45000)]));signal.throwIfAborted();state.connection=connection;return {email:connection.email};
  }catch(error){
   await guard(transport,state,revision,AbortSignal.timeout(15000));state.connection=previous;
   if(result?.account&&result.account.homeAccountId!==previous?.account.homeAccountId)await client.clearCache({account:result.account});
@@ -107,7 +109,7 @@ export async function connectReportOutlook(transport:Transport):Promise<{email:s
 }
 export async function disconnectReportOutlook(transport:Transport):Promise<void>{
  const state=states.get(transport);if(!state)return;const account=state.connection?.account;state.revision++;state.connection=undefined;
- if(account)await client.clearCache({account});
+ if(account)await ms.client.clearCache({account});
 }
 const linkPattern=/\b(?:https?:\/\/|ftp:\/\/|file:\/\/|www\.)[^\s<>"«»“”]+/gi;
 const fileType=/\.(?:pdf|docx|xlsx|csv|txt)$/i;
@@ -157,7 +159,7 @@ function messageText(message:Message,links:LinkNames){
   if(/^(?:de|from)\s*:/i.test(line)&&rows.slice(i+1,i+5).some(row=>/^(?:envoyé|sent|à|to|objet|subject)\s*:/i.test(row.trim())))break;
   if(!/^>/.test(line))out.push(rows[i]);
  }
- return out.join('\n').trim().slice(0,REPORT_OUTLOOK_LIMITS.text);
+ return maskReportText(out.join('\n').trim()).slice(0,REPORT_OUTLOOK_LIMITS.text);
 }
 const instant=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():'';
 const localDay=(value:unknown)=>{const stamp=instant(value);return stamp?billingToday(new Date(stamp)):'';};
@@ -226,7 +228,9 @@ async function sourceId(owner:string,id:string){const bytes=await crypto.subtle.
  * Limits are explicit: two date-filtered streams, four pages each, forty bodies.
  */
 export async function searchReportOutlook(transport:Transport,input:ReportSearchScope,callerSignal?:AbortSignal,onProgress?:(progress:ReportOutlookProgress)=>void,onWarning?:(message:string)=>void):Promise<ReportSource[]>{
- const scope=validateReportSearchScope(input),deadline=AbortSignal.timeout(60000),signal=callerSignal?AbortSignal.any([callerSignal,deadline]):deadline;
+ const {client,signal:lifetime}=ms;
+ const finalSignal=callerSignal?AbortSignal.any([callerSignal,lifetime]):lifetime;
+ const scope=validateReportSearchScope(input),deadline=AbortSignal.timeout(60000),signal=AbortSignal.any([finalSignal,deadline]);
  let pages=0,metadataRequests=0,readCount=0,sourceCount=0,total:number|undefined;
  const progress=(phase:ReportOutlookProgress['phase'],candidates=0,stream?:'received'|'sent')=>{
   signal.throwIfAborted();
@@ -273,7 +277,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   if(metadataOnly&&unavailable.has(message.id))return;
   const discard=()=>{if(!metadataOnly)unavailable.add(message.id);const index=records.findIndex(record=>record.message.id===message.id);if(index>=0)records.splice(index,1);};
   if(!eligible(message)){discard();return;}
-  const kind=direction(message),stamp=instant(kind==='sent'?message.sentDateTime:message.receivedDateTime),title=plain(message.subject||'Message Outlook',false,links).slice(0,300),date=stamp?billingToday(new Date(stamp)):'';
+  const kind=direction(message),stamp=instant(kind==='sent'?message.sentDateTime:message.receivedDateTime),title=maskReportText(plain(message.subject||'Message Outlook',false,links)).slice(0,300),date=stamp?billingToday(new Date(stamp)):'';
   if(!date||date<scope.start||date>scope.end||isReportStatement(title,text)){discard();return;}
   let ambiguous=hasConflictingReportProject(scope,title+'\n'+text);
   const direct=projectReference(scope,title+'\n'+text);
@@ -413,7 +417,6 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  }
  // Collection has its own deadline. Finalization must use the normal session
  // transport timeout, not a five-second timer or an almost-expired Graph signal.
- const finalSignal=callerSignal||new AbortController().signal;
  finalSignal.throwIfAborted();if(states.get(transport)!==state||state.revision!==revision)throw changed();
  const conversations=new Map<string,string>(),pairs=new Map<string,{reference:string;messages:Set<string>}>();
  const documentAddresses=(values:string[])=>externalAddresses(values.map(address=>({emailAddress:{address}})),owner);

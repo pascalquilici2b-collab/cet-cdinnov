@@ -11,7 +11,7 @@ import {defaultBillingEmail} from './billing-email-default.ts';
 import {outlookMessage} from './billing-outlook-message.ts';
 import {billingDisplayState} from './billing-display-state.ts';
 
-test('accepted quote → private engagement → one invoice; document snapshots stay immutable',async()=>{
+test('accepted quote → private engagement → one invoice per request ID; document snapshots stay immutable',async()=>{
  const ctx=await testEnvironment();try{
   await migrateBilling(ctx.db);const token=(await ctx.login(users[0])).cookie,{call,create,send,input}=await quoteFixtureTools(ctx,token);
   let q=await create(quoteFixture());const original=q.data,pdf=samplePDF(),conversion=randomUUID();
@@ -23,10 +23,30 @@ test('accepted quote → private engagement → one invoice; document snapshots 
   assert.equal((await upload('malformed')).status,422);assert.equal((await upload(pdf,{'If-Match':'99'})).status,409);
   let result=await upload();assert.equal(result.status,201,await result.clone().text());q=await result.json();assert.equal(q.quote.engagement.filename,'Devis signé.pdf');assert.deepEqual(q.data,original);
   assert.equal((await upload()).status,200);assert.equal((await upload(Buffer.concat([pdf,Buffer.from('changed')]))).status,409);
-  assert.deepEqual(Buffer.from(await(await call('/documents/'+q.id+'/engagement')).arrayBuffer()),pdf);
+  const download=(headers={})=>call('/documents/'+q.id+'/engagement','GET',undefined,headers);
+  assert.equal((await download({Cookie:''})).status,401);
+  assert.equal((await download({Cookie:(await ctx.login(users[1])).cookie})).status,403);
+  const valid=await download();assert.equal(valid.status,200);
+  assert.equal(valid.headers.get('Cache-Control'),'no-store');assert.equal(valid.headers.get('X-Content-Type-Options'),'nosniff');
+  assert.match(valid.headers.get('Content-Disposition'),/^attachment;/);assert.match(valid.headers.get('Content-Security-Policy'),/sandbox/);
+  assert.deepEqual(Buffer.from(await valid.arrayBuffer()),pdf);
+  // The original storage format uses the quote ID and digest, with only the MIME in R2.
+  const bucket=await ctx.worker.getR2Bucket('CET_FILES'),key='billing/engagements/'+q.id+'/'+createHash('sha256').update(pdf).digest('hex');
+  const store=(bytes,contentType='application/pdf')=>bucket.put(key,bytes,{httpMetadata:{contentType}});
+  const changed=Buffer.from(pdf);changed[30]^=1;
+  for(const replace of [()=>store(changed),()=>store(pdf.subarray(0,20)),()=>store(pdf,'text/plain'),()=>bucket.delete(key)]){
+   await replace();const unavailable=await download();assert.equal(unavailable.status,503);
+   assert.equal(unavailable.headers.has('Content-Disposition'),false);assert.match(unavailable.headers.get('Content-Type'),/^application\/json/);
+   assert.doesNotMatch(await unavailable.text(),/billing\/engagements|Synthetic quote|%PDF/);
+  }
+  await store(pdf);assert.deepEqual(Buffer.from(await(await download()).arrayBuffer()),pdf);
   result=await convert();assert.equal(result.status,201,await result.clone().text());const invoice=await result.json();assert.equal(invoice.sourceDocumentId,q.id);assert.equal(invoice.data.references.quoteNumber,q.issuance.number);
-  assert.equal((await convert()).status,200);assert.equal((await call('/documents/'+q.id+'/convert','POST',{id:randomUUID()},{'If-Match':String(q.version)})).status,409);
-  assert.deepEqual((await(await call('/documents/'+q.id)).json()).data,original);
+  // Distinct requests can create partial invoices. A retry must reuse the invoice
+  // and a request based on another version must still be rejected.
+  const retry=await convert();assert.equal(retry.status,200);assert.equal((await retry.json()).id,invoice.id);
+  assert.equal((await call('/documents/'+q.id+'/convert','POST',{id:randomUUID()},{'If-Match':String(q.version+1)})).status,409);
+  const saved=await(await call('/documents/'+q.id)).json();
+  assert.deepEqual(saved.quote.invoices.map(i=>i.id),[invoice.id]);assert.deepEqual(saved.data,original);
   const cors=await ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents/'+q.id+'/engagement',{method:'OPTIONS',headers:{'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu'}});assert.match(cors.headers.get('Access-Control-Allow-Headers'),/X-Filename/);
  }finally{await ctx.worker.dispose();}
 });
@@ -65,6 +85,7 @@ test('received order links market and project; consumption survives invoice tras
   const params=new URLSearchParams({kind:'order',reference:'BC-TEST',date:'2026-10-23',amountMinor:'500000',marketId,projectId});
   let r=await ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents/'+q.id+'/engagement?'+params,{method:'PUT',headers:{'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu',Cookie:token,'If-Match':String(q.version),'X-Filename':'BC.pdf','Content-Type':'application/pdf'},body:samplePDF()});assert.equal(r.status,201,await r.clone().text());
   q=await r.json();assert.equal(q.quote.engagement.details.orderId,orderId);
+  assert.deepEqual(Buffer.from(await(await call('/documents/'+q.id+'/engagement')).arrayBuffer()),samplePDF());
   r=await ctx.call('markets/'+marketId,{headers:{Cookie:token}});assert.equal(r.status,200);const market=(await r.json()).market;assert.equal(market.linkedEngagements[0].projectId,projectId);
   let tracking=await(await call('/engagements')).json();assert.equal(tracking.orders.length,1);assert.equal(tracking.markets[0].quotedMinor,225000);assert.equal(tracking.orders[0].files.length,1);
   r=await call('/documents/'+q.id+'/convert','POST',{id:randomUUID()},{'If-Match':String(q.version)});assert.equal(r.status,201,await r.clone().text());let f=await r.json();assert.equal(f.data.references.orderId,orderId);assert.equal(f.data.references.orderReference,'BC-TEST');

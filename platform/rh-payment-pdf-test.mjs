@@ -26,7 +26,7 @@ const server=createServer(async(req,res)=>{const url=new URL(req.url,'http://loc
  if(fontFailure&&path.endsWith('LiberationSans-Regular.ttf')){res.writeHead(503);res.end();return;}
  res.setHeader('Content-Type',path.endsWith('.css')?'text/css':path.endsWith('.ttf')?'font/ttf':'application/javascript');res.end(await readFile(local));
  }catch(e){console.error(e);res.writeHead(500);res.end();}});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({channel:'msedge',headless:true});let checks=0;const evidence={},check=async(name,fn)=>{await fn();checks++;console.log('OK '+name);};
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});let checks=0;const evidence={},check=async(name,fn)=>{await fn();checks++;console.log('OK '+name);};
 try{
  const context=await browser.newContext({viewport:{width:1400,height:1000},locale:'fr-FR'}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await context.route('**/*',r=>r.request().url().startsWith(base+'/')||r.request().url().startsWith('data:')?r.continue():r.abort());page.setDefaultTimeout(30000);
  const pages=page.locator('.rh-a4-pages .rh-a4-page');await page.goto(base);await pages.first().waitFor();await page.waitForFunction(()=>document.querySelectorAll('.rh-a4-pages [data-line-id]').length===81);

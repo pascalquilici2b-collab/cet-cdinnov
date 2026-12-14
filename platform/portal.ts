@@ -3,7 +3,7 @@ import {accountAccess,validAccess} from './access';
 import {createHash,randomBytes} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import type {Environment,Reply,WorkspaceRow} from './contracts';
-import {admins,accountRole,portalAdmin,sessionIdentity} from './identity.ts';
+import {admins,accountRole,employeeDirectory,portalAdmin,sessionIdentity} from './identity.ts';
 import {applyRecordChanges,validateChanges,equalRecordValue} from './record-changes';
 import {saveRecordSource} from './record-writes';
 // The compatibility document keeps all unknown fields. Only explicitly granted fields
@@ -14,8 +14,7 @@ const norm=(s:unknown)=>String(s||'').trim().toLowerCase();
 const object=(v:unknown):v is Document=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const same=equalRecordValue;
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
-const assignments:Record<string,string>={'quilici.pascal@cdinnov.com':'001','pasqualini.david@cdinnov.com':'002','boulanger.albert@cdinnov.com':'003','calendini.matthieu@cdinnov.com':'004','vincenti.paulmichel@cdinnov.com':'005'};
-const employee=(p:Document,email:string)=>p.salaries?.find((s:Document)=>norm(s.email)===email)?.matricule||assignments[email];
+const employee=(p:Document,email:string)=>employeeDirectory(p.salaries).get(email);
 const own=(r:Document,mat:string|undefined)=>!!mat&&r?.matricule===mat;
 const pick=(o:Document,keys:string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]));
 
@@ -51,9 +50,13 @@ export function portalView(p:Document,email:string):Document {
   const accounts=Object.fromEntries(Object.entries(p.auth?.accounts||{}).filter(([key])=>admin||key===email).map(([key,a])=>[key,{...pick(a as Document,['name','created']),role:accountRole(key,a as Document),access:accountAccess((a as Document).access,accountRole(key,a as Document)==='admin')}]));
   const auth={accounts,allowed:admin?p.auth?.allowed||[]:[email],...(admin?{pendingAccess:Object.fromEntries(Object.entries(p.auth?.invitations||{}).map(([key,value])=>[key,accountAccess((value as Document).access)]))}:{})};
   if(admin)return {...p,auth};
+  // Keep the lookup available to expenses and budgets without sharing the
+  // amounts, commercial progress or attachments of the billing record.
+  const codesAffaires=access.facturier?p.codesAffaires||[]:access.notesfrais||access.budgetsprojets?
+    (p.codesAffaires||[]).map((code:Document)=>pick(code,['id','code','code1','code2','label','client'])):[];
   return {params:p.params,types:p.types,salaries:(p.salaries||[]).map((s:Document)=>own(s,mat)&&(access.salaries||access.mouvements||access.agenda)?s:pick(s,['matricule','nom','prenom','email','statut','photo'])),
     mouvements:access.mouvements||access.agenda||access.salaries?(p.mouvements||[]).filter((r:Document)=>own(r,mat)):[],conges:access.agenda?(p.conges||[]).map((r:Document)=>own(r,mat)?r:pick(r,['id','matricule','date','half','type','statut','req'])):[],
-    notesFrais:access.notesfrais?(p.notesFrais||[]).filter((r:Document)=>own(r,mat)):[],codesAffaires:access.facturier||access.notesfrais||access.budgetsprojets?p.codesAffaires||[]:[],factures:access.facturier?p.factures||[]:[],facturxPartyMemory:access.facturier?p.facturxPartyMemory||{seller:[],buyer:[]}:{seller:[],buyer:[]},majAt:p.majAt,majBy:p.majBy,auth};
+    notesFrais:access.notesfrais?(p.notesFrais||[]).filter((r:Document)=>own(r,mat)):[],codesAffaires,factures:access.facturier?p.factures||[]:[],facturxPartyMemory:access.facturier?p.facturxPartyMemory||{seller:[],buyer:[]}:{seller:[],buyer:[]},majAt:p.majAt,majBy:p.majBy,auth};
 }
 
 export async function boundedBody(request:Pick<Request,'body'>,max=1500000):Promise<Uint8Array>{
@@ -168,14 +171,18 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
   // Registration requires a one-time invitation issued by an authenticated admin.
   if(path==='/api/v1/portal/enrol'&&request.method==='POST'){
     const data=await input(request),email=norm(data.email),invite=p.auth?.invitations?.[email];
-    if(!invite||invite.expiresAt<Date.now()||typeof data.token!=='string'||digest(data.token)!==invite.hash)fail(403,'Invitation invalide ou expirée. Demandez un nouveau lien à un administrateur.');
-    if(!/^[a-f0-9]{32}$/.test(data.salt)||!/^[a-f0-9]{64}$/.test(data.hash)||data.iter!==150000||typeof data.name!=='string'||data.name.length>200)fail(400,'Compte invalide.');
-    p.auth.accounts[email]={salt:data.salt,hash:data.hash,iter:data.iter,name:data.name.trim()||email,created:new Date().toISOString(),role:invite.role==='admin'?'admin':'collaborator',access:accountAccess(invite.access)};delete p.auth.invitations[email];
+    if(!invite||p.auth?.accounts?.[email]||!Number.isSafeInteger(invite.expiresAt)||invite.expiresAt<=Date.now()||typeof data.token!=='string'||digest(data.token)!==invite.hash)fail(403,'Invitation invalide ou expirée. Demandez un nouveau lien à un administrateur.');
+    if(typeof data.salt!=='string'||!/^[a-f0-9]{32}$/.test(data.salt)||typeof data.hash!=='string'||!/^[a-f0-9]{64}$/.test(data.hash)||data.iter!==150000||typeof data.name!=='string'||data.name.length>200)fail(400,'Compte invalide.');
+    p.auth.accounts[email]={salt:data.salt,hash:data.hash,iter:data.iter,sessionGeneration:randomBytes(16).toString('hex'),name:data.name.trim()||email,created:new Date().toISOString(),role:invite.role==='admin'?'admin':'collaborator',access:accountAccess(invite.access)};delete p.auth.invitations[email];
     if(!p.auth.allowed.includes(email))p.auth.allowed.push(email);
     await writePortal(env,p,row.version,email);return reply(200,{ok:true});
   }
   const session=await sessionIdentity(request,portalEnvironment(env));if(!session)return reply(401,{error:'Votre connexion CDInnov a expiré. Reconnectez-vous.'});
-  if(path==='/api/v1/portal'&&request.method==='GET')return reply(200,{workspace:portalView(p,session.email),version:row.version});
+  if(path==='/api/v1/portal'&&request.method==='GET')return reply(200,{
+    workspace:portalView(p,session.email),version:row.version,
+    // Keep the caller's derived identity outside the saved business document.
+    employeeMatricule:employee(p,session.email)??null
+  });
   if(path==='/api/v1/portal'&&request.method==='PATCH'){
     // A replacement includes both the old precondition and the new value. Keep
     // existing large inline logos importable without increasing stored document size.
@@ -200,7 +207,9 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     return reply(200,{version:v,majAt:result.majAt,majBy:result.majBy});
   }
   if(!session.admin||!portalAdmin(p,session.email))return reply(403,{error:'Accès réservé à un administrateur.'});
-  if(path==='/api/v1/portal/backup'&&request.method==='GET')return reply(200,p);
+  // Restore preserves the live accounts. Backups therefore only need the
+  // administrative directory already shown in the portal, never sign-in data.
+  if(path==='/api/v1/portal/backup'&&request.method==='GET')return reply(200,portalView(p,session.email));
   if(path==='/api/v1/portal/restore'&&request.method==='PUT'){
     const data=await input(request),expected=version(request);
     const restored={...p,...data,params:{...p.params,...data.params},auth:p.auth};
@@ -241,6 +250,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     }
     if(!['invite','reset'].includes(data.action))fail(400,'Action invalide.');
     if(data.action==='invite'&&p.auth.accounts[email])fail(409,'Ce compte existe déjà.');
+    if(data.action==='reset'&&!p.auth.accounts[email])fail(404,'Seul un compte actif peut être réinitialisé.');
     if(email===session.email&&data.action==='reset')fail(403,'Demandez à un autre administrateur de réinitialiser votre compte.');
     if(data.action==='reset'&&portalAdmin(p,email)&&activeAdmins.length<=1)fail(409,'Conservez au moins un administrateur actif.');
     const token=randomBytes(32).toString('base64url'),expiresAt=Date.now()+24*3600000;

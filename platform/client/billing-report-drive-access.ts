@@ -1,4 +1,5 @@
-import {PublicClientApplication,type AccountInfo,type AuthenticationResult} from '@azure/msal-browser';
+import type {AccountInfo,AuthenticationResult} from '@azure/msal-browser';
+import {microsoftSession} from './billing-report-microsoft-session';
 import type {BillingTransport} from '../billing-contracts';
 import {outlookConfig} from '../microsoft-outlook-config';
 import {profileAliases,type ReportDirectoryProfile} from './billing-report-microsoft-profile';
@@ -6,10 +7,13 @@ import {profileAliases,type ReportDirectoryProfile} from './billing-report-micro
 export type DriveTransport=Pick<BillingTransport,'session'>;
 type Owner={account:AccountInfo;id:string;email:string};
 const scopes=['User.Read','Files.Read'];
-const client=new PublicClientApplication({auth:{clientId:outlookConfig.clientId,authority:'https://login.microsoftonline.com/'+outlookConfig.tenantId,redirectUri:outlookConfig.redirectUri},cache:{cacheLocation:'memoryStorage'},system:{popupBridgeTimeout:600000,loggerOptions:{loggerCallback:()=>{},piiLoggingEnabled:false}}});
-let initializing:Promise<void>|undefined;
-type Session={email:string;owner?:Owner;lifetime:AbortController};
-const sessions=new WeakMap<DriveTransport,Session>();
+const ms=microsoftSession(()=>{sessions=new WeakMap();});
+type Session={email:string;owner?:Owner;lifetime:AbortController;signal:AbortSignal};
+function lifetime(){
+ const lifetime=new AbortController();
+ return {lifetime,signal:AbortSignal.any([lifetime.signal,ms.signal])};
+}
+let sessions=new WeakMap<DriveTransport,Session>();
 const changed=()=>Object.assign(new Error('Le compte OneDrive ou la session CDInnov a changé. Reconnectez votre compte.'),{code:'REPORT_SESSION_CHANGED'});
 
 export function waitForDrive<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
@@ -19,15 +23,17 @@ export function waitForDrive<T>(promise:Promise<T>,signal:AbortSignal):Promise<T
  });
 }
 function revoke(state:Session){
- state.lifetime.abort(changed());state.lifetime=new AbortController();state.owner=undefined;
+ state.lifetime.abort(changed());Object.assign(state,lifetime());state.owner=undefined;
 }
 async function current(transport:DriveTransport){
- const [,session]=await Promise.all([initializing||=client.initialize(),transport.session()]);
+ const {client,signal}=ms;
+ const [,session]=await Promise.all([ms.initialize(),transport.session()]);
+ signal.throwIfAborted();
  const email=session.email.trim().toLowerCase();
  let state=sessions.get(transport);
  if(!state||state.email!==email){
   if(state){const owner=state.owner;revoke(state);if(owner)void client.clearCache({account:owner.account}).catch(()=>{});}
-  state={email,lifetime:new AbortController()};sessions.set(transport,state);
+  state={email,...lifetime()};sessions.set(transport,state);
  }
  return state;
 }
@@ -82,29 +88,33 @@ async function profile(transport:DriveTransport,state:Session,auth:Authenticatio
 }
 export async function driveOwner(transport:DriveTransport){return (await current(transport)).owner;}
 export async function connectReportDrive(transport:DriveTransport):Promise<{email:string}>{
+ const {client,signal:portal}=ms;
  const state=sessions.get(transport)||await current(transport);
+ portal.throwIfAborted();
  // In the prepared picker this popup opens directly in the button event.
  const pending=client.loginPopup({scopes,loginHint:state.email,prompt:'select_account'});
- const lifetime=state.lifetime.signal;
+ const lifetime=state.signal;
  const auth=await waitForDrive(pending,lifetime);
  const signal=AbortSignal.any([lifetime,AbortSignal.timeout(30_000)]);
  const owner=await profile(transport,state,auth,signal);
- revoke(state);state.owner=owner;return {email:owner.email};
+ signal.throwIfAborted();revoke(state);state.owner=owner;return {email:owner.email};
 }
 export async function disconnectDriveAccess(transport:DriveTransport){
  const state=sessions.get(transport);if(!state)return;const owner=state.owner;revoke(state);
- if(owner)await client.clearCache({account:owner.account});
+ if(owner)await ms.client.clearCache({account:owner.account});
 }
 export async function openDriveAccess(transport:DriveTransport,callerSignal:AbortSignal){
+ const {client,signal:portal}=ms;
  const state=await waitForDrive(current(transport),callerSignal),owner=state.owner;
+ portal.throwIfAborted();
  if(!owner)throw new Error('Connectez votre compte OneDrive professionnel.');
- const signal=AbortSignal.any([state.lifetime.signal,callerSignal]);
+ const lifetime=state.signal,signal=AbortSignal.any([lifetime,callerSignal]);
  const auth=await waitForDrive(client.acquireTokenSilent({scopes,account:owner.account}),signal);
  await profile(transport,state,auth,signal,owner);
  return {
   ownerId:owner.id,
-  verify:(completionSignal?:AbortSignal)=>guard(transport,state,completionSignal?AbortSignal.any([state.lifetime.signal,completionSignal]):signal),
-  lifetime:state.lifetime.signal,
+  verify:(completionSignal?:AbortSignal)=>guard(transport,state,completionSignal?AbortSignal.any([lifetime,completionSignal]):signal),
+  lifetime,
   async get<T>(path:string,limit?:AbortSignal):Promise<T>{
    const requestSignal=limit?AbortSignal.any([signal,limit]):signal;
    // Metadata stays inside this operation until a live session check before
