@@ -5,7 +5,7 @@ import type {BillingDocument,BillingTransport} from '../billing-contracts';
 import {useConfirmation} from './action-dialog';
 export function DraftActions({record,transport,trash=false,onChanged,disabled=false}:{record:BillingDocument;transport:BillingTransport;trash?:boolean;onChanged:()=>void;disabled?:boolean}){
  const {confirm,dialog}=useConfirmation(),[busy,setBusy]=useState(false),[error,setError]=useState('');
- if(record.issuance&&record.status!=='issued')return null;
+ if(record.hasCredits||record.issuance&&(record.status!=='issued'||record.data.creditNote))return null;
  const label=record.data.kind==='quote'?'le devis':record.issuance?'la facture':'le brouillon';
  async function run(){
   if(busy||disabled)return;

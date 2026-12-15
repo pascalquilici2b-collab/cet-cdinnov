@@ -39,15 +39,26 @@ export async function engagementTracking(db:Database):Promise<BillingEngagementT
   for(const field of ['serviceCode','engagement','otherReference'] as const)if(e[field])o[field]=e[field];
   if(!o.quoteIds.includes(e.documentId))o.quoteIds.push(e.documentId);if(link)o.files.push(...link.files.filter((f:any)=>!o!.files.some(x=>x.documentId===f.documentId&&x.marketId===f.marketId)));else o.files.push({documentId:e.documentId,filename:e.filename});
  }
- const native=invoices.results.map(r=>{const d=JSON.parse(r.data_json);return {id:r.id,number:r.number,trashed:!!r.trashed,sourceId:roots.find(x=>x.id===r.id)?.root_id||r.source_document_id,refs:(()=>{const f=followups.find(f=>f.document_id===(roots.find(x=>x.id===r.id)?.root_id||r.id));if(!f)return d.references;const l=JSON.parse(f.link_json);return {...d.references,...l,orderReference:l.reference};})(),amountMinor:Number(JSON.parse(r.totals_json).netMinor)*(d.creditNote?-1:1)};});
+ // The credit offsets its invoice on the same live order. The original
+ // references on both issued PDFs remain untouched when that link changes.
+ const origins=new Map(invoices.results.map(r=>[r.id,JSON.parse(r.data_json)]));
+ const rootIds=new Map(roots.map(r=>[r.id,r.root_id]));
+ const liveLinks=new Map(followups.map(r=>[r.document_id,JSON.parse(r.link_json)]));
+ const native=invoices.results.map(r=>{
+  const data=origins.get(r.id),invoiceId=data.creditNote?.invoiceId||r.id;
+  const sourceId=rootIds.get(invoiceId)||r.source_document_id,link=liveLinks.get(sourceId||invoiceId);
+  const refs=(origins.get(invoiceId)||data).references;
+  return {id:r.id,number:r.number,trashed:!!r.trashed,sourceId,isCredit:!!data.creditNote,
+   refs:link?{...refs,...link,orderReference:link.reference}:refs,amountMinor:Number(JSON.parse(r.totals_json).netMinor)*(data.creditNote?-1:1)};
+ });
  const legacyRecords=JSON.parse(legacy?.invoices||'[]') as Record<string,unknown>[];
  const reviews=legacyRecords.filter(f=>!f.orderId&&f.orderLinkReview).map(f=>{const r=f.orderLinkReview as {reference?:string;reason?:string};return {id:String(f.id),number:String(f.number||''),client:String(f.client||''),reference:r.reference||'',reason:r.reason||''};});
- const imported=legacyRecords.map(f=>({id:'imported:'+f.id,number:String(f.number||''),trashed:false,sourceId:null,refs:{marketId:f.marketId,projectId:f.projectId,orderId:f.orderId,orderReference:f.orderReference},amountMinor:Math.round(Number(f.ht||0)*100)}));
+ const imported=legacyRecords.map(f=>({id:'imported:'+f.id,number:String(f.number||''),trashed:false,sourceId:null,isCredit:false,refs:{marketId:f.marketId,projectId:f.projectId,orderId:f.orderId,orderReference:f.orderReference},amountMinor:Math.round(Number(f.ht||0)*100)}));
  for(const f of [...native,...imported]){
   const source=orders.filter(o=>!!f.sourceId&&o.quoteIds.includes(f.sourceId));
-  const matches=source.length?source:orders.filter(o=>o.marketId===f.refs.marketId&&(!o.projectId||o.projectId===f.refs.projectId)&&(o.id===f.refs.orderId||!!f.refs.orderReference&&key(o.reference)===key(String(f.refs.orderReference))));
+  const matches=source.length?source:orders.filter(o=>o.marketId===f.refs.marketId&&(!o.projectId||o.projectId===f.refs.projectId)&&(f.refs.orderId?o.id===f.refs.orderId:!!f.refs.orderReference&&key(o.reference)===key(String(f.refs.orderReference))));
   // Ambiguous historical references never cause an invoice to be counted twice.
-  if(matches.length===1){matches[0].invoicedMinor+=f.amountMinor;matches[0].invoices.push({id:f.id,number:f.number,amountMinor:f.amountMinor,trashed:f.trashed});}
+  if(matches.length===1){matches[0].invoicedMinor+=f.amountMinor;matches[0].invoices.push({id:f.id,number:f.number,amountMinor:f.amountMinor,trashed:f.trashed,...(f.isCredit?{isCredit:true}:{})});}
  }
  for(const o of orders)o.reservedMinor=Math.max(0,(allocations.results.find(a=>a.market_id===o.marketId&&a.order_id===o.id)?.total||0)-o.invoicedMinor);
  return {orders,reviews,markets:markets.map(m=>({id:m.id,reference:m.reference,title:m.title,client:m.clientName,...consumptionForMarket({...m,linkedEngagements:linked.filter(e=>e.marketId===m.id)},consumption),consumption:consumptionForMarket({...m,linkedEngagements:linked.filter(e=>e.marketId===m.id)},consumption)}))};

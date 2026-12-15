@@ -7,9 +7,10 @@ const fail=(status:number,message:string):never=>{throw Object.assign(new Error(
 export const followupJSON=`(SELECT json_object('version',coalesce(f.version,0),'title',CASE WHEN billing_documents.kind='quote' THEN f.title ELSE NULL END,
  'link',json(coalesce(f.link_json,CASE WHEN e.document_id IS NOT NULL THEN json_set(e.metadata_json,'$.kind',e.kind,'$.files',json_array(json_object('documentId',e.document_id,'filename',e.filename))) END)))
  FROM billing_link_roots r LEFT JOIN billing_document_followup f ON f.document_id=r.root_id LEFT JOIN billing_quote_engagements e ON e.document_id=r.root_id
- WHERE r.id=billing_documents.id AND (f.document_id IS NOT NULL OR e.document_id IS NOT NULL))`;
+ WHERE r.id=coalesce(json_extract(billing_documents.data_json,'$.creditNote.invoiceId'),billing_documents.id) AND (f.document_id IS NOT NULL OR e.document_id IS NOT NULL))`;
 export async function followupRoute(request:Request,db:Database,record:BillingDocument,email:string,reply:Reply,read:()=>Promise<BillingDocument>){
  if(request.method!=='PATCH')return reply(405,{error:'Méthode non autorisée.'});
+ if(record.data.creditNote)return fail(409,'L’avoir suit le rattachement de la facture d’origine. Modifiez le suivi sur cette facture.');
  if(record.status==='finalizing')return fail(409,'Attendez la fin de la finalisation.');
  const expected=request.headers.get('if-match');if(!expected||!/^(0|[1-9]\d*)$/.test(expected))return fail(428,'Version de suivi requise.');
  let input:any;try{input=JSON.parse(new TextDecoder().decode(await boundedBody(request,2000)));}catch{return fail(400,'Modification de suivi invalide.');}

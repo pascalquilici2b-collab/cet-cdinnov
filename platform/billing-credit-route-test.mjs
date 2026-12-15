@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {test} from 'node:test';
+import {testEnvironment,users} from '../marches/test.mjs';
+import {migrateBilling} from './billing-schema.mjs';
+import {paymentFixtureTools,invoiceFixture} from './billing-payments-fixture.mjs';
+
+test('API avoirs — référence immuable, idempotence, validation des lignes et recherche',async()=>{
+ const ctx=await testEnvironment({outboundService:()=>{throw Error('Services externes exclus');}});
+ try{
+  await migrateBilling(ctx.db);
+  const {create,call}=await paymentFixtureTools(ctx,(await ctx.login(users[0])).cookie);
+  const check=async(response,code=200)=>{const r=await response;assert.equal(r.status,code,await r.clone().text());return r.json();};
+  const source=await create(invoiceFixture());
+  const id=randomUUID(),line=source.data.lines[0].id,path='/documents/'+source.id,credit='/documents/'+id;
+  const headers={'If-Match':String(source.version)},v=version=>({'If-Match':String(version)});
+  const input={id,reason:'Remise exceptionnelle',issueDate:source.data.issueDate,lines:[{id:line,netMinor:'75000'}]};
+  const post=patch=>call(path+'/credits','POST',{...input,...patch},headers);
+  await check(post({reason:'  '}),422);
+  await check(post({lines:[...input.lines,...input.lines]}),422);
+  await check(post({lines:[{id:line,netMinor:'225001'}]}),409);
+  await check(post({lines:[{id:randomUUID(),netMinor:'100'}]}),422);
+  await check(post({lines:[{id:line,netMinor:'100',vatRate:'0'}]}),422);
+  await check(post({issueDate:'2019-12-31'}),422);
+  await check(post({buyer:source.data.buyer}),400);
+  const draft=await check(post({}),201);
+  assert.equal(draft.data.creditNote.invoiceNumber,source.issuance.number);
+  assert.equal(draft.data.creditNote.invoiceId,source.id);
+  assert.equal(draft.totals.grossMinor,'90000');
+  assert.equal((await check(post({}))).id,id);
+  await check(post({reason:'Autre motif'}),409);
+  assert.equal((await check(call(path))).hasCredits,true);
+  const list=await check(call('/documents?kind=invoice&state=credits&q='+encodeURIComponent(source.issuance.number)));
+  assert.equal(list.total,1);
+  assert.equal(list.documents[0].id,id);
+  assert.equal(list.documents[0].settlement,null);
+  await check(call(path,'DELETE',undefined,headers),409);
+  await check(call(credit+'/credits'),409);
+  await check(call(credit+'/rectify','POST',{id:randomUUID(),notTransmitted:true},v(1)),409);
+  await check(call(credit,'PUT',{data:source.data},v(1)),409);
+  await check(call('/documents','POST',{id:randomUUID(),data:draft.data}),409);
+  const fake=structuredClone(draft.data);fake.buyer.name='Autre client';
+  await check(call('/preview.pdf','POST',{data:fake}),409);
+  const edit={reason:'Remise partielle',issueDate:input.issueDate,lines:[{id:line,netMinor:'10000'}]};
+  const edited=await check(call(credit+'/credit','PUT',edit,v(1)));
+  assert.equal(edited.totals.grossMinor,'12000');
+  assert.equal(edited.version,2);
+  await check(call(credit+'/credit','PUT',edit,v(1)),409);
+  await check(call(credit,'DELETE',undefined,v(2)));
+  assert.equal((await check(call(path+'/credits'))).credits.length,0);
+  assert.ok(!(await check(call(path))).hasCredits);
+  await check(call(credit+'/restore','POST',{},v(2)));
+  assert.equal((await check(call(path+'/credits'))).credits.length,1);
+  assert.deepEqual((await check(call(path))).data,source.data);
+ }finally{await ctx.worker.dispose();}
+});

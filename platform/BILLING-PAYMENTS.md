@@ -12,6 +12,12 @@ L’historique conserve les saisies originales. « Corriger » remplace une sais
 
 Les filtres de liste proposent À régler, Partiellement réglées, En retard, Réglées et Trop-perçus. Chaque ligne distingue le total TTC du montant restant ou versé en trop. Les devis et brouillons n’ont pas de solde de règlement.
 
+## Avoirs
+
+Chaque avoir émis réduit le montant exigible de sa facture d’origine. Un brouillon, une réservation ou un échec de génération du PDF laisse le solde inchangé. La fiche de la facture indique son TTC initial, le total des avoirs émis et le net après avoirs. Le reste à encaisser et les alertes de retard tiennent compte de ce net.
+
+Pour une facture de 2 700 € et un avoir de 900 €, le solde à encaisser passe à 1 800 €. Si le client avait déjà réglé les 2 700 €, les 900 € apparaissent en trop-perçu. Une fois le remboursement réellement effectué, il faut l’enregistrer sur la facture d’origine. L’avoir lui-même n’accepte aucun règlement. Un avoir intégral peut solder la facture sans saisie de paiement.
+
 ## Intégrité du registre
 
 La migration explicite ajoute trois tables : `billing_payment_operations` (intentions), `billing_payment_entries` (écritures immuables) et `billing_payment_accounts` (projection du solde/version). Aucun schéma n’est créé depuis une requête HTTP.
@@ -27,11 +33,13 @@ Chaque intention possède un UUID et une empreinte du contenu normalisé et des 
 ## API
 
 - `POST /api/v1/billing/documents/:id/payments` exige `If-Match` égal à `settlement.version`, un UUID `id` et `documentVersion`.
+- Pour un paiement prérempli, `kind: receipt` admet `expectedDueMinor` égal au montant saisi en centimes. La base vérifie le solde au moment de l’écriture. Si un avoir a changé le solde entre-temps, la requête renvoie HTTP 409. Un paiement explicite sans ce champ permet toujours de déclarer un trop-perçu.
 - `kind: receipt | refund` utilise `amount` (euros texte), `occurredOn`, `method`, `reference`, `note`.
 - `kind: void` utilise uniquement `targetId` et `reason`, en plus des champs communs.
 - `kind: replace` reprend les champs du mouvement et ajoute `targetId` et `reason`. Le type reçu/remboursement est celui de la cible, jamais changé implicitement.
 - `GET …/payments?before=N` fournit 50 écritures par page, avec curseur exclusif `nextBefore`, liens de neutralisation/remplacement et auteur/date d’enregistrement.
 - `BillingDocument.settlement` expose version, reçus, remboursements, net encaissé, reste dû, trop-perçu, état et retard. `status` reste l’état documentaire. L’échéance est évaluée selon la date de Paris.
+- `settlement.creditedMinor` indique le cumul TTC en centimes des avoirs émis, lorsque ce cumul est positif. Cette projection évolue indépendamment de la version des règlements. Pour un avoir, `settlement` vaut `null`.
 
 Ces routes sont réservées à la direction, avec contrôles d’identité et d’origine. Les réponses erronées ne révèlent pas d’informations sur les comptes du portail.
 
@@ -43,6 +51,7 @@ Le panneau occupe toute la largeur du résumé sur mobile ; champs à 16 px et b
 
 Validation du jalon :
 
+- `billing-payments-credit-test.mjs` vérifie les étapes de l’émission, la correction du solde, le refus d’un règlement prérempli obsolète, les filtres, les alertes et le remboursement d’un trop-perçu.
 - `billing-payments-test.mjs` : 13 tests, dont concurrence, reprise, trop-perçu, remboursements, corrections des deux types, retour transactionnel après panne, protection SQL, grandes valeurs, pagination, filtres, droits et conservation des fichiers synthétiques.
 - `billing-payments-browser-test.mjs` : API/Worker/D1 réels, 35 requêtes, aucune erreur JavaScript/React ; saisies, erreurs, focus, conflits, réessai et vérification après réponse perdue, correction, mobile et filtres. PDF synthétique utilisé pour ce parcours.
 - `billing-issue-integration-test.mjs` : chaîne native complète, PDF/A–Factur-X de deux pages avec XML incorporé, quatre fichiers archivés. Après reçu, remboursement et correction, les quatre fichiers sont comparés octet par octet ; numéro, instantané, version documentaire et compteur restent identiques.
@@ -51,4 +60,4 @@ Validation du jalon :
 
 La vue d’ensemble des encaissements reste à construire. Un rapprochement bancaire automatique serait une extension distincte. Le présent registre concerne les nouvelles factures structurées. Il n’importe ni n’invente les règlements d’archives historiques ; leur reprise devra distinguer un solde connu d’un solde à rapprocher.
 
-Les avoirs, acomptes, factures partielles et allocations constituent le prochain chantier. Ils devront faire évoluer les montants exigibles et les liens commerciaux explicitement, sans utiliser une annulation de saisie pour représenter un avoir. Aucun déploiement ni transfert à AGIRIS n’a été effectué dans ce jalon.
+Les acomptes, factures partielles et allocations restent à traiter séparément. Aucun déploiement ni transfert à AGIRIS n’a été effectué dans ce jalon.

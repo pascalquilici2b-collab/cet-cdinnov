@@ -10,6 +10,8 @@ await test('montants français exacts et opérations strictes',()=>{
  for(const [v,expected] of [['0,01','1'],['1 234,5','123450'],['1\u202f234\u202f567.89','123456789'],['999999999999.99','99999999999999']])assert.equal(paymentMinor(v),expected);
  for(const v of [0,NaN,'','0','-1','+1','1e3','1,001','12 34','1.234,56','1000000000000','<script>'])assert.throws(()=>paymentMinor(v));
  const base={id:randomUUID(),documentVersion:1,kind:'receipt',amount:'5',occurredOn:'2020-01-01',method:'cash',reference:'',note:''};
+ assert.equal(normalizePaymentOperation({...base,expectedDueMinor:'500'},'2026-10-20').expectedDueMinor,'500');
+ for(const v of [{...base,expectedDueMinor:'501'},{...base,expectedDueMinor:500},{...base,kind:'refund',expectedDueMinor:'500'}])assert.throws(()=>normalizePaymentOperation(v,'2026-10-20'));
  for(const v of [{...base,extra:1},{...base,method:null},{...base,occurredOn:'2020-02-30'},{...base,occurredOn:'2099-01-01'},{...base,reference:'\0'},{...base,id:'x'}])assert.throws(()=>normalizePaymentOperation(v,'2026-10-20'));
 });
 await test('règlements : écritures atomiques, concurrence et historique',async t=>{

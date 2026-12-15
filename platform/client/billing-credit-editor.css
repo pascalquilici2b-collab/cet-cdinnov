@@ -1,0 +1,162 @@
+.bill-credit-editor {
+  container: credit-editor / inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  --credit-error: #b42318;
+}
+[data-theme=dark] .bill-credit-editor {--credit-error: #ffb5a8}
+.bill-credit-editor > header, .bill-credit-heading, .bill-credit-actions, .bill-credit-buyer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bill-credit-editor > header {flex-wrap: wrap; justify-content: space-between; margin-bottom: 20px}
+.bill-credit-heading > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  color: var(--bill-accent);
+  background: var(--bill-accent-soft);
+  border-radius: 50%;
+}
+.bill-credit-heading h2 {font-size: 22px; line-height: 1.25}
+.bill-credit-actions {flex-wrap: wrap; gap: 6px}
+.bill-credit-heading p, .bill-credit-buyer p, .bill-credit-hint, .bill-credit-placeholder p {
+  color: var(--bill-muted);
+  font-size: 13px;
+}
+.bill-credit-editor .bill-credit-notice {color: var(--credit-error); font-size: 13px}
+.bill-credit-editor > .bill-credit-notice {margin-bottom: 16px}
+.bill-credit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.bill-credit-layout > form, .bill-credit-review, .bill-credit-box {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  margin: 0;
+}
+.bill-credit-layout > form {container: credit-fields / inline-size}
+.bill-credit-review {position: sticky; top: 96px}
+.bill-credit-box {
+  padding: 20px;
+  background: var(--bill-surface);
+  border: 1px solid var(--bill-line);
+  border-radius: var(--bill-radius);
+}
+.bill-credit-box h3, .bill-credit-hint {display: flex; align-items: center; gap: 8px}
+.bill-credit-box h3 {font-size: 16px}
+.bill-credit-box svg, .bill-credit-buyer .bill-directory-monogram {flex: none}
+.bill-credit-box h3 svg {color: var(--bill-accent)}
+.bill-credit-buyer strong {font-size: 16px}
+.bill-credit-editor :is(dl, dd) {margin: 0; font-variant-numeric: tabular-nums}
+.bill-credit-editor dt {color: var(--bill-muted)}
+.bill-credit-editor dd {font-weight: 600}
+.bill-credit-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bill-line);
+}
+.bill-credit-stats dt {font-size: 12px; margin-bottom: 3px}
+.bill-credit-stats > div:last-child dd {color: var(--bill-accent)}
+.bill-credit-options {display: flex; padding: 4px; background: var(--bill-bg); border-radius: 13px}
+.bill-credit-options button, .bill-credit-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  color: var(--bill-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+}
+.bill-credit-editor .bill-credit-options button {flex: 1; font-weight: 600}
+.bill-credit-options button:hover:not(:disabled) {color: var(--bill-accent)}
+.bill-credit-options button[aria-pressed=true] {
+  background: var(--bill-surface);
+  color: var(--bill-accent);
+  box-shadow: 0 1px 5px #0002;
+}
+.bill-credit-lines {gap: 0}
+.bill-credit-lines h3 {padding-bottom: 14px}
+.bill-credit-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 216px;
+  align-items: center;
+  gap: 8px 16px;
+  border-top: 1px solid var(--bill-line);
+  padding: 16px 0;
+}
+.bill-credit-line:last-child {padding-bottom: 0}
+.bill-credit-line small {display: block; font-size: 12px; color: var(--bill-muted)}
+.bill-credit-line [role=alert] {grid-column: 1 / -1; color: var(--credit-error)}
+.bill-credit-controls {display: flex; gap: 10px}
+.bill-credit-controls button {background: var(--bill-accent-soft); color: var(--bill-accent); padding: 0 12px}
+.bill-credit-controls button[aria-pressed=true], .bill-credit-controls button:hover:not(:disabled) {
+  background: #0066cc;
+  color: white;
+}
+.bill-credit-amount {position: relative; min-width: 0; flex: 1}
+.bill-credit-amount span {position: absolute; top: 50%; transform: translateY(-50%); right: 12px; pointer-events: none; color: var(--bill-muted)}
+.bill-credit-amount input {
+  text-align: right;
+  width: 100%;
+  min-height: 44px;
+  background: var(--bill-input);
+  color: var(--bill-ink);
+  padding: 8px 30px 8px 8px;
+  border: 1px solid var(--bill-line);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.bill-credit-amount input:focus {outline: 2px solid var(--bill-focus); outline-offset: 1px}
+.bill-credit-amount input[aria-invalid=true] {border-color: var(--credit-error); outline-color: var(--credit-error)}
+.bill-credit-totals {display: grid; gap: 8px}
+.bill-credit-totals > div {display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: baseline}
+.bill-credit-totals > div:last-child {padding-top: 12px; border-top: 1px solid var(--bill-line)}
+.bill-credit-totals > div:last-child dt {font-weight: 600; color: var(--bill-ink)}
+.bill-credit-totals > div:last-child dd {font-size: 22px; letter-spacing: -.5px; color: var(--bill-accent)}
+.bill-credit-placeholder {
+  display: grid;
+  min-height: 196px;
+  padding: 24px;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  background: var(--bill-raised);
+  border: 1px dashed var(--bill-line);
+  border-radius: var(--bill-radius);
+  text-align: center;
+}
+.bill-credit-placeholder > svg {color: var(--bill-muted)}
+.bill-app .bill-credit-review .bill-pdf-viewer {position: static; min-width: 0}
+.bill-app .bill-credit-review .bill-pdf-controls {flex-wrap: wrap}
+.bill-app .bill-credit-review .bill-pdf-viewport {min-height: 0; height: clamp(280px, calc(100dvh - 465px), 720px)}
+@media (max-height: 800px) {
+  .bill-credit-review {position: static}
+}
+@container credit-editor (max-width: 870px) {
+  .bill-credit-layout {grid-template-columns: minmax(0, 1fr); gap: 16px}
+  .bill-credit-review {position: static}
+  .bill-app .bill-credit-review .bill-pdf-viewport {height: 65dvh}
+}
+@container credit-fields (max-width: 600px) {
+  .bill-credit-stats {grid-template-columns: repeat(2, minmax(0, 1fr))}
+}
+@container credit-fields (max-width: 505px) {
+  .bill-credit-line {grid-template-columns: minmax(0, 1fr)}
+  .bill-credit-editor .bill-credit-amount input {font-size: 16px}
+}
+@container credit-editor (max-width: 450px) {
+  .bill-credit-box {padding: 14px}
+  .bill-credit-actions {width: 100%}
+  .bill-credit-actions .bill-button {flex: auto; padding-inline: 8px; font-size: 13px}
+  .bill-credit-editor .bill-credit-options button {gap: 5px; font-size: 13px}
+}
