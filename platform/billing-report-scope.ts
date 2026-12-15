@@ -109,7 +109,8 @@ function mergeRanges(input:ReportDateRange[]){
  return merged;
 }
 
-const monthNames=['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
+const monthNames=['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre',
+ 'gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 const dateToken='(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/.\\-]\\d{1,2}[/.\\-]\\d{4}|\\d{1,2}(?:er)?\\s+(?:'+monthNames.join('|')+')\\s+\\d{4})';
 function parseDate(value:string){
  const normalized=normalizeReportIdentity(value);
@@ -119,7 +120,7 @@ function parseDate(value:string){
   const numeric=/^(\d{1,2})[/\.\-](\d{1,2})[/\.\-](\d{4})$/.exec(value);
   const written=/^(\d{1,2})(?:er)? ([a-z]+) (\d{4})$/.exec(normalized);
   if(numeric)result=`${numeric[3]}-${numeric[2].padStart(2,'0')}-${numeric[1].padStart(2,'0')}`;
-  else if(written&&monthNames.includes(written[2]))result=`${written[3]}-${String(monthNames.indexOf(written[2])+1).padStart(2,'0')}-${written[1].padStart(2,'0')}`;
+  else if(written&&monthNames.includes(written[2]))result=`${written[3]}-${String(monthNames.indexOf(written[2])%12+1).padStart(2,'0')}-${written[1].padStart(2,'0')}`;
  }
  return reportDateValid(result)?result:'';
 }
@@ -206,6 +207,17 @@ export function suggestReportScope(draft:BillingDraft,context:BillingContext|nul
   const anchor={project:projectLabel,terms,start:'',end:'',intervention:''};
   const knownOther=identities(otherProjects.flatMap(other=>[other.name,other.code])).filter(alias=>!terms.some(term=>normalizeReportIdentity(term)===normalizeReportIdentity(alias)));
   const title=draft.title||'';
+  // A copied invoice can still point to the former project and its private
+  // folder. Require an explicit selection when the title names another project.
+  if(project&&!projectReference(anchor,title)&&knownOther.some(term=>identityInText(readableReportText(title),term))){
+   const warnings=['Le titre et le projet lié diffèrent. Vérifiez le projet et les dates avant la recherche.'];
+   return {scope:{project:'',terms:[],start:'',end:'',intervention:''},ranges:[],warnings,requiresDates:true};
+  }
+  for(const name of [...terms]){
+   if(!/^[a-z]{2,}(?:[-_][a-z]{2,})+$/i.test(name))continue;
+   const compact=name.replace(/[-_]/g,'');
+   if(compact.length>=6&&!knownOther.some(term=>normalizeReportIdentity(term).replace(/ /g,'')===compact.toLowerCase()))terms.push(compact);
+  }
   const ids=new Set<string>();
   if(projectReference(anchor,title)&&!hasConflictingReportProject({...anchor,otherTerms:knownOther},title))
    maritimeIds(title).forEach(id=>ids.add(id));
@@ -213,6 +225,9 @@ export function suggestReportScope(draft:BillingDraft,context:BillingContext|nul
    if(/^(?:code|reference|identifiant) (?:du )?projet(?: interreg)?$/.test(normalizeReportIdentity(reference.label)))
     maritimeIds(reference.value).forEach(id=>ids.add(id));
   }
+  // Verified in the project's application and budget file names. Only use
+  // this fallback for a linked project without its own programme identifier.
+  if(!ids.size&&project&&normalizeReportIdentity(project.name)==='unit mab'&&!terms.some(term=>maritimeIds(term).length))ids.add('00283');
   if(ids.size===1){
    const [id]=ids;
    if(!knownOther.some(term=>maritimeIds(term).includes(id)))terms.push('IF Marittimo'+id,'IF Marittimo '+id);
@@ -300,8 +315,16 @@ export function scoreReportSource(scope:ReportSearchScope,source:Pick<ReportSour
 }
 export function sourceInReportScope(scope:ReportSearchScope,source:Pick<ReportSource,'title'|'text'|'date'|'projectEvidence'>){return scoreReportSource(scope,source).matched;}
 
+/** Keep project identities untouched. Meeting minutes and attachments often
+ * concatenate the committee acronym and number, e.g. "Verbale_COPIL5". */
+export function reportTopicText(value:string){
+ return normalizeReportIdentity(value).replace(/\b(copil|cotech)(\d{1,3})\b/g,'$1 n $2');
+}
+
 /** A specific subject can document a topic even when the reply is empty or brief. */
 export function reportSubjectHasWorkTopic(title:string){
+ if(/\b(?:copil|cotech|agenda|chronoprogramme|cronoprogramma|livrables?|calendrier des livrables|suivi budgetaire)\b/.test(reportTopicText(title)))return true;
+ if(/\b(?:reunions?|riunion[ei]|ateliers?|workshops?|visioconferences?|visios?|groupes? de travail|grupp[oi] di lavoro|incontr[oi]|meetings?|tavol[oi] tecnic[oi])\b/.test(normalizeReportIdentity(title)))return true;
  return /\b(?:crf|c1n|copil|cotech|compte rendu(?: financier)?|comptes rendus(?: financiers)?|rapports? (?:financiers?|d avancement|partenaires?|projet)|(?:rp|r) \d+|partner report|project report|rapporto (?:partner|di progetto)|rendicontazion[ei]|giustificativ[io]|certificateur|certificatore|dossier administratif|pieces justificatives|demande de paiement|domanda di pagamento|jems|synergie|comite de pilotage|comite technique|comitato|verbale|documentazione amministrativa|controle de premier niveau|controllo di primo livello|regularisation|regolarizzazione)\b/.test(normalizeReportIdentity(title));
 }
 

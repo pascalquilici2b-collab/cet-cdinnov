@@ -1,6 +1,7 @@
 import type {ReportSearchScope,ReportSource} from '../billing-report-assist';
 import {maskReportText} from '../billing-report-privacy';
-import {projectReference,reportDatesInText,reportProjectPassages,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
+import {MAX_BYTES,MAX_FILES,supported} from './billing-report-shortlist';
+import {projectReference,reportActivityScore,reportDatesInText,reportProjectPassages,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
 
 type LocalReader={readDocument:(file:File,progress:()=>void,cancelled:()=>boolean,options:{reportText:boolean;maxOcrPages?:number})=>Promise<{text:string;complete:boolean;warnings:string[]}>};
 /** Local session memory only: no persistent handle, upload, filesystem path or timestamp. */
@@ -10,8 +11,7 @@ export interface ReportFolderOptions {
  onProgress?:(completed:number,total:number)=>void;
  onWarning?:(message:string)=>void;
 }
-const MAX_FILES=15,MAX_BYTES=5*1024*1024,MAX_SOURCES=30,MAX_EXCERPT=2000;
-const supported=/\.(pdf|docx|xlsx|txt|csv)$/i;
+const MAX_SOURCES=30,MAX_EXCERPT=2000;
 
 function abort(signal?:AbortSignal){signal?.throwIfAborted();}
 
@@ -111,7 +111,7 @@ export async function reportFolderSources(documents:ReportLocalDocument[],input:
     if(!match.matched)continue;
     source.id=await sourceId(source.date,source.text);abort(signal);
     if(!seen.has(source.id)){
-     seen.add(source.id);candidates.push({source,score:match.score});
+     seen.add(source.id);candidates.push({source,score:match.score+reportActivityScore(text)});
      if(candidates.length>MAX_SOURCES)candidates.sort((a,b)=>b.score-a.score||a.source.date.localeCompare(b.source.date)||a.source.id.localeCompare(b.source.id)).pop();
     }
    }

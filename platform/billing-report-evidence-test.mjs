@@ -124,3 +124,74 @@ test('the organization named in a file supports financial work as well as a comm
   assert.deepEqual(recoverReportSuggestions(evidenceScope,[item]),[{text:expected,sourceIds:[item.id],confirmed:false}]);
  }
 });
+
+test('a bilingual semester with independent meeting, coordination and deliverable evidence yields six sourced lines',()=>{
+ const entries=[
+  ['Bonjour, nous avons participé à la réunion de coordination du 02/10/2026.','Participation à la réunion de coordination du 02/10/2026'],
+  ['Nous avons échangé avec le chef de file.','Échanges avec le chef de file'],
+  ['Abbiamo coordinato il partenariato.','Coordination du partenariat'],
+  ['Je vous adresse ci-joint le compte rendu de la réunion.','Transmission du compte rendu de réunion'],
+  ['Buongiorno, abbiamo preparato il materiale di comunicazione.','Préparation des supports de communication'],
+  ['J’ai actualisé le tableau de suivi financier.','Actualisation du tableau de suivi financier'],
+ ];
+ const mails=entries.map(([text],i)=>({...source(text),id:'mail:period-'+i}));
+ const suggestions=recoverReportSuggestions(evidenceScope,mails);
+ assert.deepEqual(new Set(suggestions.map(item=>item.text)),new Set(entries.map(([,text])=>text)));
+ for(const item of suggestions){
+  assert.equal(item.confirmed,false);
+  assert.deepEqual(item.sourceIds,[mails[entries.findIndex(entry=>entry[1]===item.text)].id]);
+ }
+});
+
+test('only direct and explicit work is translated, with event dates and no free-form contact details',()=>{
+ for(const [text,expected] of [
+  ['Nous avons organisé l’événement de lancement.','Organisation de l’événement de lancement'],
+  ['Ho partecipato alla riunione tecnica del 04/10/2026.','Participation à la réunion technique du 04/10/2026'],
+  ['J’ai animé le groupe de travail du 05/10/2026.','Animation du groupe de travail du 05/10/2026'],
+  ['Nous avons participé au COPIL n°2 du 06/10/2026.','Participation au COPIL n°2 du 06/10/2026'],
+  ['Nous avons échangé avec les partenaires, Ana Demo.','Échanges avec les partenaires'],
+  ['Nous avons échangé avec les partenaires sur le budget.','Échanges avec les partenaires sur le budget'],
+  ['Nous avons transmis le compte rendu de la réunion du 04/10/2026.','Transmission du compte rendu de réunion du 04/10/2026'],
+  ['Nous avons formalisé les conventions de partenariat.','Formalisation des conventions de partenariat'],
+  ['Abbiamo interloquito con il capofila.','Échanges avec le chef de file'],
+  ['Nous avons assuré le suivi financier.','Suivi financier'],
+  ['Abbiamo aggiornato il piano di finanziamento.','Actualisation du plan de financement'],
+  ['Vi invio in allegato il verbale della riunione.','Transmission du compte rendu de réunion'],
+  ['Nous avons formalisé la convention de partenariat.','Formalisation de la convention de partenariat'],
+  ['Nous avons consolidé le rapport partenaire RP.4.','Consolidation du rapport partenaire RP.4'],
+  ['Nous avons échangé sur les pièces justificatives.','Échanges sur les pièces justificatives'],
+ ]){
+  const mail=source(text);
+  assert.deepEqual(recoverReportSuggestions(evidenceScope,[mail]),[{text:expected,sourceIds:[mail.id],confirmed:false}],text);
+ }
+});
+
+test('a shared subject can support two actions without borrowing a third party’s verb',()=>{
+ for(const [text,expected] of [
+  ['Nous avons participé au COPIL du 11/10/2026 et rédigé le compte rendu de réunion.',['Participation au COPIL du 11/10/2026','Rédaction du compte rendu de réunion']],
+  ['Abbiamo organizzato la riunione tecnica e trasmesso il verbale della riunione.',['Organisation de la réunion technique','Transmission du compte rendu de réunion']],
+  ['Nous avons préparé et animé la réunion de coordination.',['Préparation de la réunion de coordination','Animation de la réunion de coordination']],
+  ['Nous avons préparé la réunion où le chef de file a présenté puis transmis le budget.',['Préparation de la réunion']],
+ ]){
+  const result=recoverReportSuggestions(evidenceScope,[source(text)]);
+  assert.deepEqual(result.map(item=>item.text),expected,text);
+ }
+});
+
+test('requests and other participants’ activities cannot produce new validated work',()=>{
+ for(const [direction,text] of [
+  ['sent','Nous avons préparé une invitation à la réunion technique.'],
+  ['sent','Nous avons préparé une invitation à la réunion sur le CRF.'],
+  ['sent','Nous avons transmis la convocation pour la présentation du rapport.'],
+  ['received','Abbiamo organizzato il gruppo di lavoro.'],
+  ['received','Nous avons animé la réunion de coordination.'],
+  ['sent','Pouvez-vous confirmer ? Nous avons organisé l’atelier.'],
+  ['sent','Nous avons assisté le groupe de travail.'],
+  ['sent','Nous avons participé à la réunion du 04/09/2026.'],
+  ['sent','Nous avons participé à la réunion du projet BETA-42.'],
+  ['sent','Nous avons préparé les supports de communication. Cet envoi a été annulé.'],
+  ['sent','Nous avons animé la réunion. Cette phrase est un exemple.'],
+  ['sent','Nous avons organisé la réunion prévue demain.'],
+  ['sent','Nous avons coordonné les activités techniques du projet BETA-42.'],
+ ])assert.deepEqual(recoverReportSuggestions(evidenceScope,[{...source(text),direction}]),[],text);
+});

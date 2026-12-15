@@ -292,6 +292,31 @@ test('real Worker endpoint checks facturier session and origin and writes no bus
  }finally{await ctx.worker.dispose();}
 });
 
+test('one model answer is expanded with distinct supported work without inflating the result or exceeding the requested duration',async()=>{
+ const documents=[file,...[
+  'Nous avons transmis le dossier CRF.',
+  'Nous avons participé à la réunion du 04/10/2026.',
+  'Nous avons participé à la réunion du 12/10/2026.',
+  'Nous avons contrôlé les pièces justificatives.',
+  'Nous avons rédigé le compte rendu de réunion.',
+  'Nous avons échangé avec les partenaires.',
+  'Nous avons participé à la réunion du 18/10/2026. La réunion a été reportée.',
+  'Nous avons organisé la réunion du 25/09/2026.',
+ ].map((text,index)=>({...mail,id:'test:'+index,text}))];
+ for(const limit of [1,3,6,13]){
+  const {response,calls}=await endpoint({scope,sources:documents,activityLimit:limit});
+  assert.equal(calls.length,1);assert.equal(response.diagnostics.modelAccepted,1);
+  assert.equal(response.suggestions.length,Math.min(limit,6));
+  assert.ok(response.suggestions.slice(1).every(item=>!item.confirmed));
+  assert.doesNotMatch(JSON.stringify(response.suggestions),/18\/10|25\/09|Transmission du dossier CRF/);
+  if(limit>=6)assert.match(JSON.stringify(response.suggestions),/04\/10.*12\/10/);
+ }
+ for(const bad of [0,null,'6',1.5,25]){
+  const {response,calls}=await endpoint({scope,sources:documents,activityLimit:bad});
+  assert.equal(response.status,422);assert.equal(calls.length,0);
+ }
+});
+
 test('one valid model answer is completed by a separate grounded governance action without another model call',async()=>{
  const committee={...file,id:'file:committee',text:'CDInnov a animé le COPIL du 13/10/2026 à Bastia.'};
  const {response,calls}=await endpoint({scope,sources:[file,committee]},{output:{response:{suggestions:[claim()]}}});

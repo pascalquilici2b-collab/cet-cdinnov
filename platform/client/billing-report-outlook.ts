@@ -155,8 +155,8 @@ function messageText(message:Message,links:LinkNames){
  const rows=plain(body?.content||'',body?.contentType?.toLowerCase()==='html',links).split('\n'),out:string[]=[];
  for(let i=0;i<rows.length;i++){
   const line=rows[i].trim();
-  if(/^[-_]{2,}\s*(?:original message|message d'origine|message transféré|forwarded message)/i.test(line)||/^le .{5,200}(?:a écrit|wrote)\s*:/i.test(line)||/^(?:on .{5,200}wrote:|envoyé depuis|sent from my|--\s*$)/i.test(line))break;
-  if(/^(?:de|from)\s*:/i.test(line)&&rows.slice(i+1,i+5).some(row=>/^(?:envoyé|sent|à|to|objet|subject)\s*:/i.test(row.trim())))break;
+  if(/^[-_]{2,}\s*(?:original message|message d'origine|message transféré|forwarded message|messaggio originale|messaggio inoltrato)/i.test(line)||/^(?:le|il) .{5,200}(?:a écrit|wrote|ha scritto)\s*:/i.test(line)||/^(?:on .{5,200}wrote:|envoyé depuis|sent from my|inviato da[l ]|--\s*$)/i.test(line))break;
+  if(/^(?:de|from|da)\s*:/i.test(line)&&rows.slice(i+1,i+5).some(row=>/^(?:envoyé|sent|à|to|objet|subject|inviato|inviata|a|oggetto)\s*:/i.test(row.trim())))break;
   if(!/^>/.test(line))out.push(rows[i]);
  }
  return maskReportText(out.join('\n').trim()).slice(0,REPORT_OUTLOOK_LIMITS.text);
@@ -189,7 +189,34 @@ function folderPriority(name:string,reference?:string){
 }
 function activityScore(value:string){
  const text=normalizeReportIdentity(value);
- return (/\b(?:crf|c1n|rapport|livrable|bilan|releve|compte rendu|dossier|depot|transmission|validation|finalisation)\b/.test(text)?4:0)+(/\b(?:reunions?|comites?|copil|cotech|comitato|riunion[ei]|verbale|coordination|planning|suivi|travail|pieces|facture)\b/.test(text)?2:0);
+ // A meeting invitation or an automatic response is not proof of attendance.
+ // Rank substantive correspondence first, without changing its evidence type.
+ if(/\b(?:invitation|invito|convocation|convocazione|annulee?|annullat[ao]|cancell?ed|reponse automatique|risposta automatica|out of office)\b/.test(text)||/^(?:acceptee?|refusee?|accettat[ao]|rifiutat[ao]|accepted|declined|tentative)\b/.test(text))return -12;
+ const outcome=/\b(?:crf|c1n|rapports?|relazion[ei]|livrables?|deliverables?|bilans?|rendicontazione|verbali?|verbale|comptes? rendus?|minutes|restitution|synthese|validation|validazione|finalisation|transmission|trasmissione)\b/.test(text);
+ const meeting=/\b(?:reunions?|comites?|copil|cotech|comitat[oi]|riunion[ei]|incontr[oi]|atelier[s]?|tavol[oi]|workshops?|visioconference|videoconferenza|meetings?|coordination|coordinamento|scambi[oi]|echanges?|partenariat[oi]?|partenaires?|partner[s]?)\b/.test(text);
+ const followUp=/\b(?:dossier|depot|planning|suivi|travail|pieces|facture|monitoraggio|lavor[oi]|attivita|aggiornamento|avanzamento|budget|depenses|spese)\b/.test(text);
+ return (outcome?4:0)+(meeting?4:0)+(followUp?1:0);
+}
+function searchTerms(scope:ReportSearchScope){
+ // Search complete aliases only. Quoting each version keeps constituent words
+ // such as UNIT from becoming independent search terms shared by other projects.
+ const terms=scope.terms.map(normalizeReportIdentity),variants=new Set(terms);
+ for(const term of terms)if(/^[a-z0-9]{2,16}(?: [a-z0-9]{1,16}){1,2}$/.test(term)){
+  variants.add(term.replaceAll(' ','-'));variants.add(term.replaceAll(' ','_'));
+ }
+ const quote=(values:string[])=>values.map(term=>'"'+term+'"').join(' OR ');
+ const expanded=quote([...variants]);
+ return expanded.length<=1500?expanded:quote(terms);
+}
+function searchWindows(scope:ReportSearchScope){
+ // A single busy thread can otherwise exhaust the page budget before the
+ // beginning of a semester is ever reached. Keep a spare page for continuations.
+ const days=1+(Date.parse(scope.end)-Date.parse(scope.start))/86400000;
+ const count=Math.min(REPORT_OUTLOOK_LIMITS.pagesPerStream-1,Math.ceil(days/62));
+ return Array.from({length:count},(_,index)=>({
+  start:shiftDay(scope.start,Math.floor(index*days/count)),
+  end:shiftDay(scope.start,Math.floor((index+1)*days/count)-1)
+ }));
 }
 async function projectFolders(scope:ReportSearchScope,excluded:Set<string>,get:<T>(path:string)=>Promise<T>,signal:AbortSignal,onWarning:(message:string)=>void){
  const identified=new Map<string,string>(),seen=new Set<string>();
@@ -250,7 +277,7 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  progress('folders');
  const token=authentication.accessToken,{excluded,sent}=await mailFolders(transport,state,revision,token,signal),candidates=new Map<string,Message>();
  progress('search');
- const terms=scope.terms.map(term=>'"'+normalizeReportIdentity(term)+'"').join(' OR '),select='id,subject,parentFolderId,isDraft,receivedDateTime,sentDateTime,from,sender,toRecipients,ccRecipients,conversationId,hasAttachments';
+ const terms=searchTerms(scope),select='id,subject,parentFolderId,isDraft,receivedDateTime,sentDateTime,from,sender,toRecipients,ccRecipients,conversationId,hasAttachments';
  const direction=(message:Message):'sent'|'received'=>message.parentFolderId===sent||owner.aliases.has(normalize(message.sender?.emailAddress?.address||''))?'sent':'received';
  const eligible=(message:Message)=>typeof message.id==='string'&&message.id.length>0&&message.id.length<=2048&&!!message.parentFolderId&&!excluded.has(message.parentFolderId)&&message.isDraft===false;
  const warned=new Set<string>();
@@ -316,6 +343,33 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
  };
  const byDate=(a:Message,b:Message)=>instant(direction(b)==='sent'?b.sentDateTime:b.receivedDateTime).localeCompare(instant(direction(a)==='sent'?a.sentDateTime:a.receivedDateTime));
  const byActivity=(a:Message,b:Message)=>activityScore(b.subject||'')-activityScore(a.subject||'')||byDate(a,b);
+ const selectBodies=(messages:Message[],limit:number)=>{
+  if(messages.length<=limit)return messages.sort(byActivity);
+  // Keep different months and correspondence threads in a bounded read. A
+  // later reply is still eligible: it can document a distinct piece of work.
+  const months=new Map<string,number>(),threads=new Map<string,number>();
+  const describe=(message:Message)=>{
+   const own=direction(message)==='sent',subject=message.subject||'';
+   const month=localDay(own?message.sentDateTime:message.receivedDateTime).slice(0,7);
+   const thread=message.conversationId?'id:'+message.conversationId:'subject:'+normalizeReportIdentity(subject.replace(/^(?:\s*(?:re|tr|fwd?|rv|r|i)\s*:\s*)+/i,''));
+   const score=activityScore(subject)+(own?3:0)+(message.hasAttachments?1:0);
+   return {message,month,thread,score};
+  };
+  const count=({month,thread}:ReturnType<typeof describe>)=>{
+   months.set(month,(months.get(month)||0)+1);threads.set(thread,(threads.get(thread)||0)+1);
+  };
+  for(const id of readIds){const previous=candidates.get(id);if(previous)count(describe(previous));}
+  const pool=messages.sort(byDate).map(describe),selected:Message[]=[];
+  while(pool.length&&selected.length<limit){
+   let best=0,highest=-Infinity;
+   for(const [index,item] of pool.entries()){
+    const score=item.score-Math.min(3,months.get(item.month)||0)*4-Math.min(3,threads.get(item.thread)||0)*6;
+    if(score>highest){best=index;highest=score;}
+   }
+   const [chosen]=pool.splice(best,1);count(chosen);selected.push(chosen.message);
+  }
+  return selected;
+ };
  const readBatch=async(selected:Message[])=>{
   if(!selected.length&&total!==undefined)return;
   total=readCount+selected.length;progress('reading',candidates.size);
@@ -334,20 +388,31 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   }
  };
  try{
+ const windows=searchWindows(scope);
  for(const field of ['received','sent'] as const){
   // Graph's search dates are not the consultant's local civil dates. Widen the
   // index window, then enforce the exact Europe/Paris day on each returned item.
-  const search=JSON.stringify(field+'>='+shiftDay(scope.start,-1)+' AND '+field+'<'+shiftDay(scope.end,2)+' AND ('+terms+')'),endpoint='/me/messages';
-  let path=endpoint+'?'+new URLSearchParams({'$search':search,'$select':select,'$top':String(REPORT_OUTLOOK_LIMITS.pageSize)});if(path.length>8000)throw new Error('Réduisez les références recherchées pour ce projet.');
-  for(let page=0;page<REPORT_OUTLOOK_LIMITS.pagesPerStream;page++){
+  const endpoint='/me/messages';
+  const queue=windows.map(({start,end})=>{
+   const search=JSON.stringify(field+'>='+shiftDay(start,-1)+' AND '+field+'<'+shiftDay(end,2)+' AND ('+terms+')');
+   const path=endpoint+'?'+new URLSearchParams({'$search':search,'$select':select,'$top':String(REPORT_OUTLOOK_LIMITS.pageSize)});
+   if(path.length>8000)throw new Error('Réduisez les références recherchées pour ce projet.');
+   return {search,path};
+  });
+  for(let page=0;queue.length&&page<REPORT_OUTLOOK_LIMITS.pagesPerStream;page++){
+   const {search,path}=queue.shift()!;
    metadataRequests++;
    const result=await graph<{value:Message[];'@odata.nextLink'?:string}>(transport,state,revision,token,path,signal);if(!Array.isArray(result.value)||result.value.length>REPORT_OUTLOOK_LIMITS.pageSize)throw new Error('Résultats Outlook invalides.');
-   for(const message of result.value){if(direction(message)!==(field==='sent'?'sent':'received'))continue;collect(message);if(candidates.has(message.id))original.add(message.id);}
+   // Graph sent/received are dates, not message direction. A reply archived
+   // outside Sent Items may be returned on either page; collect() rechecks
+   // eligibility, actual direction, date and project, and deduplicates by ID.
+   for(const message of result.value){collect(message);if(candidates.has(message.id))original.add(message.id);}
    pages++;progress('search',candidates.size,field);
-   if(!result['@odata.nextLink'])break;path=nextPage(result['@odata.nextLink'],endpoint,search);
+   if(result['@odata.nextLink'])queue.push({search,path:nextPage(result['@odata.nextLink'],endpoint,search)});
   }
+  if(queue.length)warn('Recherche ciblée : les échanges ont été répartis sur la période avant de parcourir les pages supplémentaires.');
  }
- await readBatch([...candidates.values()].sort(byActivity).slice(0,12));
+ await readBatch(selectBodies([...candidates.values()],12));
  await optional('Lecture partielle : la découverte des dossiers Outlook a été interrompue ; les échanges déjà identifiés restent disponibles.',async()=>{
   const discovered=await projectFolders(scope,excluded,get,signal,warn);
   for(const [id,reference]of discovered.identified)folderReferences.set(id,reference);
@@ -395,12 +460,17 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   }
  });
  const remaining=[...candidates.values()].filter(message=>!readIds.has(message.id)),slots=REPORT_OUTLOOK_LIMITS.bodies-readCount;
- const folders=remaining.filter(message=>folderReferences.has(message.parentFolderId||'')).sort(byActivity);
- const direct=remaining.filter(message=>!folderReferences.has(message.parentFolderId||'')&&(original.has(message.id)||!!projectReference(scope,message.subject||''))).sort(byActivity);
- const broad=remaining.filter(message=>!folderReferences.has(message.parentFolderId||'')&&!original.has(message.id)&&!projectReference(scope,message.subject||'')).sort((a,b)=>Number(b.hasAttachments===true)-Number(a.hasAttachments===true)||byActivity(a,b));
- const selected=[...folders.slice(0,Math.min(16,slots)),...broad.slice(0,Math.min(8,Math.max(0,slots-Math.min(16,folders.length))))];
- for(const message of [...direct,...folders.slice(16),...broad.slice(8)])if(selected.length<slots)selected.push(message);
- await readBatch(selected.slice(0,slots));
+ const anchoredThreads=new Set(records.filter(record=>record.reference&&!record.ambiguous).map(record=>record.message.conversationId).filter(id=>id&&!blockedConversations.has(id)));
+ const targeted:Message[]=[],broad:Message[]=[];
+ for(const message of remaining){
+  const relevant=folderReferences.has(message.parentFolderId||'')||original.has(message.id)||projectReference(scope,message.subject||'')||anchoredThreads.has(message.conversationId);
+  (relevant?targeted:broad).push(message);
+ }
+ // The period supplement can identify an otherwise unlabelled attachment.
+ // It must not displace correspondence already tied to the project.
+ const selected=selectBodies(targeted,slots);
+ if(selected.length<slots)selected.push(...selectBodies(broad,slots-selected.length));
+ await readBatch(selected);
  const attachmentCandidates=records.filter(record=>record.message.hasAttachments===true&&!record.ambiguous).sort((a,b)=>Number(folderReferences.has(b.message.parentFolderId||''))-Number(folderReferences.has(a.message.parentFolderId||''))||reportActivityScore(b.source.title+'\n'+b.source.text)-reportActivityScore(a.source.title+'\n'+a.source.text)||Number(!!b.reference)-Number(!!a.reference)||byActivity(a.message,b.message));
  for(const record of attachmentCandidates){
   if(attachmentBudget.downloaded>=REPORT_ATTACHMENT_LIMITS.files||attachmentBudget.listed>=REPORT_ATTACHMENT_LIMITS.listings||attachmentBudget.bytes>=REPORT_ATTACHMENT_LIMITS.bytes||attachmentBudget.text>=REPORT_ATTACHMENT_LIMITS.text){warn(REPORT_ATTACHMENT_LIMIT_WARNING);break;}

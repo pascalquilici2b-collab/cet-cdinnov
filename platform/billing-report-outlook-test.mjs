@@ -103,6 +103,59 @@ test('caller cancellation stops an in-flight Graph page, and invalid scope never
  const before=h.calls.length;await assert.rejects(h.api.searchReportOutlook(h.transport,{...scope,start:'2026-02-30'}),/date/);assert.equal(h.calls.length,before);
 });
 
+test('a busy semester preserves six dated themes, complete aliases and archived sent replies within the same page and body limits',async t=>{
+ const semester={project:'UNIT-MAB',terms:['UNIT-MAB','UNITMAB'],otherTerms:['UNIT-GEOPARKS','UNIT-MAB-2'],start:'2026-01-01',end:'2026-06-30',intervention:'Semestre 4'};
+ const themes=['UNIT-MAB – compte rendu de coordination','UNIT MAB – verbale del comitato','UNIT_MAB – atelier partenaires','UNITMAB – scambio sul budget','UNIT‑MAB – synthèse du suivi','UNIT-MAB – incontro di avanzamento'];
+ const rows=new Map(),add=(id,date,subject,extra={})=>{
+  const timestamp=date+'T10:00:00Z';
+  const row=message(id,{receivedDateTime:timestamp,sentDateTime:timestamp,subject,conversationId:id,uniqueBody:{contentType:'text',content:'Nous avons transmis les observations sur les travaux.'},...extra});
+  rows.set(id,row);return row;
+ };
+ themes.forEach((title,index)=>{
+  const month='2026-0'+(index+1);
+  add('theme-'+index,month+'-06',title,index%2?{sender:{emailAddress:{address:alice}},parentFolderId:'ARCHIVE'}:{});
+  for(let i=0;i<10;i++)add('noise-'+index+'-'+i,month+'-24','RE: UNIT-MAB – dossier de validation',{conversationId:'same-thread'});
+ });
+ // A single globally newest-first query with four pages would never reach
+ // January through April. Real Graph pages stop at 25 items in this reader.
+ for(let i=0;i<110;i++)add('noise-may-'+i,'2026-05-04','RE: UNIT-MAB – dossier de validation',{conversationId:'same-thread'});
+ add('neighbour','2026-01-08','UNIT-MAB-2 – comité technique');
+ add('unrelated','2026-02-08','UNIT-GEOPARKS – compte rendu');
+ add('early','2025-12-31','UNIT-MAB – atelier');
+ add('late','2026-07-01','UNIT-MAB – atelier');
+ const all=[...rows.values()].sort((a,b)=>b.receivedDateTime.localeCompare(a.receivedDateTime));
+ const observed=[],h=await fixture(t,{page:url=>{
+  const query=JSON.parse(url.searchParams.get('$search'));observed.push(query);
+  const [field,start,end]=query.match(/^(received|sent)>=(\d{4}-\d\d-\d\d) AND \1<(\d{4}-\d\d-\d\d)/).slice(1);
+  // Archived replies appeared only in the 'received' index page.
+  const within=all.filter(row=>row.receivedDateTime>=start&&row.receivedDateTime<end&&(field==='received'||!row.id.startsWith('theme-')));
+  const offset=Number(url.searchParams.get('$skiptoken')||0),next=new URL(url);next.searchParams.set('$skiptoken',String(offset+25));
+  return Response.json({value:within.slice(offset,offset+25),...(within.length>offset+25?{'@odata.nextLink':next.href}:{})});
+ },complement:url=>Response.json({value:Array.from({length:15},(_,i)=>message('other-'+i,{subject:'Rapport de validation',hasAttachments:true}))}),body:id=>Response.json(rows.get(id))});
+ await h.connect();const warnings=[],sources=await h.api.searchReportOutlook(h.transport,semester,undefined,undefined,value=>warnings.push(value));
+ assert.equal(observed.length,8);assert.ok(observed.every(query=>['"unit mab"','"unit-mab"','"unit_mab"','"unitmab"'].every(term=>query.includes(term))&&!query.includes('"unit"')&&!query.includes('@')));
+ assert.equal(warnings.filter(value=>value.includes('répartis sur la période')).length,1);
+ assert.equal(h.bodies.length,40);assert.equal(new Set(h.bodies).size,40);
+ assert.ok(h.bodies.every(id=>id.startsWith('theme-')||id.startsWith('noise-')));
+ const kept=sources.filter(source=>themes.includes(source.title));
+ assert.deepEqual(kept.map(source=>source.title).sort(),[...themes].sort());
+ assert.equal(kept.filter(source=>source.direction==='sent').length,3);
+ assert.equal(new Set(kept.map(source=>source.date.slice(0,7))).size,6);
+ assert.ok(themes.every((_,index)=>h.bodies.slice(0,12).includes('theme-'+index)));
+});
+
+test('Italian reply chains and signatures cannot turn prior quoted work into consultant actions',async t=>{
+ const rows=['Da: precedente@example.test\nInviato: lunedì 1 gennaio 2024\nOggetto: scambio','Il giorno lunedì 1 gennaio 2024 Mario ha scritto:','------ Messaggio originale ------','Inviato dal mio telefono'].map((quote,index)=>message('it-'+index,{
+  parentFolderId:'SENT',subject:'ALFA-26 – riunione di coordinamento',uniqueBody:undefined,
+  body:{contentType:'text',content:'Abbiamo trasmesso il verbale.\n'+quote+'\nAbbiamo partecipato alla riunione precedente. DocumentoRiservato.pdf'}
+ }));
+ const h=await fixture(t,{page:()=>Response.json({value:rows}),body:id=>Response.json(rows.find(row=>row.id===id))});
+ await h.connect();const sources=await h.api.searchReportOutlook(h.transport,scope);
+ assert.equal(sources.length,rows.length);
+ assert.ok(sources.every(source=>source.text==='Abbiamo trasmesso il verbale.'&&source.direction==='sent'));
+ assert.doesNotMatch(JSON.stringify(sources),/precedente|partecipato|DocumentoRiservato/);
+});
+
 test('wrong tenant or missing mail-read grants fail before mailbox access',async t=>{
  for(const value of [{...result(alice),account:{...result(alice).account,tenantId:'different-tenant'}},{...result(alice),scopes:['User.Read','Mail.Send']}]){
   const h=await fixture(t);h.auth.value=value;await assert.rejects(h.connect(),/autorisez la lecture/);assert.equal(h.calls.length,0);assert.equal(h.bodies.length,0);
