@@ -1,3 +1,4 @@
+import {withSessionStyles} from './session-styles.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,readFile,writeFile,copyFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -58,6 +59,6 @@ portal=portal.replace(/const CDI_FACTURX_DOCUMENT = ("(?:[^"\\]|\\.)*");/,(_matc
  doc=doc.replace('</head>','<style id="cdi-converter-apple">'+converterStyle+'</style><script id="cdi-converter-theme">'+converterTheme+'</script></head>');
  return 'const CDI_FACTURX_DOCUMENT = '+JSON.stringify(doc).replaceAll('<','\\u003c')+';';
 });
-await writeFile(portalPath,secureHtml(portal));
+await writeFile(portalPath,secureHtml(await withSessionStyles(portal)));
 await secureHtmlFile(path.join(root,'platform/outlook-callback.html'),'callback');
 console.log('Application Worker, typed transport, shared React modules and market controller built.');

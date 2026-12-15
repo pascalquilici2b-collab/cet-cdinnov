@@ -149,8 +149,35 @@ try {
   await page.evaluate(()=>{void authLogout();});releaseVerify();holdVerify=null;
   await page.waitForFunction(()=>!document.getElementById('authLogin').disabled);assert.equal(await page.evaluate(()=>getSession()),null);assert.equal(await page.evaluate(()=>AUTH_USER),null);
   await page.waitForFunction(async()=>{const r=await fetch('/api/v1/session');return r.status===401;});
+  // A different tab can sign out while this cold-start dialog still awaits
+  // the response to a valid password. The late result must not reopen it.
+  await page.evaluate(email=>{
+    const budgets={email,sessionId:'expired-before-reload',expiresAt:Date.now()-1};
+    localStorage.setItem('cet_auth_session',JSON.stringify({email,budgets}));
+  },users[1]);
+  await page.reload();
+  const lock=page.getByRole('dialog',{name:'Session expirée'});
+  await lock.locator('[data-reconnect]').click();
+  assert.equal(await page.evaluate(()=>AUTH_USER),null);
+  const peer=await context.newPage();
+  await peer.goto(base);await peer.locator('[data-reconnect]').waitFor();
+  const verification=Promise.withResolvers(),heldLogin=Promise.withResolvers();
+  holdVerify=heldLogin.promise;verifyReached=verification.resolve;
+  try{
+    await lock.getByLabel('Mot de passe',{exact:true}).fill(ctx.password);
+    await lock.locator('button[type=submit]').click();
+    await verification.promise;
+    await peer.evaluate(()=>CDISession.logout());
+    await lock.waitFor({state:'detached'});
+  }finally{heldLogin.resolve();holdVerify=null;}
+  await page.waitForFunction(()=>!portalSigninPending&&!portalReconnecting);
+  assert.equal(await page.evaluate(()=>getSession()),null);
+  assert.equal(await page.evaluate(()=>AUTH_USER),null);
+  assert.equal(await page.evaluate(()=>document.body.classList.contains('authed')),false);
+  assert.equal(await page.evaluate(async()=>(await fetch('/api/v1/session')).status),401);
+  await peer.close();
   assert.ok(requests.every(r=>!r.bearer),'The application never sends a portal bearer token');
   assert.equal(await ctx.kv.get('markets-test'),before);assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
-  await writeFile(join(out,'identity-browser-checks.json'),JSON.stringify({frontendArtifact:process.env.FRONTEND_ARTIFACT||null,workerArtifact:process.env.SESSION_WORKER_ARTIFACT||null,checks:['real browser password derivation and HMAC','HttpOnly Secure SameSite Strict cookie','no browser-readable bearer','server revocation of copied cookie','CSRF denial','existing-session reload','direction and employee permissions','logout','late login response ignored','last account identity and bounded portrait only','remembered selection still requires password with no request','other account clears pending email and password','keyboard tooltip','desktop mobile and dark login','last account replaced after a different successful login'],requests,errors,blocked,portalUnchanged:true},null,2));
+  await writeFile(join(out,'identity-browser-checks.json'),JSON.stringify({frontendArtifact:process.env.FRONTEND_ARTIFACT||null,workerArtifact:process.env.SESSION_WORKER_ARTIFACT||null,checks:['real browser password derivation and HMAC','HttpOnly Secure SameSite Strict cookie','no browser-readable bearer','server revocation of copied cookie','CSRF denial','existing-session reload','direction and employee permissions','logout','late login response ignored','cold reauthentication cancelled by cross-tab logout','last account identity and bounded portrait only','remembered selection still requires password with no request','other account clears pending email and password','keyboard tooltip','desktop mobile and dark login','last account replaced after a different successful login'],requests,errors,blocked,portalUnchanged:true},null,2));
   console.log('PASS: real portal login and browser crypto, reload, roles, logout and late response; synthetic data unchanged.');
 }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));await ctx.worker.dispose();}

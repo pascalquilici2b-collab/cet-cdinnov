@@ -76,5 +76,36 @@ try{
  const lateResult=await page.evaluate(()=>window.qaPending);assert.match(lateResult.error,/session a changé/);assert.equal(await page.locator('#cdi-session-dialog').count(),0);await page.evaluate(session=>CDISession.accept(session),session);checks.push({name:'late-sheets-body-cannot-update-replacement-session',passed:true});
  await page.goto(base);await page.waitForFunction(()=>document.body.classList.contains('authed'));await page.evaluate(()=>{const input=document.createElement('input');input.id='qa-secret';input.value='PRIVATE OLD ACCOUNT';document.querySelector('#content').append(input);CDISession.expire();});await page.getByRole('button',{name:'Se reconnecter',exact:true}).click();await page.locator('#cdi-session-dialog').getByLabel('Adresse e-mail',{exact:true}).fill(users[1]);await page.locator('#cdi-session-dialog').getByLabel('Mot de passe',{exact:true}).fill(ctx.password);await page.locator('#cdi-session-dialog button[type=submit]').click();await page.getByRole('dialog').waitFor({state:'detached'}).catch(async error=>{console.log('DIALOG ERROR',await page.locator('#cdi-session-dialog').innerText());throw error;});assert.equal(await page.locator('#qa-secret').count(),0);assert.equal(await page.evaluate(()=>AUTH_USER),users[1]);checks.push({name:'different-account-clears-private-dom',passed:true});
  await page.evaluate(()=>authLogout());assert.equal(await page.locator('#cdi-session-dialog').count(),0);assert.equal(await page.evaluate(()=>CDISession.read()),null);checks.push({name:'intentional-logout-no-dialog',passed:true});
+ // A consultant with default permissions matches freshState() even when no
+ // workspace has been loaded. An expired session must never resume that shell.
+ for(const expired of [true,false]){
+   const since=requests.length;
+   await page.evaluate(({email,expired})=>{
+     const budgets={email,sessionId:'cold-start',expiresAt:Date.now()+(expired?-60000:60000)};
+     localStorage.setItem('cet_auth_session',JSON.stringify({email,budgets}));
+   },{email:users[1],expired});
+   await page.reload();
+   const lock=page.getByRole('dialog',{name:'Session expirée'});
+   await lock.waitFor();
+   const identityRequests=requests.slice(since).filter(r=>r.path==='/api/v1/session'&&r.method==='GET');
+   assert.deepEqual(identityRequests.map(r=>r.status),expired?[]:[401]);
+   const peer=await context.newPage();
+   try{
+     await peer.goto(base);await peer.getByRole('dialog',{name:'Session expirée'}).waitFor();
+     await lock.locator('[data-reconnect]').click();
+     const password=lock.getByLabel('Mot de passe',{exact:true});
+     assert.equal(await lock.getByLabel('Adresse e-mail',{exact:true}).inputValue(),users[1]);
+     await password.fill(ctx.password);await lock.locator('button[type=submit]').click();
+     for(const tab of [page,peer]){
+       await tab.waitForFunction(()=>document.body.classList.contains('authed')&&!!portalClean);
+       assert.equal(await tab.locator('#cdi-session-dialog').count(),0);
+       assert.equal(await tab.evaluate(()=>CDISession.read()?.email),users[1]);
+       assert.equal(await tab.evaluate(()=>state.params.entreprise),'CDInnov test');
+     }
+     assert.equal(requests.slice(since).filter(r=>r.path==='/api/v1/portal'&&r.method==='GET'&&r.status===200).length,2);
+     checks.push({name:'cold-reconnect-and-peer-'+(expired?'expired-metadata':'missing-cookie'),passed:true});
+   }finally{await peer.close();}
+   await page.evaluate(()=>authLogout());
+ }
  assert.deepEqual(errors,[]);await writeFile(join(out,'checks.json'),JSON.stringify({checks,requests,errors},null,2));console.log('PASS all session UI checks:',checks.length);
 }catch(error){const page=browser.contexts()[0]?.pages()[0];if(page){await page.screenshot({path:join(out,'failure.png')}).catch(()=>{});await writeFile(join(out,'failure.txt'),error.stack+'\n'+await page.locator('body').innerText());}throw error;}finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));await ctx.worker.dispose();}

@@ -1,66 +1,156 @@
-body.cdi-session-locked > :not(#cdi-session-dialog):not(script):not(link):not(style) { visibility: hidden !important; }
-.cdi-session-dialog { --session-surface:#fff; --session-text:#1d1d1f; --session-muted:#626269; --session-field:#f5f5f7; --session-line:#d2d2d7; box-sizing:border-box; position:fixed; inset:0; margin:auto; width:min(420px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; padding:32px; border:1px solid rgba(0,0,0,.07); border-radius:24px; background:var(--session-surface); color:var(--session-text); box-shadow:0 24px 80px #0003,0 2px 10px #0000000d; font-family:Inter, -apple-system, BlinkMacSystemFont,"Segoe UI",sans-serif; text-align:center; }
-.cdi-session-dialog::backdrop { background:rgba(232,233,237,.88); backdrop-filter:blur(12px); }
+/* Shared by the portal, Budgets and Sheets. No network request on expiry. */
+body.cdi-session-locked > :not(#cdi-session-dialog):not(script):not(link):not(style) { visibility:hidden !important; }
+body.cdi-session-locked { overflow:hidden; }
+#authGate, .cdi-session-dialog {
+  --session-canvas:radial-gradient(ellipse at 18% 8%, #dceeff 0%, transparent 57%),
+    radial-gradient(ellipse at 89% 93%, #e5e6ff 0%, transparent 53%), #f5f7fb;
+  --session-surface:#fff;
+  --session-text:#1d1d1f;
+  --session-muted:#616571;
+  --session-line:#d4d8e0;
+  --session-field:#f8f9fb;
+  --session-shadow:0 24px 70px -18px #26426829, 0 3px 12px #26426808;
+  --session-edge:#344d721a;
+  --session-mark:#fff;
+  --session-accent:#0066c9;
+  --session-ring:#1976dc;
+  --session-button:linear-gradient(180deg,#0872dc,#0064cc);
+}
+html:is([data-theme=dark],.dark) :is(#authGate,.cdi-session-dialog) {
+  --session-canvas:radial-gradient(ellipse at 18% 8%, #142b42 0%, transparent 57%),
+    radial-gradient(ellipse at 89% 93%, #23223b 0%, transparent 53%), #101217;
+  --session-surface:#242426;
+  --session-text:#f5f5f7;
+  --session-muted:#b9bdc8;
+  --session-line:#56565c;
+  --session-field:#303033;
+  --session-shadow:0 24px 76px -15px #0009;
+  --session-edge:#ffffff1a;
+  --session-mark:#45290a;
+  --session-accent:#67b5ff;
+  --session-ring:#69b8ff;
+}
+.cdi-session-dialog::backdrop { background:var(--session-canvas,#eef2f8); }
+.cdi-session-dialog {
+  box-sizing:border-box;
+  position:fixed;
+  inset:0;
+  margin:auto;
+  width:min(420px,calc(100vw - 32px));
+  max-width:none;
+  max-height:calc(100dvh - 32px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:34px 32px 32px;
+  border:1px solid var(--session-edge);
+  border-radius:28px;
+  background:var(--session-surface);
+  color:var(--session-text);
+  box-shadow:var(--session-shadow);
+  font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+  text-align:center;
+}
 .cdi-session-dialog .cdi-session-icon {
   display:grid;
   place-items:center;
-  width:48px;
-  height:48px;
-  margin:0 auto 16px;
-  border-radius:15px;
-  color:#955300;
-  background:#fff3db;
+  width:56px;
+  height:56px;
+  margin:0 auto 18px;
+  border-radius:18px;
+  background:linear-gradient(155deg,#fff6e2,#ffebc9);
+  color:#e58109;
+  box-shadow:inset 0 0 0 1px #e5810914;
 }
-.cdi-session-icon svg { width:25px; height:25px; }
-.cdi-session-dialog h2 { margin:0 0 8px; color:var(--session-text); font-size:24px; font-weight:650; letter-spacing:-.65px; line-height:1.2; }
-.cdi-session-dialog #cdi-session-description { margin:0 0 24px; color:var(--session-muted); font-size:15px; line-height:1.5; }
-.cdi-session-dialog button.cdi-session-primary {
+html:is([data-theme=dark],.dark) .cdi-session-icon {
+  background:linear-gradient(155deg,#513c21,#392d22);
+  color:#ffb74c;
+  box-shadow:inset 0 0 0 1px #ffbd621f;
+}
+.cdi-session-icon svg { width:30px; height:30px; margin-bottom:2px; }
+.cdi-session-dialog h2 { margin:0 0 8px; color:inherit; font:650 25px/1.2 var(--font-sans,system-ui); letter-spacing:-.8px; }
+.cdi-session-dialog #cdi-session-description {
+  max-width:30ch;
+  margin:0 auto 26px;
+  color:var(--session-muted);
+  font-size:15px;
+  line-height:1.45;
+  text-wrap:balance;
+}
+.cdi-session-dialog button.cdi-session-primary, #authGate .auth-btn {
   box-sizing:border-box;
-  display:grid;
-  place-items:center;
   width:100%;
-  min-height:52px;
+  min-height:50px;
   padding:10px;
   border:0;
-  border-radius:14px;
-  color:#fff;
-  background:#0068d3;
-  font-family:inherit;
-  font-size:15px;
-  font-weight:600;
-  line-height:1.4;
+  border-radius:16px;
+  background:var(--session-button);
+  color:white;
+  box-shadow:inset 0 1px 0 #ffffff26, 0 4px 10px #0066cc20;
+  font:600 15px/1.4 var(--font-sans,system-ui);
+  letter-spacing:-.2px;
   cursor:pointer;
-  transition:background .15s;
+  transition:filter .15s,transform .15s;
 }
-.cdi-session-dialog button[data-reconnect] { grid-template-columns:32px minmax(0, 1fr) 32px; }
+.cdi-session-dialog button.cdi-session-primary { display:grid; place-items:center; }
+.cdi-session-dialog button[data-reconnect] { grid-template-columns:34px minmax(0, 1fr) 34px; }
 .cdi-session-avatar {
   position:relative;
   display:grid;
   place-items:center;
-  width:32px;
-  height:32px;
+  width:34px;
+  height:34px;
   border-radius:50%;
   overflow:hidden;
   background:#e8f1ff;
   color:#174c84;
-  box-shadow:0 0 0 1px #ffffff59;
+  box-shadow:0 0 0 1.5px #ffffff90;
   font-size:12px;
 }
 .cdi-session-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-.cdi-session-action { display:flex; align-items:center; justify-content:center; gap:8px; min-width:0; }
-.cdi-session-action-icon { flex:none; width:18px; height:18px; }
-.cdi-session-dialog button.cdi-session-primary:hover { background:#005fbd; }
-.cdi-session-dialog button.cdi-session-primary:disabled { opacity:.65; cursor:wait; }
+.cdi-session-action { display:flex; align-items:center; justify-content:center; gap:9px; min-width:0; }
+.cdi-session-action-icon { flex:none; width:20px; height:20px; }
+.cdi-session-dialog button.cdi-session-primary:hover, #authGate button.auth-btn:hover { filter:brightness(.94); }
+.cdi-session-dialog button.cdi-session-primary:disabled, #authGate button.auth-btn:disabled { opacity:.65; cursor:wait; }
 .cdi-session-dialog [hidden] { display:none !important; }
-.cdi-session-dialog form { text-align:left; }
-.cdi-session-dialog label { display:block; margin:16px 0 7px; font-size:13px; font-weight:600; color:var(--session-text); }
-.cdi-session-dialog input { box-sizing:border-box; width:100%; height:46px; margin:0; padding:10px 12px; border:1px solid var(--session-line); border-radius:10px; background:var(--session-field); color:var(--session-text); font:inherit; font-size:16px; }
-.cdi-session-dialog form button { margin-top:22px; }
-.cdi-session-dialog :focus-visible { outline:3px solid #58a9ff; outline-offset:3px; }
-.cdi-session-dialog .cdi-session-error { margin:12px 0 0; color:#bd291e; font-size:13px; line-height:1.45; }
-html[data-theme=dark] .cdi-session-dialog, html.dark .cdi-session-dialog { --session-surface:#242426; --session-text:#f5f5f7; --session-muted:#b9b9c0; --session-field:#303033; --session-line:#56565c; border-color:#ffffff12; box-shadow:0 24px 80px #0009; }
-html[data-theme=dark] .cdi-session-dialog::backdrop, html.dark .cdi-session-dialog::backdrop { background:rgba(18,18,20,.9); }
-html[data-theme=dark] .cdi-session-icon, html.dark .cdi-session-icon { color:#ffd084; background:#493619; }
-html[data-theme=dark] .cdi-session-error, html.dark .cdi-session-error { color:#ff9d95; }
-@media (max-width:420px) { .cdi-session-dialog { padding:26px 24px; } }
-@media (prefers-reduced-motion:reduce) { .cdi-session-dialog * { transition:none !important; } }
+.cdi-session-dialog form { text-align:left; margin:0; }
+.cdi-session-dialog label, #authGate .auth-label { display:block; margin:16px 0 7px; font-size:13px; font-weight:550; color:var(--session-text); }
+.cdi-session-field { position:relative; }
+.cdi-session-field svg { position:absolute; top:50%; left:14px; transform:translateY(-50%); color:var(--session-muted); pointer-events:none; }
+.cdi-session-field:focus-within svg { color:var(--session-accent); }
+.cdi-session-dialog .cdi-session-field input, #authGate input.auth-inp {
+  box-sizing:border-box;
+  width:100%;
+  height:48px;
+  margin:0;
+  padding:10px 12px;
+  border:1px solid var(--session-line);
+  border-radius:13px;
+  background:var(--session-field);
+  color:var(--session-text);
+  font:inherit;
+  font-size:16px;
+}
+.cdi-session-dialog .cdi-session-field input { padding-left:42px; }
+.cdi-session-dialog form button, #authGate button.auth-btn { margin-top:22px; }
+.cdi-session-dialog :focus-visible, #authGate :focus-visible { outline:2px solid var(--session-ring); outline-offset:3px; }
+.cdi-session-dialog button.cdi-session-primary:focus-visible, #authGate .auth-recent-account:focus-visible {
+  outline-offset:2px;
+  outline-color:color-mix(in srgb,var(--session-ring) 80%,transparent);
+}
+.cdi-session-dialog .cdi-session-field input:focus, #authGate input.auth-inp:focus {
+  outline:2px solid transparent;
+  border-color:var(--session-ring);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--session-ring) 18%,transparent);
+}
+.cdi-session-dialog .cdi-session-error { margin:12px 0 0; color:#bd291e; font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
+html:is([data-theme=dark],.dark) .cdi-session-error { color:#ff9d95; }
+@media (max-width:420px) {
+  .cdi-session-dialog { padding:28px 20px 24px; border-radius:24px; }
+  .cdi-session-dialog h2 { font-size:23px; }
+}
+@media (max-height:550px) {
+  .cdi-session-dialog { padding-block:20px; }
+  .cdi-session-dialog .cdi-session-icon { width:42px; height:42px; border-radius:14px; margin-bottom:12px; }
+  .cdi-session-dialog #cdi-session-description { margin-bottom:16px; }
+}
+@media (prefers-reduced-motion:reduce) { .cdi-session-dialog *, #authGate * { transition:none !important; } }

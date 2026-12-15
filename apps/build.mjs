@@ -1,3 +1,4 @@
+import {withSessionStyles} from '../platform/session-styles.mjs';
 import {build} from 'vite';
 import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -9,5 +10,5 @@ const links=html.match(/<link rel="stylesheet" href="\/design\/[^>]+>/g)||[];
 for(const link of links)html=html.replace(link,'');
 html=html.replace('</head>',links.join('\n')+'\n<link rel="stylesheet" href="/design/apple.css?v=apple1">\n<link rel="stylesheet" href="/design/interactions.css?v=editor-motion-20261020">\n</head>');
 html=html.replace('<head>','<head>\n<script src="/platform/theme.js?v=apple-motion-20261020"></script>');
-await writeFile(output,secureHtml(html,'budgets'));
+await writeFile(output,secureHtml(await withSessionStyles(html),'budgets'));
 console.log('Budget React/TypeScript sources built; historical assets retained.');
