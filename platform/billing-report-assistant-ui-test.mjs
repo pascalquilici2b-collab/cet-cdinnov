@@ -64,7 +64,14 @@ test('semester work is researched once, remains attributable by the consultant, 
  const {interventionSuggestions}=await import('data:text/javascript;base64,'+Buffer.from(backendBundle.outputFiles[0].text).toString('base64'));
  const actualBackend=[],providerCalls=[],quotaRecords=[],serverErrors=[],timeoutHTTPRequests=[];
  const quotaDB={prepare(sql){const entry={sql};quotaRecords.push(entry);return{bind(...values){entry.values=values;return{async first(){return{reserved:1};},async run(){return{};}};}};}};
- const emptyProvider={MARKETS_AI:{async run(model,input){providerCalls.push({model,input});return{response:JSON.stringify({suggestions:[]})};}}};
+ // All existing fallbacks exercise an empty model. The sparse-answer case
+ // returns exactly one real, quoted activity despite many available sources.
+ const fixtureProvider={MARKETS_AI:{async run(model,input){
+  providerCalls.push({model,input});
+  const first=JSON.parse(input.messages.at(-1).content).sources.find(source=>source.id==='mail:rich-0');
+  const suggestions=first?[{text:'Régularisation du dossier CRF',sourceIds:[first.id],confirmed:false,evidence:[{sourceId:first.id,quote:first.text}]}]:[];
+  return{response:JSON.stringify({suggestions})};
+ }}};
  const outlookBrand=await readFile(resolve(root,'icons/outlook-brand.png'));
  const server=createServer(async(request,response)=>{try{
   if(request.url==='/api/report-assistant-timeout'){
@@ -76,7 +83,7 @@ test('semester work is researched once, remains attributable by the consultant, 
   if(request.url==='/api/report-assistant-fixture'){
    assert.equal(request.method,'POST');const chunks=[];for await(const chunk of request)chunks.push(chunk);const raw=Buffer.concat(chunks).toString();
    const endpointRequest=new Request('http://127.0.0.1/api/v1/billing/intervention-suggestions',{method:'POST',headers:{'Content-Type':request.headers['content-type']||''},body:raw});
-   const result=await interventionSuggestions(endpointRequest,quotaDB,emptyProvider,(status,body)=>Response.json(body,{status}));const body=await result.text();actualBackend.push({input:JSON.parse(raw),status:result.status,result:JSON.parse(body)});response.writeHead(result.status,Object.fromEntries(result.headers));response.end(body);return;
+   const result=await interventionSuggestions(endpointRequest,quotaDB,fixtureProvider,(status,body)=>Response.json(body,{status}));const body=await result.text();actualBackend.push({input:JSON.parse(raw),status:result.status,result:JSON.parse(body)});response.writeHead(result.status,Object.fromEntries(result.headers));response.end(body);return;
   }
   if(request.url==='/'){response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});response.end('<!doctype html><html lang="fr"><meta charset="utf-8"><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script type="module" src="/bundle.js"></script></html>');return;}
   if(request.url==='/icons/outlook-brand.png'){response.writeHead(200,{'Content-Type':'image/png'});response.end(outlookBrand);return;}
@@ -321,6 +328,80 @@ test('semester work is researched once, remains attributable by the consultant, 
   assert.deepEqual(await page.evaluate(()=>window.qa.calls.driveSearch[2].fileHints),[]);
   await release('drive:3');await expect(proposal(driveWork)).toBeVisible();
   await expect(button('Faire remplir par l’IA')).toBeEnabled();
+
+  // Several lines in one semester, including two distinct meetings of the
+  // same committee. No consultant profile is stated in the messages.
+  await button('OneDrive · '+driveTitle).click();
+  await picker.getByRole('button',{name:'Déconnecter OneDrive',exact:true}).click();
+  await expect(picker).toHaveCount(0);
+  const richRows=bpuRows.map((row,i)=>({...row,days:['9','1,5','1','1'][i]}));
+  const richReport={...thematicReport,title:'Relevé de démonstration multi-interventions',rows:richRows};
+  const richMails=[
+   'Nous avons régularisé le dossier CRF.',
+   'Nous avons formalisé le dossier administratif.',
+   'Nous avons traité les pièces administratives.',
+   'Nous avons assuré le suivi administratif.',
+   'Nous avons échangé sur le dossier C1N.',
+   'Nous avons saisi le compte rendu financier.',
+   'Nous avons échangé avec le certificateur de premier niveau.',
+   'Nous avons animé le COPIL du 09/11/2026 à Bastia.',
+   'Nous avons animé le COPIL du 08/10/2026 à Bastia.',
+   'Nous avons participé au COTECH du 07/09/2026.',
+   'Nous avons transmis le rapport partenaire RP.4.',
+   'Nous avons transmis le rapport de projet R.4.',
+   'Nous avons contrôlé les pièces justificatives.',
+  ].map((text,index)=>({id:'mail:rich-'+index,kind:'mail',title:'Projet Alpha fictif — travaux '+index,text,date:'2026-11-15',direction:'sent',sentAt:'2026-11-15T10:15:00Z'}));
+  const richStart=actualBackend.length,savesBefore=await calls('save'),searchesBefore=await calls('search');
+  await page.evaluate(({report,prices,sources})=>{
+   window.qa.sources=sources;window.qa.bulkMode='evidence';window.qa.outlookWarnings=[];
+   window.qa.replaceReport(report,prices,'invoice-rich-fictitious','FACT-RICHE-004');
+  },{report:richReport,prices:bpuPrices,sources:richMails});
+  await page.getByRole('button',{name:'Générer le relevé FACT-RICHE-004',exact:true}).click();
+  await button('Connecter Outlook').click();await expect(button('Outlook connecté')).toBeVisible();
+  await showPerimeter();await start().fill('2026-07-01');await end().fill('2026-12-31');
+  await button('Faire remplir par l’IA').click();
+  await expect(proposalCard()).toBeVisible();
+  await expect(button('Faire remplir par l’IA')).toBeEnabled();
+  const richCalls=actualBackend.slice(richStart);
+  assert.equal(await calls('search'),searchesBefore+1);
+  assert.equal(richCalls.length,1,'One request for all four interventions');
+  const {input:richInput,result:richResult}=richCalls[0];
+  assert.equal(richResult.diagnostics.modelAccepted,1,'The model supplied only one valid item');
+  assert.equal(richResult.suggestions.length,13,'Recover all supported activities instead of capping the entire report at six');
+  assert.equal(richInput.activityLimit,13,'The requested activity budget incorporates the four durations');
+  assert.equal(richResult.diagnostics.evidenceAccepted,12);
+  assert.equal(new Set(richResult.suggestions.map(item=>item.text)).size,13);
+  assert.deepEqual(new Set(richResult.suggestions.flatMap(item=>item.sourceIds)),new Set(richMails.map(source=>source.id)));
+  const expectedRows=structuredClone(richRows);
+  for(const [index,item] of richResult.suggestions.entries()){
+   const card=proposal(item.text),targetIndex=index<6?0:index<9?1:index<11?2:3;
+   await expect(card).toHaveCount(1);await expect(card).toContainText('Piste à affecter');
+   await card.getByRole('button',{name:'Valider',exact:true}).click();
+   const target=card.getByLabel('Intervention à renseigner',{exact:true});
+   await expect(target).toHaveValue('');await target.selectOption(richRows[targetIndex].id);
+   await expect(card.getByLabel('Texte à ajouter',{exact:true})).toHaveValue(item.text);
+   await card.getByRole('button',{name:'Ajouter à l’intervention',exact:true}).click();
+   await expect(card).toHaveCount(0);
+   expectedRows[targetIndex].description+='\n• '+item.text;
+   await expect(work(targetIndex)).toHaveValue(expectedRows[targetIndex].description);
+  }
+  assert.equal(await calls('save'),savesBefore);
+  await expect.poll(()=>page.evaluate(()=>window.qa.calls.preview.at(-1)?.data.rows)).toEqual(expectedRows);
+  await button('Enregistrer et voir le relevé').click();
+  await expect(button('Modifier le relevé')).toBeVisible();
+  assert.deepEqual(await page.evaluate(()=>window.qa.calls.save.at(-1).data.rows),expectedRows);
+  const downloaded=page.waitForEvent('download');await button('Télécharger le relevé').click();
+  const pdf=await downloaded;
+  assert.equal(pdf.suggestedFilename(),'Releve-FACT-RICHE-004.pdf');
+  assert.deepEqual(await readFile(await pdf.path()),Buffer.from(samplePDF()));
+  await button('Fermer le relevé').click();
+  await page.getByRole('button',{name:'Voir le relevé FACT-RICHE-004',exact:true}).click();
+  await button('Modifier le relevé').click();
+  for(const [index,expected] of expectedRows.entries()){
+   await expect(work(index)).toHaveValue(expected.description);
+   await expect(days(index)).toHaveValue(expected.days);
+  }
+  assert.equal(await calls('save'),savesBefore+1,'Viewing, downloading and reopening do not save again');
 
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(serverErrors,[]);await writeFile(out+'/checks.json',JSON.stringify({completed:true,oneDriveBindingHasNoContentRead:true,slowDriveAllowsOutlookReview:true,decidedWorkDoesNotReappear:true,driveErrorRetainsOutlookWork:true,fixture:'synthetic consultant sessions, local Microsoft/AI/PDF doubles',singleGlobalControls:true,realLocalOutlookBrand:true,purpleAIButtonLightAndDark:true,distinctUNITMABDiagnostics:true,indirectMembershipWithoutChangingMessage:true,indirectSuggestionsRequireConfirmation:true,indirectReasonsKeyboardAndTouch:true,privateMailboxMetadataExcludedFromAI:true,attachmentExcerptCountSeparated:true,thirtyOneMailsPartialReadDetailed:true,recoveredEvidenceModeDisplayed:true,realLocalHandlerRecoversAfterEmptyProvider:true,realLocalHandlerSuppliesThematicLeads:true,twentyNineMailsAndFourAttachmentsFourBPURows:true,datedInvitationDoesNotInventRole:true,sourceMetadataOnlyNoExcerpt:true,singleProposalCard:true,acceptRejectPerProposal:true,rejectNeverChangesWork:true,leadRequiresChosenRowAndManualWording:true,leadOnlyChangesSelectedRow:true,transmittedExcerptCountIsDistinct:true,emptySourceReviewWithoutInventedWork:true,oneOutlookSearchPerBatch:true,semesterWideRequests:true,realHTTPTimeoutRecoversFourRowsLocally:true,oneTimedOutRequestPerBatch:true,timeoutNeverExposesRawError:true,timeoutRequiresValidSourceAndExplicitInsertion:true,folderProgressCancelPartial:true,folderLoadedOnceAndReused:true,observedOutlookAndAIProgress:true,analysisCancellation:true,dedicatedPopupPerConsultant:true,focusAndTouchSourceTooltip:true,scopeInvalidatesAllRows:true,assistantOnlyWhileEditing:true,editsDuringAnalysisPreserved:true,manualTextAndDaysPreserved:true,selectedRoundBulletsOnly:true,noAutomaticSave:true,oneExplicitSaveWithBothRows:true,savedReportReloaded:true,noExternalTraffic:true,calls:await page.evaluate(()=>window.qa.calls),actualBackend,providerCalls,quotaRecords,timeoutHTTPRequests,serverErrors,errors,external},null,2));
  }catch(error){if(page){await page.screenshot({path:out+'/failure.png',fullPage:true,animations:'disabled'}).catch(()=>{});await writeFile(out+'/failure.txt',(error.stack||String(error))+'\n'+JSON.stringify({errors,external,actualBackend,serverErrors})+'\n\n'+await page.locator('body').innerText()).catch(()=>{});}throw error;}finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

@@ -1,12 +1,14 @@
 import type {BillingTransport} from '../billing-contracts';
 import type {ReportDraftLead,ReportSearchScope,ReportSource,ReportSuggestion,ReportSuggestionDiagnostics,ReportSuggestionInput,ReportSuggestionResult} from '../billing-report-assist';
 import {normalizeReportIdentity,reportActivityScore,reportSubjectHasWorkTopic,scoreReportSource,validateReportSearchScope} from '../billing-report-scope';
-import {reportDraftLeads} from '../billing-report-leads';
+import {reportDraftLeads,reportLeadCovered} from '../billing-report-leads';
 import {ownsReportAction} from '../billing-report-evidence';
 import {maskReportText} from '../billing-report-privacy';
+import {reportActivityLimit,reportRowLimit} from '../billing-report-assist';
+import {recoverReportSuggestions,reportActivityKey} from '../billing-report-proof';
 
 export interface AnalyzeReportRowsOptions {
- rows:{id:string;label:string}[];
+ rows:{id:string;label:string;days?:string}[];
  scope:ReportSearchScope;
  sources:ReportSource[];
  transport:Pick<BillingTransport,'suggestReportWork'>;
@@ -14,7 +16,7 @@ export interface AnalyzeReportRowsOptions {
  onProgress:(completed:number,total:number)=>void;
  onResult:(rowId:string,suggestions:ReportSuggestion[])=>void;
  onError:(rowId:string,message:string)=>void;
- onAnalysis?:(analysis:{sourceIds:string[];localSourceIds?:string[];diagnostics?:ReportSuggestionDiagnostics;leads?:ReportDraftLead[]})=>void;
+ onAnalysis?:(analysis:{sourceIds:string[];localSourceIds?:string[];diagnostics?:ReportSuggestionDiagnostics;leads?:ReportDraftLead[];groundedCount?:number})=>void;
 }
 
 export function reportRequestTimedOut(error:unknown):boolean{
@@ -76,8 +78,7 @@ function sourceBatches(sources:ReportSource[],scope:ReportSearchScope){
  }
  const ranked=[...unique.values()].sort((a,b)=>b.score-a.score);
  const usedIds=new Set<string>(),batches:Excerpt[][]=[];
- // A model reply can cover at most six activities. Smaller batches of dense
- // evidence give distinct events room; routine mail is packed more tightly.
+ // Smaller batches of dense evidence give distinct events room.
  const batchSize=ranked.filter(item=>reportActivityScore(item.source.text)>=40).length>6?16:30;
  let group:Excerpt[]=[],characters=0;
  for(const item of ranked){
@@ -124,25 +125,15 @@ function validEvidence(item:ReportDraftLead,known:Map<string,Excerpt>){
   Array.isArray(item.sourceIds)&&item.sourceIds.length>0&&item.sourceIds.length<=6&&item.sourceIds.every(id=>known.has(id));
 }
 
-/** The server may return a vague topic alongside a concrete proposal for the
- * very same evidence. Keep independent actions from a multi-topic document. */
-function coveredBySuggestion(lead:ReportDraftLead,suggestion:ReportSuggestion){
- if(normalizeReportIdentity(lead.text)===normalizeReportIdentity(suggestion.text))return true;
- if(!lead.sourceIds.every(id=>suggestion.sourceIds.includes(id)))return false;
- const subject=lead.text.replace(/^(?:échanges sur|échanges relatifs|éléments relatifs)\s+/iu,'');
- if(subject===lead.text)return false;
- const facts=new Set(contentWords(suggestion.text)),topic=contentWords(subject);
- return topic.length>0&&topic.every(word=>facts.has(word));
-}
-
 export async function analyzeReportRows({rows,scope,sources,transport,signal,onProgress,onResult,onError,onAnalysis}:AnalyzeReportRowsOptions):Promise<void>{
  signal.throwIfAborted();
  const project=validateReportSearchScope({...scope,intervention:''});
- const targets=rows.map(({id,label})=>({id,label:label.trim()})).filter(row=>row.label);
+ const targets=rows.map(({id,label,days})=>({id,label:label.trim(),days})).filter(row=>row.label);
+ const activityLimit=reportActivityLimit(targets);
  const batches=targets.length?sourceBatches(sources,project):[];
  // Scope is a model hint only. Actual proposals and row assignment must be
  // grounded in a passage from the current batch, never in the supplied labels.
- const labels=[...new Set(targets.map(row=>maskReportText(row.label)))];
+ const labels=[...new Set(targets.map(row=>maskReportText(row.label)+(row.days?.trim()?' (max. '+reportRowLimit(row.days)+')':'')))];
  const width=Math.floor((300-3*(labels.length-1))/Math.max(1,labels.length));
  const brief=width>=8?labels.map(label=>label.length<=width?label:
   label.slice(0,Math.floor((width-1)/2))+'…'+label.slice(-Math.ceil((width-1)/2))).join(' · '):'Travaux de la période';
@@ -154,10 +145,13 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
   signal.throwIfAborted();
   const excerpts=batch.map(item=>item.source),known=new Map(batch.map(item=>[item.source.id,item]));
   const sourceIds=excerpts.map(source=>source.id);
-  const local=():ReportSuggestionResult=>({suggestions:[],leads:reportDraftLeads(project,excerpts)});
+  const local=():ReportSuggestionResult=>({
+   suggestions:recoverReportSuggestions(project,excerpts,activityLimit),
+   leads:reportDraftLeads(project,excerpts,activityLimit)
+  });
   let response:ReportSuggestionResult;
   try{
-   response=timedOut?local():await cancellable(()=>transport.suggestReportWork({scope:context,sources:excerpts}),signal).catch(error=>{
+   response=timedOut?local():await cancellable(()=>transport.suggestReportWork({scope:context,sources:excerpts,activityLimit}),signal).catch(error=>{
     if(!reportRequestTimedOut(error))throw error;
     signal.throwIfAborted();timedOut=true;return local();
    });
@@ -172,7 +166,7 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
   const distinct=new Map<string,ReportSuggestion>();
   for(const item of response.suggestions){
    if(!validEvidence(item,known))continue;
-   const key=normalizeReportIdentity(item.text),prior=distinct.get(key);
+   const key=reportActivityKey(item.text),prior=distinct.get(key);
    if(prior){
     prior.sourceIds=[...new Set([...prior.sourceIds,...item.sourceIds])];
     prior.confirmed=prior.confirmed&&item.confirmed;
@@ -184,20 +178,20 @@ export async function analyzeReportRows({rows,scope,sources,transport,signal,onP
    const cited=item.sourceIds.map(id=>known.get(id)!);
    const target=matchingRow(item.text,cited.map(excerpt=>excerpt.source),targets);
    const items=target?(assigned.get(target.id)||[]):[];
-   const prior=items.find(value=>normalizeReportIdentity(value.text)===key);
-   if(target&&(prior||items.length<6)){
+   const prior=items.find(value=>reportActivityKey(value.text)===key);
+   if(target&&(prior||items.length<reportRowLimit(target.days))){
     const confirmed=item.confirmed&&!cited.some(excerpt=>excerpt.shortened||excerpt.source.projectEvidence);
     if(prior){
      prior.sourceIds=[...new Set([...prior.sourceIds,...item.sourceIds])];
      prior.confirmed=prior.confirmed&&confirmed;
     }else items.push({...item,confirmed});
     assigned.set(target.id,items);changed.add(target.id);
-   }else pending.push({text:item.text,sourceIds:item.sourceIds});
+   }else if(!target||!target.days)pending.push({text:item.text,sourceIds:item.sourceIds});
   }
   const leads=(Array.isArray(response.leads)?response.leads:[]).filter(item=>validEvidence(item,known)&&
-   !seen.has(normalizeReportIdentity(item.text))&&!proposals.some(proposal=>coveredBySuggestion(item,proposal)));
+   !seen.has(reportActivityKey(item.text))&&!proposals.some(proposal=>reportLeadCovered(item,proposal)));
   onAnalysis?.({sourceIds:timedOut?[]:sourceIds,...(timedOut?{localSourceIds:sourceIds}:{}),diagnostics:response.diagnostics,
-   ...(pending.length||leads.length?{leads:[...pending,...leads]}:{})});
+   ...(pending.length||leads.length?{leads:[...pending,...leads],groundedCount:pending.length}:{})});
   for(const id of changed){signal.throwIfAborted();onResult(id,[...assigned.get(id)!]);}
   signal.throwIfAborted();onProgress(++completed,batches.length);
  }

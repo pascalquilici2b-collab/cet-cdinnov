@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
 import {createBillingTransport} from './client/billing-api.ts';
+import {reportRowLimit,reportActivityLimit} from './billing-report-assist.ts';
+import {shortlistReportFiles} from './client/billing-report-shortlist.ts';
 
 const compiled=await build({entryPoints:['platform/client/billing-report-batch.ts'],bundle:true,format:'esm',platform:'node',write:false});
 const {analyzeReportRows}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
@@ -19,6 +21,32 @@ function fixture(overrides={}){
 }
 const pending=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('one activity budget per report reflects each fee duration, including decimal commas and short interventions',async()=>{
+ assert.deepEqual(['0,5','1','1,5','2.5','4','9',''].map(reportRowLimit),[1,2,3,4,5,6,6]);
+ const priced=rows.map((row,i)=>({...row,days:['9','1,5','1','1'][i]}));
+ const f=fixture({rows:priced});await analyzeReportRows(f.options);assert.equal(f.calls[0].activityLimit,13);
+ assert.equal(reportActivityLimit([...priced,...priced]),24);
+ const one=fixture({rows:[{id:'short',label:'Coordination',days:'0,5'}]});
+ one.options.transport.suggestReportWork=async()=>({suggestions:[line('Travail de coordination'),line('Travail de contrôle')]});
+ await analyzeReportRows(one.options);assert.equal(one.results[0][1].length,1);assert.equal(one.analyses[0].leads,undefined);
+});
+
+test('a late project file outranks old files before the fifteen-file read limit',()=>{
+ const files=Array.from({length:18},(_,i)=>new File(['test'],'ASTER_2025-12-02_'+i+'.pdf'));
+ const relevant=new File(['test'],'ASTER_2026-10-03_Riunione.pdf');
+ const picked=shortlistReportFiles([...files,relevant],scope);
+ assert.equal(picked.length,15);assert.equal(picked[0],relevant);
+});
+
+test('even on transport timeout, supported work is recovered locally without implicitly assigning a consultant',async()=>{
+ const f=fixture({sources:[source('one',{kind:'mail',direction:'sent',text:'Nous avons animé le COPIL du 09/10/2026.'}),
+  source('two',{kind:'mail',direction:'sent',text:'Nous avons contrôlé les pièces justificatives.'})]});
+ f.options.transport.suggestReportWork=async()=>{throw new DOMException('signal timed out','TimeoutError');};
+ await analyzeReportRows(f.options);
+ assert.equal(f.analyses[0].groundedCount,2);assert.deepEqual(f.results,rows.map(row=>[row.id,[]]));
+ assert.deepEqual(new Set(f.analyses[0].leads.slice(0,2).flatMap(item=>item.sourceIds)),new Set(['one','two']));
+});
 
 test('one project-wide request for four BPU rows; two distinct activities with unresolved roles require manual allocation',async()=>{
  const sources=[source('minutes',{title:'ASTER · COPIL et COTECH',text:'Nous avons animé le comité à Bonifacio.'}),source('report',{text:'Nous avons transmis le rapport partenaire RP.1.'})];

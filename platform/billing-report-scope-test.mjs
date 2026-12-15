@@ -8,6 +8,23 @@ const context={markets:[{id:'market-fict',projects:[project]}]};
 function draft(periods=[]){const value=blankDraft('invoice','2026-12-05');value.references={...value.references,marketId:'market-fict',projectId:project.id,project:project.name};value.title='Accompagnement fictif';value.details={...blankDocumentDetails(),periods};return value;}
 const scope={project:project.name,terms:[project.code,'coordination','CRF','dossier','C1N'],start:'2026-01-01',end:'2026-12-31',intervention:'Réunion technique'};
 
+test('Maritime S4 accepts verified aliases and Italian dates, never an adjacent project or a conflicting copied title',()=>{
+ const unit={...project,name:'UNIT-MAB',code:'',startDate:'2025-02-01',endDate:'2028-01-31'};
+ const other={...unit,id:'different',name:'UNIT-GEOPARKS',code:'IF Marittimo00324'};
+ const ctxt={markets:[{id:'market-fict',projects:[unit,other]}]},input=draft(['S4']);
+ input.references.project=unit.name;input.title='AMO — Projet "UNIT-MAB" — Semestre 4';
+ const selected=suggestReportScope(input,ctxt);
+ assert.deepEqual(selected.ranges,[{start:'2026-08-01',end:'2027-01-31'}]);
+ for(const name of ['UNITMAB','UNIT_MAB','UNIT MAB','IF Marittimo00283','IF Marittimo 00283'])assert.ok(projectReference(selected.scope,name),name);
+ for(const name of ['UNIT-MAB-2','UNITMAB-X','UNIT-GEOPARKS','IF Marittimo00324'])assert.equal(projectReference(selected.scope,name),undefined);
+ assert.deepEqual(reportDatesInText('2 agosto 2026, 8 settembre 2026, 12 ottobre 2026, 9 dicembre 2026, 5 gennaio 2027'),['2026-08-02','2026-09-08','2026-10-12','2026-12-09','2027-01-05']);
+ for(const name of ['Gruppo di lavoro','Riunione','Réunion','Atelier technique'])assert.ok(reportSubjectHasWorkTopic(name));
+ input.title='Mission — Projet "UNIT-GEOPARKS" — Semestre 4';
+ const mismatch=suggestReportScope(input,ctxt);assert.ok(mismatch.requiresDates);assert.equal(mismatch.scope.project,'');assert.match(mismatch.warnings[0],/titre/);
+ input.title='Mission';other.code='UNITMAB';
+ assert.equal(projectReference(suggestReportScope(input,ctxt).scope,'UNITMAB'),undefined);
+});
+
 test('semesters are anchored to the linked project, inclusive and bounded by its end',()=>{
  assert.deepEqual(suggestReportScope(draft(['S1']),context).ranges,[{start:'2024-03-15',end:'2024-09-14'}]);
  const value=suggestReportScope(draft(['S7']),context);assert.equal(value.scope.start,'2027-03-15');assert.equal(value.scope.end,'2027-06-30');

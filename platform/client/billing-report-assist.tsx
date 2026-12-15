@@ -3,9 +3,13 @@ import type {ReactNode} from 'react';
 import {Check,FolderPlus,Info,Sparkles,X,FolderMinus,SlidersHorizontal,CalendarDays,CircleStop,Mail,Search,Plus} from 'lucide-react';
 import type {BillingIntervention,BillingTransport} from '../billing-contracts';
 import type {ReportDraftLead,ReportSearchScope,ReportSource} from '../billing-report-assist';
+import {reportActivityLimit,reportRowLimit} from '../billing-report-assist';
+import {reportLeadCovered} from '../billing-report-leads';
+import {reportActivityKey} from '../billing-report-proof';
 import {normalizeReportIdentity,reportDateValid,suggestReportScope,validateReportSearchScope} from '../billing-report-scope';
 import {connectReportOutlook,disconnectReportOutlook,reportOutlookConnection,searchReportOutlook} from './billing-report-outlook';
 import type {ReportOutlookProgress} from './billing-report-outlook';
+import {shortlistReportFiles} from './billing-report-shortlist';
 import {loadReportFolder,reportFolderSources} from './billing-report-local';
 import type {ReportLocalDocument} from './billing-report-local';
 import {analyzeReportRows,reportRequestTimedOut} from './billing-report-batch';
@@ -49,7 +53,6 @@ function useReportMailbox(transport:BillingTransport){
 const sourceTime=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeStyle:'short',timeZone:'Europe/Paris'});
 const sourceDay=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'});
 const shortDay=new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeZone:'UTC'});
-const fileSuffix=/\.(?:pdf|docx|xlsx|txt|csv)$/i;
 const projectEvidenceLabels={folder:'Dossier Outlook associé',attachment:'Pièce jointe associée',conversation:'Conversation liée au projet',correspondents:'Correspondants habituels du projet'};
 
 function SourceTip({sources,index,driveFolder}:{sources:ReportSource[];index:number;driveFolder?:string}){
@@ -71,9 +74,9 @@ function SourceTip({sources,index,driveFolder}:{sources:ReportSource[];index:num
 
 type ScopeSeed=ReturnType<typeof suggestReportScope>;
 type Progress={label:string;completed?:number;total?:number};
-type Proposal=ReportDraftLead&{key:string;rowId?:string;confirmed?:boolean};
+type Proposal=ReportDraftLead&{key:string;rowId?:string;confirmed?:boolean;grounded:boolean};
 type ProposalEditor={key:string;rowId:string;text:string};
-const workLineKey=(line:string)=>normalizeReportIdentity(line);
+const workLineKey=reportActivityKey;
 
 /** A delayed document can complete an earlier email that explicitly named
  * this deliverable. Only bring back that evidence, not the whole Outlook pool. */
@@ -163,7 +166,7 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
  async function chooseFiles(list:FileList|null){
   if(!list?.length)return;
   const selected=Array.from(list);
-  const files=selected.filter(file=>fileSuffix.test(file.name)&&file.size>0&&file.size<=5*1024*1024).slice(0,15);
+  const files=shortlistReportFiles(selected,scope);
   folderOperation.current?.abort();folderOperation.current=null;
   clearAnalysis();setDocuments([]);setFolderProgress(null);setFolderWarnings([]);setFolderNotice('');
   if(!files.length){
@@ -216,18 +219,30 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
   const provenance=new Map<string,Set<string>>();
   let recovered=false,screened=0,successfulBatches=0,batchErrors=0;
 
+  const limits=new Map(labelled.map(row=>[row.id,reportRowLimit(row.days)]));
+  const totalLimit=reportActivityLimit(labelled);
   function visibleItems(){
    const inserted=new Set(currentRows.current.flatMap(row=>row.description.split('\n').map(workLineKey)));
-   return [...items.values()].filter(item=>!reviewed.current.has(item.key)&&!inserted.has(item.key)).map(item=>({
+   const remaining=new Map(limits);
+   const grounded=[...items.values()].filter(item=>item.grounded);
+   const priority=(item:Proposal)=>item.rowId?2:item.grounded?1:0;
+   return [...items.values()].filter(item=>!reviewed.current.has(item.key)&&!inserted.has(item.key))
+    .sort((a,b)=>priority(b)-priority(a)).filter(item=>{
+     if(!item.grounded)return !grounded.some(proof=>reportLeadCovered(item,{...proof,confirmed:!!proof.confirmed}));
+     if(!item.rowId)return true;
+     const slots=remaining.get(item.rowId)||0;
+     remaining.set(item.rowId,slots-1);
+     return slots>0;
+    }).slice(0,totalLimit).map(item=>({
     ...item,sourceIds:[...new Set(item.sourceIds.flatMap(id=>[id,...(provenance.get(id)||[])]))]
    }));
   }
-  function collect(item:ReportDraftLead,rowId?:string,confirmed?:boolean){
+  function collect(item:ReportDraftLead,rowId?:string,confirmed?:boolean,grounded=!!rowId){
    const key=workLineKey(item.text),prior=items.get(key);
    if(!key)return;
    if(prior?.rowId&&rowId&&prior.rowId!==rowId)ambiguous.add(key);
    items.set(key,{
-    text:prior?.text||item.text,key,
+    text:prior?.text||item.text,key,grounded:grounded||!!prior?.grounded,
     rowId:ambiguous.has(key)?undefined:prior?.rowId||rowId,
     confirmed:prior?.rowId&&rowId?prior.confirmed&&confirmed:rowId?confirmed:prior?.confirmed,
     sourceIds:[...new Set([...(prior?.sourceIds||[]),...item.sourceIds])]
@@ -252,14 +267,14 @@ export function ReportAssist({rows,seed,scopeKey,driveProject,transport,onRows,c
    await analyzeReportRows({
     rows:labelled,scope:target,sources:[...fresh,...supportingMail(fresh,previous,target)],transport,signal,
     onProgress:(completed,total)=>{if(!signal.aborted)setProgress({label:'Analyse des travaux du semestre · '+completed+' sur '+total,completed,total});},
-    onAnalysis:({sourceIds,localSourceIds,diagnostics,leads})=>{
+    onAnalysis:({sourceIds,localSourceIds,diagnostics,leads,groundedCount=0})=>{
      if(signal.aborted)return;
      successfulBatches++;
      for(const id of sourceIds)submitted.add(id);
      for(const id of localSourceIds||[])locallyReviewed.add(id);
      screened+=diagnostics?.sources??sourceIds.length;
      if(diagnostics?.mode==='evidence'&&diagnostics.evidenceAccepted>0)recovered=true;
-     for(const item of leads||[])collect(item);
+     leads?.forEach((item,index)=>collect(item,undefined,undefined,index<groundedCount));
      setProposals(visibleItems());
     },
     onResult:(id,suggestions)=>{

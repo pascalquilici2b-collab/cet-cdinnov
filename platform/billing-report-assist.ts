@@ -54,5 +54,17 @@ export interface ReportSuggestionResult {
 
 export interface ReportSuggestionInput {
  scope:ReportSearchScope;
+ /** Shared budget for this set of interventions, never a minimum. */
+ activityLimit?:number;
  sources:Pick<ReportSource,'id'|'kind'|'title'|'text'|'date'|'direction'|'projectEvidence'>[];
+}
+
+export function reportRowLimit(days?:string){
+ const duration=Number(days?.trim().replace(',','.'));
+ if(!Number.isFinite(duration)||duration<=0)return 6;
+ return duration<=0.5?1:duration<=1?2:duration<=2?3:duration<=3?4:duration<=5?5:6;
+}
+
+export function reportActivityLimit(rows:{days?:string}[]){
+ return Math.min(24,rows.reduce((total,row)=>total+reportRowLimit(row.days),0));
 }
