@@ -56,3 +56,109 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
   .topbar-heading{--section-icon-size:34px;--section-icon-gap:9px}
   .portal-section-icon .cdi-icon{width:18px;height:18px}
 }
+
+/* Sign-in shares the session dialog palette. Keep the startup mark card-free. */
+#authGate {
+  background:var(--session-canvas)!important;
+  overflow:auto;
+  align-items:flex-start;
+  font-family:var(--font-sans);
+}
+#authGate .auth-card { margin:auto; overflow-wrap:anywhere; }
+#authGate:not([data-loading=true]) .auth-card {
+  box-sizing:border-box;
+  max-width:420px;
+  padding:34px 32px 28px;
+  border:1px solid var(--session-edge);
+  border-radius:28px;
+  box-shadow:var(--session-shadow);
+  background:var(--session-surface);
+  color:var(--session-text);
+}
+#authGate .auth-h { font:650 25px/1.2 var(--font-sans); letter-spacing:-.8px; margin:0 0 8px; }
+#authGate .auth-p { color:var(--session-muted); text-wrap:balance; font-size:14px; }
+#authGate .auth-brand-sub { margin-bottom:26px; font-size:11px; font-weight:550; letter-spacing:.09em; color:var(--session-muted); }
+#authGate .auth-recent-account {
+  display:flex;
+  align-items:center;
+  text-align:left;
+  gap:14px;
+  width:100%;
+  margin:22px 0 4px;
+  padding:15px;
+  border-radius:18px;
+  border:1px solid var(--session-edge);
+  background:var(--session-field);
+  color:var(--session-text);
+  font:inherit;
+  cursor:pointer;
+  transition:background .15s, border-color .15s;
+}
+#authGate .auth-recent-account:hover {
+  border-color:var(--session-accent);
+  background:var(--highlight);
+}
+.auth-recent-avatar {
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:46px;
+  height:46px;
+  flex:none;
+  border-radius:50%;
+  background:var(--highlight);
+  color:var(--session-accent);
+  box-shadow:0 0 0 1px var(--session-edge);
+  font-size:16px;
+  font-weight:600;
+  overflow:hidden;
+}
+.auth-recent-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.auth-recent-copy { display:grid; gap:4px; min-width:0; flex:1; }
+.auth-recent-copy strong { font-size:15px; font-weight:600; letter-spacing:-.2px; overflow-wrap:anywhere; }
+.auth-recent-copy small { font-size:13px; font-weight:500; color:var(--session-accent); }
+.auth-recent-account>svg { flex:none; color:var(--session-accent); }
+.auth-recent-hint { display:inline-block; position:relative; }
+.auth-recent-badge { border-radius:5px; font-size:13px; color:var(--session-muted); cursor:help; }
+.auth-recent-tooltip {
+  position:absolute;
+  z-index:5;
+  left:50%;
+  bottom:calc(100% + 10px);
+  transform:translateX(-50%);
+  width:min(240px,calc(100vw - 80px));
+  padding:10px 12px;
+  border-radius:12px;
+  background:#24242b;
+  color:white;
+  font-size:12px;
+  line-height:1.45;
+  box-shadow:0 5px 20px #0002;
+  visibility:hidden;
+  pointer-events:none;
+}
+.auth-recent-hint:is(:hover,:focus-within) .auth-recent-tooltip { visibility:visible; }
+.auth-other-account {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  width:100%;
+  min-height:44px;
+  margin-top:10px;
+  padding:10px 6px;
+  border:0;
+  border-radius:12px;
+  background:transparent;
+  color:var(--session-accent);
+  font-size:13px;
+  font-weight:500;
+  cursor:pointer;
+}
+.auth-other-account:hover { background:var(--session-field); }
+.auth-other-account svg { flex:none; }
+@media (max-width:420px) {
+  #authGate:not([data-loading=true]) .auth-card { padding:28px 20px 20px; border-radius:24px; }
+  #authGate .auth-recent-account { padding:13px; gap:11px; }
+  #authGate .auth-h { font-size:23px; }
+}

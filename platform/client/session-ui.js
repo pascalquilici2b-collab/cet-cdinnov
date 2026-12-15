@@ -3,7 +3,7 @@
   if (typeof window === 'undefined') return;
   if (window.CDISession) return;
   const storageKey = 'cet_auth_session';
-  const reconnectIcon = '<svg class="cdi-session-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M4 12h11m-4-4 4 4-4 4"/></svg>';
+  const reconnectIcon = '<svg class="cdi-session-action-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10a6 6 0 1 1 4 4l-3 3H8v3l-1 1H3v-4z"/><circle cx="17" cy="7" r="1.25" fill="currentColor" stroke="none"/></svg>';
   const reconnectLabel = '<span class="cdi-session-action-label">Se reconnecter</span>';
   let active = null, locked = false, configured = false, timer = 0, revision = 0, attempt = 0;
   let callbacks = {}, dialog = null, previousFocus = null;
@@ -30,7 +30,7 @@
     avatar.textContent = parts.slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('fr-FR') || '?';
     if (account?.photo) {
       const photo = document.createElement('img');
-      photo.alt = '';
+      photo.alt = ''; photo.width = 34; photo.height = 34;
       photo.hidden = true;
       photo.addEventListener('load', () => { photo.hidden = false; }, {once: true});
       photo.addEventListener('error', () => photo.remove(), {once: true});
@@ -67,17 +67,14 @@
   }
   function show() {
     if (dialog || !document.body) return;
-    if (!document.getElementById('cdi-session-style')) {
-      const style = document.createElement('link'); style.id = 'cdi-session-style'; style.rel = 'stylesheet'; style.href = '/platform/session-ui.css'; document.head.append(style);
-    }
     previousFocus = document.activeElement;
     dialog = document.createElement('dialog'); dialog.id = 'cdi-session-dialog'; dialog.className = 'cdi-session-dialog';
     dialog.setAttribute('aria-labelledby', 'cdi-session-title'); dialog.setAttribute('aria-describedby', 'cdi-session-description');
     dialog.innerHTML = `
       <div class="cdi-session-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M10.3 4.6a2 2 0 0 1 3.4 0l7.1 12.3a2 2 0 0 1-1.7 3H4.9a2 2 0 0 1-1.7-3z"/>
-          <path d="M12 9v4m0 3.3h.01"/>
+        <svg width="30" height="30" viewBox="0 0 32 32" fill="none">
+          <path fill="currentColor" d="M13.04 5.2a3.42 3.42 0 0 1 5.92 0l11 18.8a3.43 3.43 0 0 1-2.96 5.16H5A3.43 3.43 0 0 1 2.04 24Z"/>
+          <path d="M16 11.8v6.8m0 4.5v.1" stroke="var(--session-mark)" stroke-width="2.7" stroke-linecap="round"/>
         </svg>
       </div>
       <h2 id="cdi-session-title">Session expirée</h2>
@@ -88,9 +85,15 @@
       </button>
       <form hidden>
         <label for="cdi-session-email">Adresse e-mail</label>
-        <input id="cdi-session-email" name="username" type="email" autocomplete="username" required>
+        <div class="cdi-session-field">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 6.8 5a2 2 0 0 0 2.4 0L20 7"/></svg>
+          <input id="cdi-session-email" name="username" type="email" autocomplete="username" required>
+        </div>
         <label for="cdi-session-password">Mot de passe</label>
-        <input id="cdi-session-password" name="password" type="password" autocomplete="current-password" required>
+        <div class="cdi-session-field">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1.5"/></svg>
+          <input id="cdi-session-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
         <p class="cdi-session-error" role="alert" hidden></p>
         <button class="cdi-session-primary" type="submit"><span class="cdi-session-action">${reconnectIcon}${reconnectLabel}</span></button>
       </form>`;

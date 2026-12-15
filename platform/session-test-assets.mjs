@@ -1,3 +1,4 @@
+import {withSessionStyles} from './session-styles.mjs';
 import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +16,7 @@ export async function sessionTestAssets(root=process.cwd()){
  await bundle({'session-sheets':'apps/sheets/src/main.tsx','session-budgets':'apps/budgets/integration/main.tsx','session-api':'apps/sheets/src/api.ts'},{plugins:[cssEmpty]});
  for(const [url,source,name] of [['/feuilles/index.html','feuilles/index.html','session-sheets'],['/budgets-projets/index.html','budgets-projets/index.html','session-budgets']]){
    let html=await readFile(path.join(root,source),'utf8');html=html.replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/,'<script type="module" src="/platform/'+name+'.js"></script>');
-   if(name==='session-budgets')html=html.replace('</head>','<link rel="stylesheet" href="/apps/budgets/integration/standalone-auth.css"></head>');assets.set(url,html);
+   if(name==='session-budgets')html=html.replace('</head>','<link rel="stylesheet" href="/apps/budgets/integration/standalone-auth.css"></head>');assets.set(url,await withSessionStyles(html));
  }
  let html=await readFile(path.join(root,'index.html'),'utf8');
  for(const name of ['PORTAL','BILLING'])html=html.replace(new RegExp('(?:\\r?\\n)*\\/\\* CDI_'+name+'_START \\*\\/[\\s\\S]*?\\/\\* CDI_'+name+'_END \\*\\/(?:\\r?\\n)*'),'\n');
@@ -31,7 +32,7 @@ export async function sessionTestAssets(root=process.cwd()){
  html=html.slice(0,start)+script+html.slice(end);
  const markets=await build({absWorkingDir:root,entryPoints:['marches/ui.js'],bundle:true,format:'iife',platform:'browser',write:false,external:['./marches/vendor/pdf.mjs','./marches/reader.mjs?v=stamping-allocation-20261025','./platform/markets.js?v=security-contrast-20261030']});
  html=html.replace(/\/\* CDI_MARKETS_START \*\/[\s\S]*?\/\* CDI_MARKETS_END \*\//,()=>'/* CDI_MARKETS_START */\n'+markets.outputFiles[0].text+'\n/* CDI_MARKETS_END */');
- assets.set('/index.html',html);assets.set('/platform/session-ui.css',await readFile(path.join(root,'platform/client/session-ui.css')));
+ assets.set('/index.html',await withSessionStyles(html));assets.set('/platform/session-ui.css',await readFile(path.join(root,'platform/client/session-ui.css')));
  return assets;
 }
 

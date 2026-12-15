@@ -28,6 +28,12 @@ for(const name of required)assert.ok(archive[name]?.length>0,name);
 for(const name of names.filter(name=>name.endsWith('.traineddata.gz')))assert.ok(gunzipSync(archive[name]).length>100000,name);
 const text=name=>new TextDecoder().decode(archive[name]);
 assert.deepEqual(names.filter(n=>n.endsWith('.html')),['budgets-projets/index.html','feuilles/index.html','index.html','platform/outlook-callback.html']);
+for(const name of ['index.html','feuilles/index.html','budgets-projets/index.html']){
+  const head=text(name).split('</head>')[0];
+  const styles=[...head.matchAll(/<style id="cdi-session-style">([\s\S]*?)<\/style>/g)];
+  assert.equal(styles.length,1,'Missing or duplicate initial session style in '+name);
+  assert.equal(styles[0][1].trim(),text('platform/session-ui.css').trim(),'Stale session style in '+name);
+}
 let inlineScripts=0;
 for(const name of names.filter(name=>name.endsWith('.html'))){
   let index=0;

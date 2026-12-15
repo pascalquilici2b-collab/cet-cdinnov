@@ -16,7 +16,13 @@ window.CDISession.configure({
   reconnect:portalReconnect,
   onAccountChange(next){if(AUTH_USER&&AUTH_USER!==next.email){portalForgetUser();portalSuspendedUser=null;}},
   onRestored(next){budgetsSession=next;if(!AUTH_USER&&!portalLogoutPending)bootAuth();},
-  onLogout(){portalSuspendedUser=null;if(AUTH_USER)portalForgetUser();authBack();}
+  onLogout(){
+    portalSuspendedUser=null;
+    // A cold reconnect may still be waiting for the login response when
+    // another tab signs out. Cancel it even before a user has been mounted.
+    if(AUTH_USER)portalForgetUser();else portalLoginAttempt++;
+    authBack();
+  }
 });
 function getSession(){try{const value=JSON.parse(localStorage.getItem(AUTH_SESSION_KEY)||'null');const session=value?.budgets;return value&&session?.email===value.email&&typeof session.sessionId==='string'&&Number.isFinite(session.expiresAt)?value:null;}catch{return null;}}
 function setSession(email){const session=budgetsSession;if(!session||session.email!==normEmail(email))return;localStorage.setItem(AUTH_SESSION_KEY,JSON.stringify({email:session.email,t:session.expiresAt-AUTH_SESSION_MAX,budgets:{email:session.email,expiresAt:session.expiresAt,sessionId:session.sessionId}}));}
@@ -89,11 +95,14 @@ async function portalReconnect(email,password){
   try{
   if(previous&&previous!==email){portalForgetUser();portalSuspendedUser=null;}
   budgetsSession=session;setSession(email);AUTH_USER=email;
+  const attempt=portalLoginAttempt;
   // Verify access using the new cookie before revealing any retained editor.
   const response=await fetch('/api/v1/session',{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'},signal:AbortSignal.timeout(30000)});
   const access=await portalAuthJSON(response);
-  if(access.email!==email)throw new Error('La session utilisateur a changé.');
-  if(previous!==email){
+  if(attempt!==portalLoginAttempt||access.email!==email||AUTH_USER!==email)throw new Error('La session utilisateur a changé.');
+  // Only resume an already mounted workspace. A previous attempt can have
+  // verified this same address but failed before the portal was loaded.
+  if(previous!==email||!document.body.classList.contains('authed')){
     if(!await cloudLoad({discard:true}))throw new Error('Impossible de charger vos données. Réessayez.');unlockApp(email);
   }else if((typeof access.admin==='boolean'&&access.admin!==isAdmin(email))||
     (access.access&&JSON.stringify(CDIPlatform.accountAccess(access.access,!!access.admin))!==JSON.stringify(accountModules(email)))){
@@ -303,38 +312,23 @@ async function portalRememberAccount(email){
 }
 function authRecentMount(){
   const emailStep=$('#authStepEmail');if(!emailStep)return;
-  if(!document.getElementById('authRecentStyle')){
-    const style=document.createElement('style');style.id='authRecentStyle';style.textContent=`
-      .auth-recent-choice{position:relative;margin:24px 0 14px;border:1px solid var(--line,#e3e3e8);border-radius:16px;background:var(--surface,#fff);overflow:visible}
-      .auth-recent-account{display:flex;align-items:center;gap:14px;width:100%;padding:18px 18px 40px;border:0;border-radius:16px;background:transparent;color:var(--ink,#1d1d1f);text-align:left;cursor:pointer;font:inherit}
-      .auth-recent-account:hover{background:var(--paper-tint,#f5f5f7)}.auth-recent-account:focus-visible,.auth-other-account:focus-visible,.auth-recent-badge:focus-visible{outline:3px solid var(--cyan,#0071e3);outline-offset:3px}
-      .auth-recent-avatar{position:relative;display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:50%;background:#e7edf5;color:#39567b;font-size:16px;font-weight:650;overflow:hidden}
-      .auth-recent-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.auth-recent-copy{display:grid;gap:5px;min-width:0;flex:1}.auth-recent-copy strong{font-size:15px;font-weight:600;overflow-wrap:anywhere}.auth-recent-copy small{font-size:13px;color:var(--muted,#6e6e73)}
-      .auth-recent-account>svg{width:18px;height:18px;flex:none;color:var(--muted,#6e6e73)}.auth-recent-hint{position:absolute;left:80px;bottom:15px;max-width:calc(100% - 96px)}
-      .auth-recent-badge{display:inline-block;padding:4px 8px;border-radius:6px;background:#eee8fa;color:#6f40a6;font-size:10px;line-height:1.3;font-weight:600;cursor:help}
-      .auth-recent-tooltip{position:absolute;z-index:5;left:0;bottom:calc(100% + 9px);width:230px;max-width:calc(100vw - 125px);padding:10px 12px;border-radius:9px;background:#26242b;color:#fff;font-size:11px;line-height:1.55;box-shadow:0 5px 20px #0002;visibility:hidden;opacity:0;pointer-events:none;transition:opacity .12s}
-      .auth-recent-hint:hover .auth-recent-tooltip,.auth-recent-hint:focus-within .auth-recent-tooltip{visibility:visible;opacity:1}.auth-other-account{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:44px;padding:12px 8px;border:0;border-radius:10px;background:transparent;color:var(--muted,#6e6e73);font:inherit;font-size:12px;cursor:pointer}.auth-other-account:hover{background:var(--paper-tint,#f5f5f7);color:var(--ink,#1d1d1f)}.auth-other-account svg{width:17px;height:17px;flex:none}
-      [data-theme=dark] .auth-recent-choice{background:#242426;border-color:#424246}[data-theme=dark] .auth-recent-account{color:#f5f5f7}[data-theme=dark] .auth-recent-account:hover,[data-theme=dark] .auth-other-account:hover{background:#303033}[data-theme=dark] .auth-recent-badge{background:#392b4b;color:#d2b3f5}
-      @media(max-width:420px){.auth-recent-account{padding-left:14px;padding-right:14px;gap:11px}.auth-recent-hint{left:73px;max-width:calc(100% - 87px)}.auth-recent-badge{font-size:9px}}
-    `;document.head.append(style);
-  }
   let step=$('#authStepRecent');if(!step){step=document.createElement('div');step.id='authStepRecent';step.style.display='none';emailStep.before(step);}
   const account=authRecentAccount();step.replaceChildren();
   if(account){
-    const heading=document.createElement('h2');heading.className='auth-h';heading.textContent='Connexion';
+    const heading=document.createElement('h2');heading.className='auth-h';heading.textContent='Bon retour';
     const choice=document.createElement('div');choice.className='auth-recent-choice';
     const button=document.createElement('button');button.type='button';button.id='authRecentAccount';button.className='auth-recent-account';button.setAttribute('aria-label','Se connecter avec '+(account.name||account.email));
-    const avatar=document.createElement('span');avatar.className='auth-recent-avatar';avatar.setAttribute('aria-hidden','true');avatar.textContent=authRecentInitials(account);if(account.photo){const img=document.createElement('img');img.src=account.photo;img.alt='';img.onerror=()=>img.remove();avatar.append(img);}
-    const copy=document.createElement('span');copy.className='auth-recent-copy';const name=document.createElement('strong');name.textContent=account.name||account.email;const label=document.createElement('small');label.textContent='Se connecter';copy.append(name,label);button.append(avatar,copy);button.insertAdjacentHTML('beforeend','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>');
+    const avatar=document.createElement('span');avatar.className='auth-recent-avatar';avatar.setAttribute('aria-hidden','true');avatar.textContent=authRecentInitials(account);if(account.photo){const img=document.createElement('img');img.width=46;img.height=46;img.src=account.photo;img.alt='';img.onerror=()=>img.remove();avatar.append(img);}
+    const copy=document.createElement('span');copy.className='auth-recent-copy';const name=document.createElement('strong');name.textContent=account.name||account.email;const label=document.createElement('small');label.textContent='Se connecter';copy.append(name,label);button.append(avatar,copy);button.insertAdjacentHTML('beforeend','<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>');
     button.onclick=()=>{if(portalSigninPending||portalLogoutPending)return;$('#authEmail').value=account.email;authContinue();};
-    const hint=document.createElement('span');hint.className='auth-recent-hint';const badge=document.createElement('span');badge.className='auth-recent-badge';badge.tabIndex=0;badge.textContent='Dernière connexion utilisée';badge.setAttribute('aria-describedby','authRecentTooltip');const tooltip=document.createElement('span');tooltip.id='authRecentTooltip';tooltip.className='auth-recent-tooltip';tooltip.role='tooltip';tooltip.textContent='Ce compte a été utilisé sur ce navigateur. Votre mot de passe reste nécessaire.';hint.append(badge,tooltip);choice.append(button,hint);
+    const hint=document.createElement('span');hint.className='auth-recent-hint';const badge=document.createElement('span');badge.className='auth-recent-badge';badge.tabIndex=0;badge.textContent='Dernière connexion utilisée';badge.setAttribute('aria-describedby','authRecentTooltip');const tooltip=document.createElement('span');tooltip.id='authRecentTooltip';tooltip.className='auth-recent-tooltip';tooltip.role='tooltip';tooltip.textContent='Ce compte a été utilisé sur ce navigateur. Votre mot de passe reste nécessaire.';hint.append(badge,tooltip);choice.append(hint,button);
     const other=document.createElement('button');other.type='button';other.className='auth-other-account';other.onclick=authUseOtherAccount;other.innerHTML=authOtherAccountMarkup();step.append(heading,choice,other);
   }
   const back=$('#authStepLogin .auth-link');if(back){back.className='auth-other-account';back.onclick=authUseOtherAccount;back.innerHTML=authOtherAccountMarkup();}
   // Labels from the original shell become explicit associations as well.
   for(const id of ['authEmail','authPw','authName','authPw1','authPw2']){const input=$('#'+id),label=input?.previousElementSibling;if(label?.tagName==='LABEL')label.htmlFor=id;}
 }
-function authOtherAccountMarkup(){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m4-13v6m-3-3h6"/></svg><span>Se connecter avec un autre compte</span>';}
+function authOtherAccountMarkup(){return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 5.2 0 0 1 13 0M19 8v6m-3-3h6"/></svg><span>Utiliser un autre compte</span>';}
 function authShowStep(step){authSetLoading(step==='Loading');['Loading','Recent','Email','Login','Create'].forEach(x=>{const el=$('#authStep'+x);if(el)el.style.display=x===step?'':'none';});}
 function authUseOtherAccount(){if(!portalSigninPending&&!portalLogoutPending)authBack(true);}
 function authBack(otherAccount=false){
@@ -408,10 +402,18 @@ async function bootAuth(){
   if(fragment.has('invitation')){window.cdiInvitation={token:fragment.get('invitation'),email:normEmail(fragment.get('email'))};history.replaceState(null,'',location.pathname+location.search);_authEmailPending=window.cdiInvitation.email;clearSession();authShowStep('Create');return;}
   const stored=getSession(),session=stored?.budgets;
   if(!session){authBack();return;}
-  AUTH_USER=session.email;
   if(!budgetsCurrentSession(session.email)){window.CDISession.expire({sessionId:session.sessionId,reason:'timeout'});authSetLoading(false);return;}
+  AUTH_USER=session.email;
   try{await portalFetch('/api/v1/session');if(!await cloudLoad({discard:true}))throw new Error('Chargement impossible');window.CDISession.accept(session);void portalRememberAccount(session.email);unlockApp(session.email);}
-  catch(error){if(error.status===401||window.CDISession.isExpired()){authSetLoading(false);return;}AUTH_USER=null;authBack();authMsg('Impossible de charger vos données. Réessayez.');}
+  catch(error){
+    if(error.status===401||window.CDISession.isExpired()){
+      // Another tab can renew this session. Let onRestored start a fresh
+      // load when no workspace was ever mounted in this tab.
+      if(AUTH_USER===session.email&&!document.body.classList.contains('authed'))AUTH_USER=null;
+      authSetLoading(false);return;
+    }
+    AUTH_USER=null;authBack();authMsg('Impossible de charger vos données. Réessayez.');
+  }
 }
 
 function renderDashboard(){

@@ -22,6 +22,7 @@ function harness(responses){
   const sandbox={location:{origin:'https://app.cdinnov.eu'},AbortSignal,Headers,URL,TextEncoder,crypto:webcrypto,
     portalLogoutPending:false,portalSigninPending:null,portalLoginAttempt:0,portalReconnecting:false,portalSuspendedUser:email,
     AUTH_USER:email,budgetsSession:null,normEmail:value=>value.trim().toLowerCase(),
+    document:{body:{classList:{contains:name=>name==='authed'}}},
     pbkdf2:async(value,salt,iter)=>pbkdf2Sync(value,Buffer.from(salt,'hex'),iter,32,'sha256').toString('hex'),
     _bytes:hex=>new Uint8Array(Buffer.from(hex,'hex')),_hex:bytes=>Buffer.from(bytes).toString('hex'),
     setSession:value=>stored.push(value),window:{CDISession:{accept:value=>accepted.push(value)}},
@@ -121,4 +122,17 @@ test('Reconnect identity preserves JSON access errors and accepts valid identity
   await assert.rejects(denied.sandbox.portalReconnect(email,password),error=>{safeError(error,403,'AUTH_HTTP_ERROR');assert.equal(error.message,'Accès retiré.');return true;});
   const allowed=harness([json(challenge),json(session),json({email},200,'application/vnd.cdinnov.identity+json')]);
   assert.deepEqual(JSON.parse(JSON.stringify(await allowed.sandbox.portalReconnect(email,password))),session);assert.equal(allowed.calls.length,3);assert.equal(allowed.sandbox.portalReconnecting,false);
+});
+test('A cold retry loads the workspace even after this email was verified on the first attempt',async()=>{
+  const attempt=()=>[json(challenge),json(session),json({email})];
+  const {sandbox}=harness([...attempt(),...attempt()]);
+  sandbox.AUTH_USER=null;
+  sandbox.document.body.classList.contains=()=>false;
+  let loads=0,unlocked=false;
+  sandbox.cloudLoad=async()=>++loads===2;
+  sandbox.unlockApp=address=>{assert.equal(address,email);unlocked=true;};
+  await assert.rejects(sandbox.portalReconnect(email,password),/Impossible de charger vos données/);
+  assert.equal(unlocked,false);
+  await sandbox.portalReconnect(email,password);
+  assert.equal(loads,2);assert.equal(unlocked,true);
 });
