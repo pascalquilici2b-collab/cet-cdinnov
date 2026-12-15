@@ -190,7 +190,7 @@ function readingSummary(mark=false) {
   for(const box of document.querySelectorAll('.line-form'))box.querySelector('[data-key="exemption_reason"]').required=['E','AE','O'].includes(box.querySelector('[data-key="vat_category"]').value);
   for(const id of ['allowance-target','allowance-group','allowance-reason'])$('#'+id).required=$('#use-allowance').checked;
   if(!sourceFile){syncRequiredMarkers();return;}
-  const inputs=[...form.querySelectorAll('input[name],select[name],textarea[name],input[data-key],select[data-key]')];
+  const inputs=[...form.querySelectorAll('input[name],select[name],textarea[name],input[data-key],select[data-key],textarea[data-key]')];
   let filled=0,missing=0;
   for(const el of inputs){
     if(mark&&el.value){el.classList.add('is-extracted');filled++;}
@@ -235,7 +235,7 @@ $('#issuer-email').oninput=$('#issuer-email').onchange=e=>{
 
 function addLine(data = {}) {
   const box = document.createElement('div'); box.className = 'line-form';
-  box.innerHTML = '<div class="line-head"><span>LIGNE DE FACTURATION</span><button type="button" class="remove-line">Supprimer</button></div><label>Description<input data-key="description" required></label><div class="line-grid"><label>Quantité<input data-key="quantity" type="number" min="0.000001" step="0.000001" required value="1"></label><label>Prix unitaire HT<input data-key="unit_price" type="number" min="0" step="0.000001" required></label><label>Unité<select data-key="unit"><option value="C62">Unité / forfait</option><option value="DAY">Jour</option><option value="HUR">Heure</option><option value="MON">Mois</option><option value="KGM">Kilogramme</option></select></label><label>Catégorie TVA<select data-key="vat_category"><option value="S">TVA standard</option><option value="Z">Taux zéro</option><option value="E">Exonération</option><option value="AE">Autoliquidation</option><option value="O">Hors champ</option></select></label><label>Taux TVA (%)<input data-key="vat_rate" type="number" min="0" max="100" step="0.01" required value="20"></label><label class="wide">Motif d’exonération / autoliquidation<input data-key="exemption_reason" placeholder="Si applicable"></label></div>';
+  box.innerHTML = '<div class="line-head"><span>LIGNE DE FACTURATION</span><button type="button" class="remove-line">Supprimer</button></div><label>Description<textarea data-key="description" rows="2" required></textarea></label><div class="line-grid"><label>Quantité<input data-key="quantity" type="number" min="0.000001" step="0.000001" required value="1"></label><label>Prix unitaire HT<input data-key="unit_price" type="number" min="0" step="0.000001" required></label><label>Unité<select data-key="unit"><option value="C62">Unité / forfait</option><option value="DAY">Jour</option><option value="HUR">Heure</option><option value="MON">Mois</option><option value="KGM">Kilogramme</option></select></label><label>Catégorie TVA<select data-key="vat_category"><option value="S">TVA standard</option><option value="Z">Taux zéro</option><option value="E">Exonération</option><option value="AE">Autoliquidation</option><option value="O">Hors champ</option></select></label><label>Taux TVA (%)<input data-key="vat_rate" type="number" min="0" max="100" step="0.01" required value="20"></label><label class="wide">Motif d’exonération / autoliquidation<input data-key="exemption_reason" placeholder="Si applicable"></label></div>';
   for (const input of box.querySelectorAll('[data-key]')) {
     const value = data[input.dataset.key];
     if (value != null) setInput(input, value);

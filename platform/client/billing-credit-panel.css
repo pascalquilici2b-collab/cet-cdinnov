@@ -1,0 +1,10 @@
+.bill-document-summary .bill-credit-panel{grid-column:1/-1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding-block:16px;border-bottom:1px solid var(--bill-line)}
+.bill-credit-panel h3{font-size:13px;font-weight:650}
+.bill-credit-panel p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.bill-credit-panel small{display:block;color:var(--bill-muted);font-size:12px;font-weight:450}
+.bill-credit-panel .bill-credit-link{display:flex;align-items:center;text-align:left;gap:8px;overflow-wrap:anywhere;color:var(--accent,#0877d6);border:0;background:color-mix(in srgb,currentColor 7%,transparent);font-weight:650;padding:11px 12px;border-radius:12px;flex-wrap:wrap}
+.bill-credit-link span{flex:1;min-width:82px}
+.bill-credit-link b{font-variant-numeric:tabular-nums}
+.bill-credit-link svg{margin-left:auto}
+.bill-credit-panel .bill-credit-link:hover{background:color-mix(in srgb,currentColor 13%,transparent)}
+.bill-list-table .bill-document-link .bill-credit-tag{display:block;color:var(--accent,#0877d6);font-weight:700;font-size:11px}

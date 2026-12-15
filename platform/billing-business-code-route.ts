@@ -11,16 +11,19 @@ const canonicalRequest=(s:string)=>JSON.stringify(JSON.parse(s).map((r:{key:stri
 const str=(v:unknown)=>typeof v==='string'?v:'';
 const identity=(s:unknown)=>typeof s==='string'&&s.length>0&&s.length<=200&&!/[\p{Cc}]/u.test(s);
 type SourceRow={source_kind:'native'|'imported';source_id:string;source_state:string;version:number;draft:number;number:string;title:string;date:string;client_id:string;client_name:string;siren:string;siret:string;amount_minor:string|null;stored_code:string;association_code_id:string|null;association_code:string|null;assigned_at:string|null};
-const sourcesSQL=`SELECT 'native' source_kind,d.id source_id,${nativeCodeSourceSQL('d')} source_state,d.version,
+// An issued credit is visible as a deduction for its invoice's code. Draft
+// credits and separate credit classifications are never offered for selection.
+const codeSources=(includeCredits=false)=>`SELECT 'native' source_kind,d.id source_id,${nativeCodeSourceSQL('d')} source_state,d.version,
  NOT EXISTS(SELECT 1 FROM billing_issuances i WHERE i.document_id=d.id) draft,
  coalesce((SELECT i.number FROM billing_issuances i WHERE i.document_id=d.id),'') number,
  substr(coalesce(nullif(json_extract(d.data_json,'$.title'),''),nullif(json_extract(d.data_json,'$.description'),''),nullif(json_extract(d.data_json,'$.lines[0].description'),''),''),1,400) title,
  coalesce(json_extract(d.data_json,'$.issueDate'),'') date,coalesce(json_extract(d.data_json,'$.clientId'),'') client_id,
  coalesce(json_extract(d.data_json,'$.buyer.name'),'') client_name,coalesce(json_extract(d.data_json,'$.buyer.siren'),'') siren,coalesce(json_extract(d.data_json,'$.buyer.siret'),'') siret,
- json_extract(d.totals_json,'$.netMinor') amount_minor,coalesce(json_extract(d.data_json,'$.references.businessCode'),'') stored_code,
+ CASE WHEN json_extract(d.data_json,'$.creditNote') IS NULL THEN json_extract(d.totals_json,'$.netMinor') ELSE -CAST(json_extract(d.totals_json,'$.netMinor') AS INTEGER) END amount_minor,coalesce(json_extract(d.data_json,'$.references.businessCode'),'') stored_code,
  a.code_id association_code_id,a.code association_code,a.assigned_at
- FROM billing_documents d LEFT JOIN billing_business_code_associations a ON a.source_kind='native' AND a.source_id=d.id
- WHERE d.kind='invoice' AND NOT EXISTS(SELECT 1 FROM billing_document_trash t WHERE t.document_id=d.id)
+ FROM billing_documents d LEFT JOIN billing_business_code_associations a ON a.source_kind='native' AND a.source_id=coalesce(json_extract(d.data_json,'$.creditNote.invoiceId'),d.id)
+ WHERE d.kind='invoice' AND (json_extract(d.data_json,'$.creditNote') IS NULL${includeCredits?" OR EXISTS(SELECT 1 FROM billing_issuances ci JOIN billing_issue_jobs cj ON cj.issuance_id=ci.id WHERE ci.document_id=d.id AND cj.state='ready')":''})
+ AND NOT EXISTS(SELECT 1 FROM billing_document_trash t WHERE t.document_id=d.id)
  AND NOT EXISTS(SELECT 1 FROM billing_issuances i JOIN billing_issue_jobs j ON j.issuance_id=i.id WHERE i.document_id=d.id AND j.state<>'ready')
  UNION ALL SELECT 'imported',json_extract(f.data_json,'$.id'),${importedCodeSourceSQL('f')},0,0,
  coalesce(json_extract(f.data_json,'$.number'),''),substr(coalesce(nullif(json_extract(f.data_json,'$.title'),''),nullif(json_extract(f.data_json,'$.label'),''),nullif(json_extract(f.data_json,'$.libelle'),''),nullif(json_extract(f.data_json,'$.description'),''),nullif(json_extract(f.data_json,'$.objet'),''),''),1,400),
@@ -31,6 +34,7 @@ const sourcesSQL=`SELECT 'native' source_kind,d.id source_id,${nativeCodeSourceS
  WHERE typeof(json_extract(f.data_json,'$.id'))='text' AND length(json_extract(f.data_json,'$.id')) BETWEEN 1 AND 200 AND trim(coalesce(json_extract(f.data_json,'$.nativeDocumentId'),''))=''
  AND NOT EXISTS(SELECT 1 FROM billing_documents d WHERE d.id=json_extract(f.data_json,'$.id'))
  AND (SELECT count(*) FROM portal_invoices other WHERE other.business_id=f.business_id AND json_extract(other.data_json,'$.id')=json_extract(f.data_json,'$.id'))=1`;
+const sourcesSQL=codeSources();
 const key=(r:SourceRow)=>r.source_kind+':'+r.source_id;
 const candidate=(r:SourceRow,canAttach:boolean)=>({key:key(r),revision:digest(r.source_state),number:r.number,title:r.title,date:r.date,client:{id:r.client_id,name:r.client_name,siren:r.siren,siret:r.siret},state:r.source_kind==='imported'?'imported':r.draft?'draft':'issued',amountMinor:r.amount_minor==null?null:String(r.amount_minor),canAttach,...(!canAttach?{businessCode:r.association_code??r.stored_code}:{})});
 
@@ -89,7 +93,7 @@ export async function billingBusinessCodeRoute(request:Request,db:Database,email
  if(url.search)return fail(400,'Paramètres de rattachement invalides.');
  if(request.method==='GET'){
   const code=await codeRecord(db,codeId),counts=await db.prepare(`SELECT sum(${businessCodeTextSQL('c')}=?) exact,sum(replace(${businessCodeTextSQL('c')},' ','')=replace(?,' ','')) compact FROM portal_business_codes c`).bind(code.public.code,code.public.code).first<{exact:number;compact:number}>();
-  const rows=(await db.prepare(`WITH sources AS (${sourcesSQL}) SELECT * FROM sources WHERE association_code_id=? OR (?<>'' AND association_code_id IS NULL AND ((?=1 AND stored_code=?) OR (?=1 AND replace(stored_code,' ','')=replace(?,' ','')))) ORDER BY date DESC,source_kind,source_id LIMIT 1000`).bind(codeId,code.public.code,counts?.exact===1?1:0,code.public.code,counts?.compact===1?1:0,code.public.code).all<SourceRow>()).results;
+  const rows=(await db.prepare(`WITH sources AS (${codeSources(true)}) SELECT * FROM sources WHERE association_code_id=? OR (?<>'' AND association_code_id IS NULL AND ((?=1 AND stored_code=?) OR (?=1 AND replace(stored_code,' ','')=replace(?,' ','')))) ORDER BY date DESC,source_kind,source_id LIMIT 1000`).bind(codeId,code.public.code,counts?.exact===1?1:0,code.public.code,counts?.compact===1?1:0,code.public.code).all<SourceRow>()).results;
   return reply(200,{code:code.public,items:rows.map(r=>candidate(r,false))});
  }
  if(request.method!=='POST')return reply(405,{error:'Méthode non autorisée.'});

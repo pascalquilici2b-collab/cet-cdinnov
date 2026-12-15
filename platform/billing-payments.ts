@@ -9,16 +9,27 @@ import {activeInvoiceReplacementSQL} from './billing-rectification-state.mjs';
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
 /** Values interpolated here are only local calendar values and static SQL. Amounts stay decimal strings on the wire. */
 export function settlementJSON(){
- const net="coalesce(p.balance_minor,0)",gross="CAST(json_extract(billing_documents.totals_json,'$.grossMinor') AS INTEGER)";
- return `(SELECT CASE WHEN billing_documents.kind='invoice' AND j.state='ready' AND NOT EXISTS(SELECT 1 FROM billing_invoice_rectifications r WHERE r.original_id=billing_documents.id AND ${activeInvoiceReplacementSQL()}) THEN json_object(
+ const net="coalesce(p.balance_minor,0)",gross="(CAST(json_extract(i.totals_json,'$.grossMinor') AS INTEGER)-credits.issued_minor)";
+ // A reservation does not reduce the receivable until the credit has been
+ // successfully issued. Read immutable totals, never the editable draft.
+ // Unary + removes TEXT affinity on the outer id so SQLite can use the JSON
+ // expression index on billing_issuances instead of scanning for every row.
+ return `(SELECT CASE WHEN billing_documents.kind='invoice' AND j.state='ready' AND json_type(i.snapshot_json,'$.creditNote') IS NULL
+  AND NOT EXISTS(SELECT 1 FROM billing_invoice_rectifications r WHERE r.original_id=billing_documents.id AND ${activeInvoiceReplacementSQL()}) THEN json_patch(json_object(
   'version',coalesce(p.version,0),'receivedMinor',CAST(coalesce(p.received_minor,0) AS TEXT),'refundedMinor',CAST(coalesce(p.refunded_minor,0) AS TEXT),
   'netPaidMinor',CAST(${net} AS TEXT),'dueMinor',CAST(max(${gross}-${net},0) AS TEXT),'overpaidMinor',CAST(max(${net}-${gross},0) AS TEXT),
   'state',CASE WHEN ${net}>${gross} THEN 'overpaid' WHEN ${net}=${gross} THEN 'paid' WHEN ${net}=0 THEN 'unpaid' ELSE 'partial' END,
-  'overdue',json(CASE WHEN ${net}<${gross} AND EXISTS(SELECT 1 FROM billing_email_deliveries d WHERE d.document_id=billing_documents.id AND d.state='sent') AND coalesce(nullif(json_extract(billing_documents.data_json,'$.dueDate'),''),date(json_extract(billing_documents.data_json,'$.issueDate'),'+30 days'))<'${billingToday()}' THEN 'true' ELSE 'false' END)) ELSE NULL END
-  FROM billing_issuances i JOIN billing_issue_jobs j ON j.issuance_id=i.id LEFT JOIN billing_payment_accounts p ON p.document_id=i.document_id WHERE i.document_id=billing_documents.id)`;
+  'overdue',json(CASE WHEN ${net}<${gross} AND EXISTS(SELECT 1 FROM billing_email_deliveries d WHERE d.document_id=billing_documents.id AND d.state='sent') AND coalesce(nullif(json_extract(billing_documents.data_json,'$.dueDate'),''),date(json_extract(billing_documents.data_json,'$.issueDate'),'+30 days'))<'${billingToday()}' THEN 'true' ELSE 'false' END)),
+  CASE WHEN credits.issued_minor>0 THEN json_object('creditedMinor',CAST(credits.issued_minor AS TEXT)) ELSE '{}' END) ELSE NULL END
+  FROM billing_issuances i JOIN billing_issue_jobs j ON j.issuance_id=i.id LEFT JOIN billing_payment_accounts p ON p.document_id=i.document_id
+  CROSS JOIN (SELECT coalesce(sum(CAST(json_extract(c.totals_json,'$.grossMinor') AS INTEGER)),0) AS issued_minor
+    FROM billing_issuances c JOIN billing_issue_jobs cj ON cj.issuance_id=c.id
+    WHERE json_extract(c.snapshot_json,'$.creditNote.invoiceId')=+billing_documents.id AND cj.state='ready') credits
+  WHERE i.document_id=billing_documents.id)`;
 }
 export async function billingPaymentRoute(request:Request,db:Database,record:BillingDocument,email:string,reply:Reply,read:()=>Promise<BillingDocument>):Promise<Response>{
  if(record.data.kind!=='invoice')return fail(400,'Les règlements concernent les factures.');
+ if(record.data.creditNote)return fail(409,'Enregistrez les règlements et remboursements sur la facture d’origine de cet avoir.');
  if(request.method==='GET'){
   const params=new URL(request.url).searchParams,before=params.get('before');
   if([...params.keys()].some(k=>k!=='before')||params.getAll('before').length>1||(before!==null&&(!/^[1-9]\d*$/.test(before)||!Number.isSafeInteger(Number(before)))))return fail(400,'Page de règlements invalide.');
@@ -42,8 +53,14 @@ export async function billingPaymentRoute(request:Request,db:Database,record:Bil
  if(record.status!=='issued'||!record.settlement)return fail(409,'Finalisez la facture avant d’enregistrer un règlement.');
  if(record.version!==input.documentVersion||record.settlement.version!==version)return fail(409,'Les règlements ont changé dans une autre session. Votre saisie est conservée ; actualisez les règlements.');
  try{
-  await db.prepare(`INSERT INTO billing_payment_operations(id,document_id,document_version,expected_version,kind,target_id,amount_minor,occurred_on,method,reference,note,reason,correction_date,request_hash,recorded_at,recorded_by)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(input.id,record.id,input.documentVersion,version,input.kind,input.targetId,input.amountMinor===null?null:Number(input.amountMinor),input.occurredOn,input.method,input.reference,input.note,input.reason,today,hash,new Date().toISOString(),email).run();
+  // Marking an invoice paid records exactly the displayed balance. Credits
+  // can change it without changing the payment ledger version. Compare in
+  // the same statement as the insert. Explicit receipts still allow excess.
+  const due=input.expectedDueMinor;
+  const inserted=await db.prepare(`INSERT INTO billing_payment_operations(id,document_id,document_version,expected_version,kind,target_id,amount_minor,occurred_on,method,reference,note,reason,correction_date,request_hash,recorded_at,recorded_by)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? ${due===undefined?'':`WHERE EXISTS(SELECT 1 FROM billing_documents WHERE id=? AND json_extract(${settlementJSON()},'$.dueMinor')=?)`}
+   RETURNING id`).bind(input.id,record.id,input.documentVersion,version,input.kind,input.targetId,input.amountMinor===null?null:Number(input.amountMinor),input.occurredOn,input.method,input.reference,input.note,input.reason,today,hash,new Date().toISOString(),email,...(due===undefined?[]:[record.id,due])).first();
+  if(!inserted)return fail(409,'Le solde de la facture a changé. Vérifiez le montant avant de confirmer le règlement.');
  }catch(error){
   const retry=await existing();if(retry?.document_id===record.id&&retry.request_hash===hash)return reply(200,await read());
   if(String(error).includes('BILLING_TRASH_CONFLICT'))return fail(409,'Cette facture est dans la corbeille. Actualisez la liste ou restaurez-la avant d’enregistrer un règlement.');

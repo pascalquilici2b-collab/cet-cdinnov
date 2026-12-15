@@ -8,6 +8,7 @@ import {invoiceForFacturX} from './billing-facturx.ts';
 import {billingCanonicalJSON,reserveIssuance,createNumberSeries} from './billing-issuance.ts';
 import {testEnvironment,users} from '../marches/test.mjs';
 import {migrateBilling} from './billing-schema.mjs';
+import {billingCreditSchema} from './billing-credit-schema.mjs';
 const python=process.env.BILLING_TEST_PYTHON;assert.ok(python,'Prepared Python required');
 const execute=(code,input)=>{const result=spawnSync(python,['-c',code],{input:JSON.stringify(input),encoding:'utf8',maxBuffer:5*1024*1024,env:{...process.env,PYTHONPATH:'facturx-service',PYTHONIOENCODING:'utf-8'}});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);};
 function credit(){const d=invoiceFixture('Avoir sur mission technique');d.schemaVersion=3;d.issueDate='2026-10-20';d.dueDate='2026-11-19';d.creditNote={invoiceId:randomUUID(),invoiceVersion:1,invoiceNumber:'TEST-F-2020-0042',invoiceDate:'2020-01-01',reason:'Annulation des prestations non réalisées'};return d;}
@@ -36,19 +37,22 @@ test('contrat Python strict et invalidation de la liaison en cas de référence 
  for(const patch of [{invoiceNumber:'OTHER'},{invoiceDate:'2020-01-02'},{invoiceId:randomUUID()},{reason:'Autre motif'},{invoiceVersion:2}])assert.notEqual(hash(d),hash({...d,creditNote:{...d.creditNote,...patch}}));
 });
 
-test('le contrat natif n’ouvre aucun contournement de la future allocation contrôlée',async()=>{
+test('le contrat natif n’ouvre aucun contournement de l’allocation contrôlée',async()=>{
  const ctx=await testEnvironment();try{
   await migrateBilling(ctx.db);const token=(await ctx.login(users[0])).cookie,headers={'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu','Content-Type':'application/json',Cookie:token};
   const d=credit(),id=randomUUID();let response=await ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents',{method:'POST',headers,body:JSON.stringify({id,data:d})});assert.equal(response.status,409);assert.equal(await ctx.db.prepare('SELECT id FROM billing_documents WHERE id=?').bind(id).first(),null);
   response=await ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents',{method:'POST',headers,body:JSON.stringify({id,data:invoiceFixture()})});assert.equal(response.status,201);
   response=await ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents/'+id,{method:'PUT',headers:{...headers,'If-Match':'1'},body:JSON.stringify({data:d})});assert.equal(response.status,409);
-  // Even a future import or another writer cannot use reserveIssuance before the link checks exist.
-  await ctx.db.prepare('UPDATE billing_documents SET version=version+1,data_json=? WHERE id=?').bind(JSON.stringify(d),id).run();
-  await assert.rejects(()=>reserveIssuance(ctx.db,{id:randomUUID(),documentId:id,documentVersion:2,seriesId:randomUUID()},users[0]),e=>e.status===409&&e.message.includes('montants déjà crédités'));
+  const update=()=>ctx.db.prepare('UPDATE billing_documents SET version=version+1,data_json=?,totals_json=? WHERE id=?').bind(JSON.stringify(d),JSON.stringify(calculateBilling(d)),id);
+  await assert.rejects(()=>update().run(),/BILLING_CREDIT_SOURCE/);
+  // A legacy orphan existing before the new migration still must not consume
+  // a number, whether presented as itself or as a regular invoice snapshot.
+  await ctx.db.batch([ctx.db.prepare('DROP TRIGGER billing_credit_document_update'),update(),...billingCreditSchema.map(sql=>ctx.db.prepare(sql))]);
+  await assert.rejects(()=>reserveIssuance(ctx.db,{id:randomUUID(),documentId:id,documentVersion:2,seriesId:randomUUID()},users[0]),e=>e.status===409&&e.message.includes('facture finalisée'));
   const seriesId=randomUUID();await createNumberSeries(ctx.db,{id:seriesId,issuerSiren:'732829320',kind:'invoice',prefix:'TEST-CREDIT-',width:4,firstValue:1,startDate:'2020-01-01',endDate:'2099-12-31'},users[0]);
   // The SQL boundary also refuses a credit snapshot, including a forged regular-invoice snapshot.
   for(const snapshot of [d,invoiceFixture()])await assert.rejects(()=>ctx.db.prepare(`INSERT INTO billing_issuances(id,document_id,document_version,series_id,issuer_siren,sequence_value,number,issue_date,source_json,snapshot_json,totals_json,snapshot_sha256,created_at,created_by)
-   SELECT ?,id,version,?,'732829320',1,'TEST-CREDIT-0001',?,data_json,?,?,?,created_at,created_by FROM billing_documents WHERE id=?`).bind(randomUUID(),seriesId,snapshot.issueDate,JSON.stringify(snapshot),JSON.stringify(calculateBilling(snapshot)),'0'.repeat(64),id).run(),/BILLING_CREDIT_UNAVAILABLE/);
+   SELECT ?,id,version,?,'732829320',1,'TEST-CREDIT-0001',?,data_json,?,?,?,created_at,created_by FROM billing_documents WHERE id=?`).bind(randomUUID(),seriesId,snapshot.issueDate,JSON.stringify(snapshot),JSON.stringify(calculateBilling(snapshot)),'0'.repeat(64),id).run(),/BILLING_CREDIT_(SOURCE|INVALID)/);
   assert.equal((await ctx.db.prepare('SELECT count(*) AS n FROM billing_issuances').first()).n,0);
   assert.equal((await ctx.db.prepare('SELECT next_value FROM billing_number_series WHERE id=?').bind(seriesId).first()).next_value,1);
  }finally{await ctx.worker.dispose();}

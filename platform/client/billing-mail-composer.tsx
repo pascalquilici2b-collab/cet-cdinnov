@@ -22,9 +22,10 @@ import './billing-mail-composer.css';
 const certificateText='Vous trouverez également le certificat de dépôt Chorus.';
 type Attachment=MailAttachment&{id:string;certificate?:boolean};
 export function EmailDocument({record,transport,onDocument}:{record:BillingDocument;transport:BillingTransport;onDocument?:(doc:BillingDocument)=>void}){
- const invoice=record.data.kind==='invoice',number=record.issuance?.number||record.id,stem=(invoice?'Facture-':'Devis-')+number.replace(/[^a-zA-Z0-9_-]/g,'_');
+ const invoice=record.data.kind==='invoice',credit=record.data.creditNote,number=record.issuance?.number||record.id;
+ const kind=credit?'Avoir':invoice?'Facture':'Devis',stem=kind+'-'+number.replace(/[^a-zA-Z0-9_-]/g,'_');
  const [connection,setConnection]=useState<{email:string;connected:boolean;sendEnabled?:boolean}|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[reportError,setReportError]=useState('');
- const [contacts,setContacts]=useState<BillingClientContact[]>([]),[contactsError,setContactsError]=useState(''),[recipient,setRecipient]=useState(''),[cc,setCc]=useState(invoice?'cdi@cdinnov.com':''),[bcc,setBcc]=useState(''),[showCc,setShowCc]=useState(invoice),[showBcc,setShowBcc]=useState(false),[subject,setSubject]=useState(`${invoice?'Facture':'Devis'} ${number} — ${record.data.title}`),[message,setMessage]=useState(defaultBillingEmail(record));
+ const [contacts,setContacts]=useState<BillingClientContact[]>([]),[contactsError,setContactsError]=useState(''),[recipient,setRecipient]=useState(''),[cc,setCc]=useState(invoice?'cdi@cdinnov.com':''),[bcc,setBcc]=useState(''),[showCc,setShowCc]=useState(invoice),[showBcc,setShowBcc]=useState(false),[subject,setSubject]=useState(credit?`Avoir ${number} — Facture ${credit.invoiceNumber}`:`${kind} ${number} — ${record.data.title}`),[message,setMessage]=useState(defaultBillingEmail(record));
  const [files,setFiles]=useState<Attachment[]>([]),[certificate,setCertificate]=useState(false),[ready,setReady]=useState<{url:string;filename:string}|null>(null),[draft,setDraft]=useState<{webLink:string}|null>(null),[confirmed,setConfirmed]=useState(false),[retry,setRetry]=useState(0),[review,setReview]=useState(false),[receipt,setReceipt]=useState<(MicrosoftSendReceipt&{contentConflict?:boolean})|null>(null);
  const [signature,setSignature]=useState<MailSignatureRecord>({version:0,data:emptySignature()}),[includeSignature,setIncludeSignature]=useState(true);
  const dialog=useRef<HTMLDialogElement>(null),upload=useRef<HTMLInputElement>(null),certUpload=useRef<HTMLInputElement>(null),sending=useRef(false),receiptKey=useRef(''),autoChecks=useRef(0),recipientsInitialized=useRef(false);
@@ -41,7 +42,7 @@ export function EmailDocument({record,transport,onDocument}:{record:BillingDocum
   };
   const attachments=async()=>{
    const reportFile=async()=>{const value=await transport.report(record.id);if(!value.version&&value.rows.length&&value.rows.every(r=>r.label.trim()&&r.description.trim()&&Number(r.days.replace(',','.'))>0)){const {version,...data}=value;await transport.saveReport(record.id,version,data);}return transport.reportPDF(record.id);};
-   const [pdf,report]=await Promise.all([transport.issuedFile(record.id,'pdf'),invoice?reportFile().catch(e=>{if(active)setReportError(e.message);return null;}):Promise.resolve(null)]);
+   const [pdf,report]=await Promise.all([transport.issuedFile(record.id,'pdf'),invoice&&!credit?reportFile().catch(e=>{if(active)setReportError(e.message);return null;}):Promise.resolve(null)]);
    if(active){setFiles([{id:'document',filename:stem+'.pdf',blob:pdf},...(report?[{id:'report',filename:'Releve-'+number+'.pdf',blob:report}]:[])]);setCertificate(false);}
   };
   const recipients=async()=>{
@@ -54,7 +55,7 @@ export function EmailDocument({record,transport,onDocument}:{record:BillingDocum
   void Promise.allSettled([identity(),attachments(),recipients().catch(e=>{if(active)setContactsError(e.message||'Contacts indisponibles. Fermez et rouvrez le message.');})]).then(results=>{if(!active)return;const failed=results.filter((r):r is PromiseRejectedResult=>r.status==='rejected');if(failed.length)setError(failed.map(r=>r.reason?.message||'Chargement impossible.').join(' '));setLoading(false);});return()=>{active=false;};
  },[open,record.id,retry,transport]);
  const reportSentence=`Le relevé d’intervention relatif à la facture ${number} est également joint à ce message.`;
- const reportAttached=invoice&&files.some(f=>f.id==='report'),certificateAttached=certificate&&files.some(f=>f.certificate);
+ const reportAttached=invoice&&!credit&&files.some(f=>f.id==='report'),certificateAttached=certificate&&files.some(f=>f.certificate);
  useEffect(()=>{setMessage(old=>{let text=old;for(const [sentence,include] of [[reportSentence,reportAttached],[certificateText,certificateAttached]] as const){if(!include)text=text.replace(sentence+'\n\n','').replace('\n\n'+sentence,'');else if(!text.includes(sentence)){const closing=text.indexOf('Vous en souhaitant bonne réception');text=closing>=0?text.slice(0,closing)+sentence+'\n\n'+text.slice(closing):text+'\n\n'+sentence;}}return text;});},[reportAttached,certificateAttached,reportSentence]);
  function content(){
   if(certificate&&!files.some(f=>f.certificate))throw Error('Importez le certificat de dépôt Chorus ou décochez cette option.');

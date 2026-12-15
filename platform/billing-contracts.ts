@@ -35,13 +35,20 @@ export interface MarketConsumption {annual:boolean;resetDate:string|null;maximum
 export interface BillingEngagementTracking {
  reviews?:{id:string;number:string;client:string;reference:string;reason:string}[];
  markets:{id:string;reference:string;title:string;client:string;maximumMinor:number|null;quotedMinor:number;sentQuoteCount:number;consumption?:MarketConsumption}[];
- orders:{serviceCode?:string;engagement?:string;otherReference?:string;id:string;kind:'order'|'signed_quote';reference:string;date:string;amountMinor:number|null;marketId:string;market:string;client:string;projectId:string;project:string;quoteIds:string[];files:{documentId:string;filename:string;marketId?:string}[];notes?:string;historyPending?:boolean;reservedMinor?:number;invoicedMinor:number;invoices:{id:string;number:string;amountMinor:number;trashed:boolean}[]}[];
+ orders:{serviceCode?:string;engagement?:string;otherReference?:string;id:string;kind:'order'|'signed_quote';reference:string;date:string;amountMinor:number|null;marketId:string;market:string;client:string;projectId:string;project:string;quoteIds:string[];files:{documentId:string;filename:string;marketId?:string}[];notes?:string;historyPending?:boolean;reservedMinor?:number;invoicedMinor:number;invoices:{id:string;number:string;amountMinor:number;isCredit?:boolean;trashed:boolean}[]}[];
 }
 export interface BillingIntervention {id:string;priceId:string;label:string;description:string;days:string;}
 export type BillingPeriod='S1'|'S2'|'S3'|'S4'|'S5'|'S6'|'S7'|'S8';
 export interface BillingDocumentDetails {marketObject:string;period:''|BillingPeriod;periods?:BillingPeriod[];customPeriod?:string;personInCharge:string;fundingProgramme:string;validityMonths:string;returnEmail:string;interventions:BillingIntervention[];}
 /** Only schema v3 carries a credit reference; old v2 snapshots keep their exact wire shape. */
 export interface BillingCreditReference {invoiceId:string;invoiceVersion:number;invoiceNumber:string;invoiceDate:string;reason:string;}
+export interface BillingCreditInput {reason:string;issueDate:string;lines:{id:string;netMinor:string}[];}
+export interface BillingCreditLedger {
+  creditedMinor:string;reservedMinor:string;availableMinor:string;
+  remainingLines:{id:string;netMinor:string}[];
+  remainingTaxes:BillingTaxTotal[];
+  credits:{id:string;number:string|null;status:BillingDocument['status'];grossMinor:string;issueDate:string;reason:string}[];
+}
 export type BillingBusinessProcess = ''|'B1'|'S1'|'M1'|'B2'|'S2'|'M2'|'S3'|'B4'|'S4'|'M4'|'S5'|'S6'|'B7'|'S7'|'B8'|'S8'|'M8'|'B9'|'S9'|'M9';
 export type BillingPaymentMeans = '30'|'58'|'10'|'48';
 export type BillingVatDue = ''|'invoice'|'payment'|'delivery';
@@ -66,6 +73,7 @@ export interface BillingRegularizationReference {documentVersion:number;quoteNum
 /** Current administrative attachment; never part of an issued document snapshot. */
 export interface BillingBusinessCodeAssociation {codeId:string;code:string;assignedAt:string;}
 export interface BillingDocument {
+  hasCredits?:boolean;
   businessCodeAssociation?:BillingBusinessCodeAssociation|null;
   followup?:{version:number;title:string|null;link:BillingFollowupLink|null}|null;
   sentAt?:string|null;
@@ -84,13 +92,13 @@ export interface BillingDocument {
 }
 export type BillingPaymentMethod='transfer'|'card'|'cash'|'cheque'|'direct_debit'|'other';
 export type BillingSettlementState='unpaid'|'partial'|'paid'|'overpaid';
-export interface BillingSettlementSummary {version:number;receivedMinor:string;refundedMinor:string;netPaidMinor:string;dueMinor:string;overpaidMinor:string;state:BillingSettlementState;overdue:boolean;}
+export interface BillingSettlementSummary {creditedMinor?:string;version:number;receivedMinor:string;refundedMinor:string;netPaidMinor:string;dueMinor:string;overpaidMinor:string;state:BillingSettlementState;overdue:boolean;}
 export interface BillingPaymentEntry {id:string;version:number;kind:'receipt'|'refund'|'void';amountMinor:string;deltaMinor:string;balanceAfterMinor:string;reason:string;occurredOn:string;method:BillingPaymentMethod;reference:string;note:string;recordedAt:string;recordedBy:string;reversalOf:string|null;reversedBy:string|null;replacementFor:string|null;}
 type PaymentInputFields={amount:string;occurredOn:string;method:BillingPaymentMethod;reference:string;note:string};
-export type BillingPaymentOperationInput={id:string;documentVersion:number}&(({kind:'receipt'|'refund'}&PaymentInputFields)|{kind:'void';targetId:string;reason:string}|({kind:'replace';targetId:string;reason:string}&PaymentInputFields));
+export type BillingPaymentOperationInput={id:string;documentVersion:number}&(({kind:'receipt'|'refund';expectedDueMinor?:string}&PaymentInputFields)|{kind:'void';targetId:string;reason:string}|({kind:'replace';targetId:string;reason:string}&PaymentInputFields));
 export type BillingQuoteAction='sent'|'accepted'|'refused'|'reopened';
 export type BillingQuoteState='prepared'|'sent'|'accepted'|'refused'|'expired';
-export type BillingListState='trash'|'all'|'draft'|'finalizing'|'issue_failed'|'issued'|'previous'|'abandoned'|'finalized'|'overdue'|BillingQuoteState|BillingSettlementState;
+export type BillingListState='credits'|'trash'|'all'|'draft'|'finalizing'|'issue_failed'|'issued'|'previous'|'abandoned'|'finalized'|'overdue'|BillingQuoteState|BillingSettlementState;
 export interface BillingQuoteRevisionSummary {rootId:string;familyVersion:number;ordinal:number;count:number;parentId:string|null;parentNumber:string|null;reason:string;abandoned:boolean;abandonReason:string|null;currentId:string;currentOrdinal:number;currentNumber:string|null;currentState:BillingDocument['status'];}
 export interface BillingQuoteRevisionItem {trashed?:boolean|0|1;id:string;ordinal:number;number:string|null;status:BillingDocument['status'];createdAt:string;reason:string;abandonedAt:string|null;abandonReason:string|null;grossMinor:string|null;}
 export interface BillingInvoiceSelection {periods:BillingPeriod[];customPeriod:string;quantities:{id:string;quantity:string}[];}
@@ -162,6 +170,9 @@ export interface BillingTransport {
   ocrPage?(input:{image:string;page:number;width:number;height:number;embeddedText:string}):Promise<{text:string;complete:boolean;warnings:string[];model?:string}>;
   engagementFile(id:string):Promise<Blob>;
   marketDocument(marketId:string,documentId:string):Promise<Blob>;
+  credits(invoiceId:string):Promise<BillingCreditLedger>;
+  createCredit(invoiceId:string,version:number,input:BillingCreditInput & {id:string}):Promise<BillingDocument>;
+  updateCredit(id:string,version:number,input:BillingCreditInput):Promise<BillingDocument>;
   rectify(id:string,version:number,input:{id:string;notTransmitted:true}):Promise<BillingDocument>;
   session():Promise<{email:string;name?:string}>;
   mailSignature():Promise<import('./billing-mail-content').MailSignatureRecord>;

@@ -1,3 +1,4 @@
+import {creditDatabaseError,validateCredit} from './billing-credits.ts';
 import {billingNumberSQL} from './billing-monthly-number-schema.mjs';
 import {invoiceChronologyPolicyReady} from './billing-invoice-chronology-schema.mjs';
 import {invoiceLegacyNumberResolvedSQL} from './billing-invoice-regularization-schema.mjs';
@@ -90,8 +91,7 @@ export async function reserveIssuance(db:Database,input:{id:string;documentId:st
  const snapshot=normalizeDraft(JSON.parse(source.data_json)),issues=inspectDocumentReadiness(snapshot);
  if(snapshot.kind==='invoice'&&!await invoiceChronologyPolicyReady(db))return fail(503,'La mise à jour de la numérotation est en cours. Le brouillon est conservé ; réessayez dans quelques instants.');
  if(snapshot.kind==='invoice'&&await db.prepare(`SELECT 1 FROM billing_draft_numbers n WHERE n.document_id=? AND NOT ${invoiceLegacyNumberResolvedSQL('n.document_id')}`).bind(documentId).first())return fail(409,'Cette facture possède un ancien numéro de brouillon. Rattachez-la à son devis dans la régularisation.');
- // Native v3 rendering is ready; issuance remains closed until the linked allocation ledger is installed.
- if(snapshot.creditNote)return fail(409,'La finalisation des avoirs nécessite le contrôle des montants déjà crédités sur la facture d’origine.');
+ if(snapshot.creditNote)await validateCredit(db,snapshot);
  if(issues.length)throw Object.assign(new Error('Complétez le document avant la finalisation.'),{status:422,issues});
  const numberPlan=snapshot.kind==='invoice'?await invoiceQuoteNumberPlan(db,documentId,seriesId,snapshot.issueDate):null;
  if(numberPlan?.blockedReason)return fail(409,numberPlan.blockedReason);
@@ -109,6 +109,7 @@ export async function reserveIssuance(db:Database,input:{id:string;documentId:st
   if(row)return unpack(row);
  }catch(error){
   const retried=await replay();if(retried)return retried;
+  if(String(error).includes('BILLING_CREDIT_'))return creditDatabaseError(error);
   if(String(error).includes('BILLING_ORDER_AMBIGUOUS'))return fail(422,ambiguousOrderMessage);
   if(String(error).includes('BILLING_TRASH_CONFLICT'))return fail(409,'Ce document a été placé dans la corbeille pendant la préparation. Actualisez la liste et restaurez-le avant de le finaliser.');
   if(/BILLING_REVISION_INACTIVE/.test(String(error)))return fail(409,'Cette version du devis a été remplacée ou abandonnée. Ouvrez la version en cours.');

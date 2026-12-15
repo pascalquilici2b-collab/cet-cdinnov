@@ -4,10 +4,16 @@ function facturxRecord(id){return id?.startsWith('billing:')?state.billingFactur
 function billingFacturxMatchesSnapshot(invoice,record){
   const original=record.nativeSeed;
   if(!original||!facturxMatchesRecord(invoice,record)||invoice.currency!==original.currency||invoice.type_code!==original.type_code||invoice.lines?.length!==original.lines.length)return false;
+  const text=value=>String(value??'').trim().replace(/\r\n?/g,'\n');
+  if(original.type_code==='381'){
+    if(text(invoice.preceding_invoice)!==text(original.preceding_invoice)
+      ||invoice.preceding_invoice_date!==original.preceding_invoice_date
+      ||text(invoice.notes?.description)!==text(original.notes?.description))return false;
+  }
   const number=value=>Number(String(value??'').replace(',','.'));
   return invoice.lines.every((line,index)=>{
     const source=original.lines[index];
-    return line.description.trim()===source.description.trim()&&line.unit===source.unit&&line.vat_category===source.vat_category&&['quantity','unit_price','vat_rate','discount_percent'].every(key=>Number.isFinite(number(line[key]??0))&&number(line[key]??0)===number(source[key]??0));
+    return text(line.description)===text(source.description)&&line.unit===source.unit&&line.vat_category===source.vat_category&&['quantity','unit_price','vat_rate','discount_percent'].every(key=>Number.isFinite(number(line[key]??0))&&number(line[key]??0)===number(source[key]??0));
   })&&['net','vat','gross','due'].every(key=>number(invoice.totals?.[key])===number(original.totals[key]))&&number(invoice.totals?.rounding??0)===0&&number(invoice.payment?.prepaid??0)===0;
 }
 async function billingOpenFacturX(document,seed){
@@ -38,7 +44,7 @@ function bindBillingFacturxGuard(frame,record){
     converter.document.querySelector('#invoice-form').addEventListener('submit',event=>{
       if(billingFacturxMatchesSnapshot(converter.invoiceData(),bound))return;
       event.preventDefault();event.stopImmediatePropagation();
-      converter.message('Les prestations, le numéro, la date et les montants doivent rester identiques au PDF finalisé. Vous pouvez compléter les coordonnées électroniques.',true);
+      converter.message(bound.nativeSeed.type_code==='381'?'Conservez le numéro, la date, les prestations, les montants, la facture d’origine et le motif de l’avoir tels qu’ils figurent sur le PDF.':'Les prestations, le numéro, la date et les montants doivent rester identiques au PDF finalisé. Vous pouvez compléter les coordonnées électroniques.',true);
     },true);
   });
 }

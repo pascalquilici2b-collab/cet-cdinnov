@@ -1,6 +1,12 @@
-# Avoirs liés et acomptes — conception et moteur documentaire
+# Avoirs liés aux factures
 
-État du 20 octobre 2026 : le moteur natif et les contrats partagés prennent en charge les avoirs ordinaires structurés. Leur parcours métier dans le portail reste à réaliser. Ce jalon ne constitue pas la livraison des avoirs, acomptes ou factures partielles.
+Le parcours du 15 décembre 2026 prend en charge les avoirs ordinaires de type 381 à partir des factures structurées du facturier. Les PDF historiques importés ne fournissent pas les lignes et la ventilation de TVA figées nécessaires. Les avoirs sur acompte de type 503 restent hors de ce parcours.
+
+## Utilisation
+
+Dans **Facturation → Factures**, ouvrir une facture finalisée et choisir **Créer un avoir**. Sélectionner la totalité du disponible ou indiquer les montants HT à créditer sur une ou plusieurs prestations. Renseigner le motif et la date. Vérifier la TVA, le total TTC et l’aperçu PDF. Enregistrer le brouillon, puis choisir **Finaliser l’avoir** et confirmer.
+
+La fiche facture donne accès aux avoirs liés. Le lien inverse est présent sur l’avoir. Le filtre **Avoirs** retrouve les brouillons, les tentatives en cours et les documents émis. La recherche accepte aussi le numéro de la facture d’origine. La liste présente le crédit avec un signe moins. Le PDF et l’export 381 conservent leurs montants positifs.
 
 ## Références vérifiées
 
@@ -19,28 +25,24 @@ Un avoir ordinaire conserve `kind: invoice` comme collection documentaire, mais 
 invoiceId, invoiceVersion, invoiceNumber, invoiceDate, reason
 ```
 
-Le numéro et la date désignent la facture d’origine ; les identifiants internes ne sont pas imprimés. Le motif accepte une saisie inachevée en brouillon, puis devient obligatoire au contrôle d’émission. La date de l’avoir ne peut précéder celle de la facture corrigée. Quantités et montants restent positifs ; les lignes corrigées peuvent représenter un avoir total ou partiel, avec plusieurs groupes de TVA.
+Le numéro et la date désignent la facture d’origine ; les identifiants internes ne sont pas imprimés. L’éditeur et l’API dédiée imposent le motif dès la sauvegarde du brouillon. La date de l’avoir ne peut précéder celle de la facture corrigée. Quantités et montants restent positifs ; les lignes corrigées peuvent représenter un avoir total ou partiel, avec plusieurs groupes de TVA.
 
 Les documents v2 existants gardent exactement leur forme JSON : aucune propriété `creditNote: null` n’est ajoutée. Python utilise un sérialiseur lié à la version, et les calculs/empreintes sont comparés à TypeScript. Les documents v1 restent normalisés en v2 comme auparavant. Le v3 n’est pas une conversion automatique des anciennes factures.
 
 Les deux adaptateurs indépendants produisent le type 381 et BG-3 (BT-25 et BT-26). Le motif est inclus dans les notes du XML et dans une section du PDF. Le PDF est titré AVOIR et identifie le montant de l’avoir TTC. La référence, le motif et la version source entrent dans l’empreinte de l’instantané : toute modification invalide l’enveloppe correspondante. Le générateur porte désormais la version `cdi-billing-2`.
 
-Les endpoints de création/modification génériques du portail refusent les avoirs v3. `reserveIssuance` les refuse également tant que le registre d’allocation lié n’est pas installé. Le trigger `billing_credit_unavailable_guard` ferme aussi l’insertion SQL directe, y compris si un écrivain retire la référence d’avoir de l’instantané en conservant une source v3. Il devra être remplacé dans la même migration transactionnelle que les nouveaux contrôles métier ; il ne suffit pas de le supprimer.
+## Données, contrôles et reprise
 
-## Prochain travail : parcours complet de l’avoir
+- Les routes dédiées sont `GET` et `POST /documents/{facture}/credits`, puis `PUT /documents/{avoir}/credit` sous `/api/v1/billing`. Écriture avec contrôle de version. Répéter la même création avec le même identifiant retourne l’avoir existant. Les routes de saisie libre refusent les avoirs.
+- Le serveur reconstruit l’avoir à partir de la facture archivée et des montants en centimes. Une ligne créditée entièrement conserve quantité, prix et remise. Une réduction partielle utilise une unité et le montant net choisi. Le taux d’origine reste inchangé.
+- Un brouillon n’affecte aucun solde. Les réservations immuables de `billing_issuances` partagent la numérotation chronologique des factures. Le déclencheur `billing_credit_issuance_guard` contrôle les lignes, bases HT, TVA et TTC en tenant compte des réservations concurrentes. Si la génération échoue, **Reprendre** conserve le numéro et le montant réservé.
+- Seul un document disponible réduit la créance et la consommation HT du bon de commande. Un trop-perçu éventuel se rembourse sur la facture initiale. Enregistrer le remboursement uniquement après le mouvement effectif. La conversion du devis reste acquise. L’avoir suit le classement commercial actuel de la facture. Les archives restent figées.
+- La corbeille accepte les brouillons d’avoir. Une facture ayant des avoirs actifs ne peut être placée en corbeille ni remplacée. Un avoir ne possède ni paiement autonome, ni relevé d’intervention, ni affectation commerciale indépendante.
+- Pour reproduire les essais locaux, lancer les tests `platform/billing-credit-*-test.mjs`, `platform/billing-payments-credit-test.mjs` et `platform/billing-facturx-bridge-test.mjs`. Configurer `BILLING_TEST_PYTHON` et `CHROMIUM_PATH`. Le parcours navigateur utilise une base et un stockage temporaires et un moteur PDF local.
 
-1. Depuis une facture structurée émise, proposer « Créer un avoir », puis total ou partiel et motif. Lire la source figée côté serveur. Copier les parties et références pertinentes, avec un lien immuable ; afficher la facture corrigée et les montants déjà crédités pendant la prévisualisation.
-2. Créer un registre de rattachements et d’allocations par facture et par groupe de TVA, avec liens aux lignes lorsqu’une quantité est annulée. Distinguer ce qui est réservé par une émission en cours de ce qui est effectivement émis. Les brouillons non finalisés ne doivent pas annoncer une réduction du dû.
-3. Réserver capacité et numéro dans la même transaction. Deux avoirs concurrents ne doivent pas dépasser le crédit restant. L’échec de génération conserve la réservation et sa reprise ; aucun numéro ni budget ne doit être libéré implicitement.
-4. À la disponibilité de l’avoir définitif, réduire le montant exigible de la facture d’origine. Garder son PDF, XML et instantané inchangés. Calculer le reste dû et l’éventuel montant à rembourser à partir du montant net des avoirs et du registre des paiements. Les remboursements réels restent déclarés sur ce registre ; un avoir n’est pas un paiement.
-5. Présenter l’avoir comme un document distinct dans les listes et la consultation, avec accès à l’origine et aux autres avoirs liés. Ne pas présenter un avoir comme une facture « à encaisser », ni permettre un paiement ordinaire sur ce document.
-6. Traiter explicitement l’effet commercial d’un avoir : réduction de prix, annulation de prestations ou correction suivie d’une nouvelle facture. Ne pas libérer automatiquement des droits de facturation d’un devis pour toute remise de prix. Faire évoluer délibérément l’unicité de conversion complète du modèle actuel.
+### Arrondis de TVA
 
-### Cas des arrondis à résoudre avant fermeture de ce parcours
-
-La somme de TVA d’avoirs partiels calculés séparément peut différer d’un centime de la TVA d’origine. Exemple de test à ajouter : facture de 0,03 € HT à 20 %, TVA arrondie 0,01 €, puis trois crédits de 0,01 € HT. Arrondir chaque TVA indépendamment à zéro ne restitue pas la TVA initiale.
-
-Le registre devra conserver les bases et taxes disponibles et un mécanisme explicite de répartition/ajustement, validé contre les règles du profil. Un dernier avoir doit épuiser exactement le reliquat sans changer silencieusement le prix, le taux ou l’original. Aucun assouplissement des validateurs n’est introduit ici ; le calcul standard actuel reste inchangé. Ce point fait partie des critères de recette, pas d’une restriction finale aux seuls cas simples.
+Pour chaque taux, le montant de taxe restant doit correspondre à la TVA arrondie sur la base restante. L’éditeur, le serveur et le registre vérifient cette égalité. Sur une facture de 0,03 € HT à 20 %, trois avoirs de 0,01 € HT calculés indépendamment laisseraient 0,01 € de TVA. Un découpage incompatible est donc signalé avant réservation. Ajuster le montant ou créditer le solde de ce taux en une fois. Le système ne modifie jamais silencieusement le prix ou la taxe.
 
 ### Recherche complémentaire sur le profil étendu
 

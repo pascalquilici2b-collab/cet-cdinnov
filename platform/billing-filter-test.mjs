@@ -39,7 +39,7 @@ try{
  assert.equal((await list({kind:'invoice',client:"' OR 1=1 --"})).total,0);
  assert.equal((await list({kind:'invoice',client:'id:client-b',q:'missing'})).total,0);
  assert.equal((await list({kind:'invoice',client:'id:client-b',state:'issued'})).total,0);
- const quotes=await list({kind:'quote',client:'name:Client du devis',project:'name:Projet devis'});
+ const quotes=await list({kind:'quote',client:'name:client du devis',project:'name:Projet devis'});
  assert.equal(quotes.total,1);assert.equal(quotes.filters.clients.length,1);
  // Historical snapshots retain stable linked identities even after their labels change.
  await ctx.db.prepare("UPDATE billing_documents SET version=version+1,data_json=json_set(data_json,'$.buyer.name','Ancien nom','$.references.projectId','project-linked') WHERE id=?").bind(ids[0]).run();
