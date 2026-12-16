@@ -16,6 +16,20 @@ function billingFacturxMatchesSnapshot(invoice,record){
     return text(line.description)===text(source.description)&&line.unit===source.unit&&line.vat_category===source.vat_category&&['quantity','unit_price','vat_rate','discount_percent'].every(key=>Number.isFinite(number(line[key]??0))&&number(line[key]??0)===number(source[key]??0));
   })&&['net','vat','gross','due'].every(key=>number(invoice.totals?.[key])===number(original.totals[key]))&&number(invoice.totals?.rounding??0)===0&&number(invoice.payment?.prepaid??0)===0;
 }
+function billingFacturxDraft(seed,previous){
+  if(!previous)return structuredClone(seed);
+  // The invoice PDF fixes the lines. Older saved conversions could lose the
+  // percentage while the user was completing the electronic addresses.
+  const draft=structuredClone(previous);
+  draft.lines=structuredClone(seed.lines);
+  draft.type_code=seed.type_code;
+  if(seed.type_code==='381'){
+    draft.preceding_invoice=seed.preceding_invoice;
+    draft.preceding_invoice_date=seed.preceding_invoice_date;
+    draft.notes={...draft.notes,description:seed.notes.description};
+  }
+  return draft;
+}
 async function billingOpenFacturX(document,seed){
   if(!facturierAdmin()||document.status!=='issued'||document.data.kind!=='invoice'||!document.issuance)return;
   const user=AUTH_USER;
@@ -30,7 +44,7 @@ async function billingOpenFacturX(document,seed){
   state.billingFacturx[document.id]={...(linked?previous:{}),id:'billing:'+document.id,nativeDocumentId:document.id,nativeIssuanceId:document.issuance.id,nativeSeed:seed,
     number,dateFacture:document.data.issueDate,client:document.data.buyer.name,code:document.data.references.businessCode,
     ht:seed.totals.net,ttc:seed.totals.gross,pdfSource:{sha256:sha,name:number+'.pdf'},
-    facturxDraft:linked&&previous.facturxDraft||seed,facturxDraftSourceSha:sha,facturxDraftProfile:linked&&previous.facturxDraftProfile||'en16931'};
+    facturxDraft:billingFacturxDraft(seed,linked&&previous.facturxDraft),facturxDraftSourceSha:sha,facturxDraftProfile:linked&&previous.facturxDraftProfile||'en16931'};
   save();
   await openFacturX('billing:'+document.id);
 }
