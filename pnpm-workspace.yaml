@@ -5,6 +5,9 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+  # Messages de financement, inutiles à la construction.
+  core-js: false
+  tesseract.js: false
 
 overrides:
   miniflare>undici: 7.30.1
