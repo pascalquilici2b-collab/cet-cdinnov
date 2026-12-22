@@ -1,21 +1,22 @@
 /** Règles du suivi des certifications, partagées par le serveur et l'interface. */
-export const statuses={demande:'Demande à traiter',a_verifier:'À vérifier',repondu:'Réponse envoyée',transmis:'Transmis au pôle',certifie:'Certifié'} as const;
-export type Status=keyof typeof statuses;
-export const jemsStatuses={brouillon:'En cours de saisie',envoye:'Envoyé',controle:'En contrôle',rouvert:'Rouvert',certifie:'Certifié'} as const;
+/** Les statuts sont ceux des rapports partenaire dans Jems, avec les mêmes libellés. */
+export const jemsStatuses={brouillon:'Brouillon',envoye:'Envoyé',controle:'Contrôle en cours',rouvert:'Rouvert',certifie:'Certifié'} as const;
 export type JemsStatus=keyof typeof jemsStatuses;
+export const statuses=jemsStatuses;
+export type Status=keyof typeof statuses;
 export interface Exchange {date:string;qui:string;texte:string;lien?:string}
 export interface Dossier {
  projet:string;client:string;rapport:string;certificateur:string;statut:Status;
  transmisLe:string;demandeLe:string;echeance:string;reponduLe:string;certifieLe:string;
  pointsDemandes:string[];prochaineAction:string;note:string;historique:Exchange[];
- jemsRef:string;jemsStatut:JemsStatus|'';jemsEnvoyeLe:string;jemsCertifieLe:string;jemsVuLe:string;jemsVuPar:string;
+ jemsRef:string;jemsVuLe:string;jemsVuPar:string;jemsCompte:string;
 }
 export interface StoredDossier extends Dossier {id:string;version:number;updatedAt:string;updatedBy:string}
 /** Rapport partenaire lu sur JEMS, réduit aux seules informations utiles au suivi. */
 export interface JemsReport {ref:string;projet:string;client:string;numero:number;periode:number|null;statut:JemsStatus;envoyeLe:string;certifieLe:string}
 
-const dates=['transmisLe','demandeLe','echeance','reponduLe','certifieLe','jemsEnvoyeLe','jemsCertifieLe'] as const;
-const limits:Record<string,number>={projet:120,client:200,rapport:80,certificateur:200,prochaineAction:2000,note:5000,jemsRef:120,jemsVuLe:40,jemsVuPar:254};
+const dates=['transmisLe','demandeLe','echeance','reponduLe','certifieLe'] as const;
+const limits:Record<string,number>={projet:120,client:200,rapport:80,certificateur:200,prochaineAction:2000,note:5000,jemsRef:120,jemsVuLe:40,jemsVuPar:254,jemsCompte:254};
 export const isDate=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d\d-\d\d$/.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const bad=(message:string):never=>{throw Object.assign(new Error(message),{status:400});};
 export function validateDossier(input:unknown):Dossier {
@@ -25,7 +26,6 @@ export function validateDossier(input:unknown):Dossier {
  if(!out.projet)bad('Indiquez le projet.');if(!out.client)bad('Indiquez le client.');
  for(const key of dates){const value=raw[key]??'';let ok=value==='';try{ok=ok||isDate(value);}catch{}if(!ok)bad('Date invalide.');out[key]=value;}
  out.statut=Object.hasOwn(statuses,String(raw.statut))?raw.statut:bad('État invalide.');
- out.jemsStatut=!raw.jemsStatut?'':Object.hasOwn(jemsStatuses,String(raw.jemsStatut))?raw.jemsStatut:bad('État JEMS invalide.');
  const points=raw.pointsDemandes??[];if(!Array.isArray(points)||points.length>200||points.some(p=>typeof p!=='string'||p.length>2000))bad('Points demandés invalides.');
  out.pointsDemandes=(points as string[]).map(p=>p.trim()).filter(Boolean);
  const history=raw.historique??[];if(!Array.isArray(history)||history.length>500)bad('Historique invalide.');
@@ -53,16 +53,10 @@ export function matchReports(reports:JemsReport[],dossiers:StoredDossier[]):{rep
  const found=reports.map(report=>({report,dossier:matchReport(report,dossiers)}));
  return found.map(m=>m.dossier&&found.filter(x=>x.dossier?.id===m.dossier!.id).length>1?{...m,dossier:null}:m);
 }
-/** Met à jour l'état JEMS. L'état du suivi n'est repris seul que s'il était « à vérifier ». */
-export function applyReport(dossier:Dossier,report:JemsReport,now:string,by:string):Dossier {
- const next:Dossier={...dossier,jemsRef:report.ref,jemsStatut:report.statut,jemsEnvoyeLe:report.envoyeLe,jemsCertifieLe:report.certifieLe,jemsVuLe:now,jemsVuPar:by};
- return next.statut==='a_verifier'?adoptJems(next):next;
+/** Jems fait foi : le statut et ses dates remplacent ceux du suivi. Notes, demandes et échanges sont conservés. */
+export function applyReport(dossier:Dossier,report:JemsReport,now:string,by:string,account:string):Dossier {
+ return {...dossier,statut:report.statut,transmisLe:report.envoyeLe||dossier.transmisLe,certifieLe:report.statut==='certifie'?report.certifieLe||dossier.certifieLe:'',jemsRef:report.ref,jemsVuLe:now,jemsVuPar:by,jemsCompte:account};
 }
-export function adoptJems(d:Dossier):Dossier {
- const certified=d.jemsStatut==='certifie',sent=d.jemsStatut==='envoye'||d.jemsStatut==='controle';
- return {...d,statut:certified?'certifie':sent?(d.statut!=='certifie'&&d.demandeLe&&!d.reponduLe&&d.jemsEnvoyeLe<d.demandeLe?d.statut:'transmis'):d.jemsStatut==='rouvert'?'demande':d.jemsStatut==='brouillon'&&d.statut==='certifie'?'a_verifier':d.statut,
-  transmisLe:d.transmisLe||(d.jemsEnvoyeLe),certifieLe:certified?d.certifieLe||d.jemsCertifieLe:d.jemsStatut?'':d.certifieLe};
-}
-/** Écart réel entre le suivi et JEMS, à trancher par une personne. */
-export function jemsGap(d:Dossier):boolean{return d.jemsStatut==='certifie'?d.statut!=='certifie':d.jemsStatut!==''&&(d.statut==='certifie'||d.jemsStatut==='rouvert'&&d.statut!=='demande');}
+/** Demande de compléments du pôle encore sans réponse. */
+export const openRequest=(d:Dossier):boolean=>d.statut!=='certifie'&&(d.reponduLe?d.demandeLe>d.reponduLe:!!(d.demandeLe||d.echeance));
 export const searchable=(d:Dossier)=>normal([d.projet,d.client,d.rapport,d.certificateur,d.prochaineAction,d.note].join(' '));

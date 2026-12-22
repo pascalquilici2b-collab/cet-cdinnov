@@ -5,7 +5,7 @@ import type {JemsReport,JemsStatus} from './certifications-domain';
 import {sameProject} from './certifications-domain';
 const origin='https://jems.interreg-marittimo.eu';
 export class JemsError extends Error{readonly kind:'credentials'|'session'|'format'|'unavailable';constructor(kind:JemsError['kind']){super('JEMS : '+kind);this.kind=kind;}}
-const reportStatus:Record<string,JemsStatus>={Draft:'brouillon',Submitted:'envoye',ReOpenSubmittedLast:'rouvert',ReOpenSubmittedLimited:'rouvert',InControl:'controle',ReOpenInControlLast:'rouvert',ReOpenInControlLimited:'rouvert',Certified:'certifie',ReOpenCertified:'controle'};
+const reportStatus:Record<string,JemsStatus>={Draft:'brouillon',Submitted:'envoye',ReOpenSubmittedLast:'rouvert',ReOpenSubmittedLimited:'rouvert',InControl:'controle',ReOpenInControlLast:'rouvert',ReOpenInControlLimited:'rouvert',Certified:'certifie',ReOpenCertified:'rouvert'};
 type Json=Record<string,any>;
 async function send(path:string,init:RequestInit={}):Promise<Response>{
  try{return await fetch(origin+path,{...init,redirect:'manual',signal:AbortSignal.timeout(20000)});}catch{throw new JemsError('unavailable');}
@@ -29,25 +29,31 @@ async function read(cookie:string,path:string,optional=false):Promise<any>{
 const list=(value:unknown):Json[]=>Array.isArray(value)?value as Json[]:(()=>{throw new JemsError('format');})();
 const id=(value:unknown):number=>Number.isSafeInteger(value)&&(value as number)>0?value as number:(()=>{throw new JemsError('format');})();
 const date=(value:unknown):string=>{if(value===null||value===undefined||value==='')return '';const d=new Date(String(value));if(Number.isNaN(d.getTime()))throw new JemsError('format');return d.toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'});};
-/** Rapports partenaire d'un projet, ou null si ce compte n'a pas le projet dans JEMS. */
-export async function jemsReports(cookie:string,projet:string):Promise<JemsReport[]|null>{
+/** Projets ouverts à ce compte. */
+export async function jemsProjects(cookie:string):Promise<{projet:string;code:string}[]>{
+ return list(await read(cookie,'/api/project/mine/unpaged')).map(p=>({projet:String(p.acronym??'').trim().slice(0,120),code:String(p.customIdentifier??'').trim().slice(0,60)})).filter(p=>p.projet);
+}
+export interface JemsReading {reports:JemsReport[];partners:{client:string;reports:number}[]}
+/** Rapports de TOUS les partenaires ouverts à ce compte, ou null si le projet ne lui est pas ouvert. */
+export async function jemsReports(cookie:string,projet:string):Promise<JemsReading|null>{
  const projects=list(await read(cookie,'/api/project/mine/unpaged')).filter(p=>sameProject(String(p.acronym??''),projet)||sameProject(String(p.customIdentifier??''),projet));
  if(!projects.length)return null;
- const reports:JemsReport[]=[];
+ const reports:JemsReport[]=[],opened:JemsReading['partners']=[];
  for(const project of projects){
   const pid=id(project.id),versions=list(await read(cookie,`/api/project/${pid}/versions`));
   const last=versions.filter(v=>v.status==='CONTRACTED'||v.status==='CLOSED').sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0];
   if(!last)continue;
   const partners=list(await read(cookie,`/api/project/report/partner/listPartners/byProjectId/${pid}?sort=sortNumber&version=${encodeURIComponent(String(last.version))}`));
   // Séquentiel : un contrôle ne doit pas charger le serveur du programme.
-  for(const partner of partners.slice(0,30)){
+  for(const partner of partners.slice(0,40)){
    const partnerId=id(partner.id),page=await read(cookie,`/api/project/report/partner/byPartnerId/${partnerId}?page=0&size=100&sort=id,desc`,true);
    if(!page)continue;
+   const client=String(partner.abbreviation??'').trim().slice(0,200)||'Partenaire '+partnerId;opened.push({client,reports:list(page.content).length});
    for(const r of list(page.content)){
     const statut=Object.hasOwn(reportStatus,String(r.status))?reportStatus[r.status]:null;if(!statut)throw new JemsError('format');
-    reports.push({ref:`${pid}/${partnerId}/${id(r.id)}`,projet,client:String(partner.abbreviation??'').trim().slice(0,200)||'Partenaire '+partnerId,numero:id(r.reportNumber),periode:Number.isSafeInteger(r.periodDetail?.number)?r.periodDetail.number:null,statut,envoyeLe:date(r.lastReSubmission||r.firstSubmission),certifieLe:statut==='certifie'?date(r.controlEnd):''});
+    reports.push({ref:`${pid}/${partnerId}/${id(r.id)}`,projet,client,numero:id(r.reportNumber),periode:Number.isSafeInteger(r.periodDetail?.number)?r.periodDetail.number:null,statut,envoyeLe:date(r.lastReSubmission||r.firstSubmission),certifieLe:statut==='certifie'?date(r.controlEnd):''});
    }
   }
  }
- return reports;
+ return {reports,partners:opened};
 }
