@@ -13,9 +13,12 @@ try{
  assert.equal(d.status,'NEEDS_APPROVAL');const calls=ctx.serviceActions.length,ai=ctx.aiCalls();const original=structuredClone(d.data);
  await read(await ctx.send(dp+'/approve',{reviewed:true,outputSha256:d.data.output_sha256},d.version));await read(await ctx.send(dp+'/stamp',{},d.version));
  // Adding after sealing/validation must not change any already stamped piece.
- const added=await read(await ctx.upload(path+'/documents',Buffer.from(f.invoice,'base64'),'added-after-validation.pdf'),201);assert.ok(added.id);
+ const intakeStart=ctx.serviceActions.length,added=await read(await ctx.upload(path+'/documents',Buffer.from(f.invoice,'base64'),'added-after-validation.pdf'),201);assert.ok(added.id);
  const duplicate=await read(await ctx.upload(path+'/documents',Buffer.from(f.pdf,'base64'),'duplicate.pdf'));assert.equal(duplicate.duplicate,true);
  assert.equal((await read(await ctx.call(path))).documents[0].status,'VERIFIED');
+ // Importing may read and split the new PDF, but never analyses or stamps it.
+ assert.ok(ctx.serviceActions.slice(intakeStart).every(a=>['document-info','document-split'].includes(a)),ctx.serviceActions.slice(intakeStart).join());
+ assert.equal(intakeStart,calls);const revisions=ctx.serviceActions.length;
  const correction={allocationId:d.data.allocations[0].id,amount:'1400.00',reason:'Correction manuelle vérifiée',confirmed:true};
  await read(await ctx.send(dp+'/revise',{overrides:[correction],additions:[{id:'manual-'+randomUUID(),project:'NOUVEAU','amount':'100.00'}]},d.version));
  d=(await read(await ctx.call(path))).documents[0];assert.equal(d.status,'NEEDS_APPROVAL');assert.equal(d.data.total_cents,652398);assert.equal(d.data.allocations.length,7);assert.ok(d.data.blocks[0].image);
@@ -26,7 +29,7 @@ try{
  await read(await ctx.send(dp+'/revise',{placements:d.data.blocks.map(block=>({...block,image:undefined,x:100,y:200,scale:.8}))},d.version));
  d=(await read(await ctx.call(path))).documents[0];assert.equal(d.data.total_cents,stable.data.total_cents);assert.equal(d.data.blocks[0].x,100);assert.equal(d.data.blocks[0].scale,.8);
  assert.equal((await ctx.send(dp+'/revise',{},stable.version)).status,409);
- assert.equal(ctx.aiCalls(),ai);assert.ok(ctx.serviceActions.slice(calls).every(a=>a==='revise'));
+ assert.equal(ctx.aiCalls(),ai);assert.ok(ctx.serviceActions.length>revisions&&ctx.serviceActions.slice(revisions).every(a=>a==='revise'));
  await read(await ctx.send(dp+'/approve',{reviewed:true,outputSha256:d.data.output_sha256},d.version));await read(await ctx.send(dp+'/stamp',{},d.version));assert.equal((await ctx.call(dp+'/output')).status,200);
  assert.equal((await ctx.call(dp+'/source')).status,200);
  console.log('Upload after validation, duplicate feedback contract, revisions without analysis/AI, manual project, overrun/stale/forged rejection and approval invalidation passed.');

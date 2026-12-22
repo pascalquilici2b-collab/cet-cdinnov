@@ -29,7 +29,8 @@ try{
  assert.ok([400,409,422].includes(rejected.status),await rejected.clone().text());
  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Paris'});rejected=await q.send(doc,q.input(doc,'refused','Refus client',today));assert.equal(rejected.status,201,await rejected.clone().text());
  assert.equal((await(await api('/budgets/markets/market-1')).json()).market.tracking.quotedMinor,0);
- const legacy=await q.create(quoteFixture(),false),converted=await q.call('/documents/'+legacy.id+'/convert','POST',{id:randomUUID()},{'If-Match':'1'});assert.equal(converted.status,201,await converted.clone().text());assert.equal((await converted.json()).data.details.returnEmail,'cdi@cdinnov.com');
+ const pending=await q.create(quoteFixture(),false);assert.equal((await q.call('/documents/'+pending.id+'/convert','POST',{id:randomUUID()},{'If-Match':'1'})).status,409);
+ const legacy=await q.commit(await q.create(quoteFixture())),converted=await q.call('/documents/'+legacy.id+'/convert','POST',{id:randomUUID()},{'If-Match':String(legacy.version)});assert.equal(converted.status,201,await converted.clone().text());assert.equal((await converted.json()).data.details.returnEmail,'cdi@cdinnov.com');
  mode='unknown';const uncertain=await q.create(),attempt={...mail,id:randomUUID()};assert.equal((await(await email(uncertain,attempt)).json()).delivery.state,'unknown');await email(uncertain,attempt);assert.equal(sent.length,2);
  console.log('OK Projets, conservation des BC, droits, devis, conversion, e-mail idempotent et consommation par devis envoyés/refusés.');
 }finally{await p.close();}

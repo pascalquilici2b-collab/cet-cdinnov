@@ -30,5 +30,12 @@ export async function quoteFixtureTools(ctx,cookie,seriesPeriod={}){
  const create=async(data=quoteFixture(),ready=true)=>{const res=await call('/documents','POST',{id:randomUUID(),data});assert.equal(res.status,201,await res.clone().text());const doc=await res.json();return ready?finalize(doc):doc;};
  const input=(doc,action='accepted',note='Accord reçu par e-mail',occurredOn='2020-01-02')=>({id:randomUUID(),documentVersion:doc.version,action,note,occurredOn});
  const send=(doc,data=input(doc),version=doc.quote.version)=>call('/documents/'+doc.id+'/quote-events','POST',data,{'If-Match':String(version)});
- return {call,create,input,send,finalize,series};
+ // Billing a quote requires its acceptance and an attached order or signed quote.
+ const commit=async doc=>{
+  const accepted=await send(doc);assert.equal(accepted.status,201,await accepted.clone().text());
+  const upload=await ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents/'+doc.id+'/engagement?'+new URLSearchParams({kind:'signed_quote',reference:'Accord signé test'}),{method:'PUT',headers:{'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu',Cookie:cookie,'If-Match':String(doc.version),'X-Filename':'Accord.pdf','Content-Type':'application/pdf'},body:samplePDF()});
+  assert.equal(upload.status,201,await upload.clone().text());
+  return (await call('/documents/'+doc.id)).json();
+ };
+ return {call,create,input,send,finalize,commit,series};
 }
