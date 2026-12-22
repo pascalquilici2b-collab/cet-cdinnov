@@ -37,7 +37,7 @@ try{
  await page.setViewportSize({width:390,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:out+'/salarie-mois-mobile.png',fullPage:true});
  await page.getByRole('button',{name:'Tous les lots',exact:true}).click();await page.locator('.stamp-lot-row').waitFor();
  await page.locator('.stamp-avatar img').evaluate(img=>img.decode());assert.equal(await page.locator('.stamp-avatar img').getAttribute('alt'),'Camille Direction');
- const listed=await preview.ctx.worker.dispatchFetch('https://preview.example/api/v1/stamping/batches',{headers:{Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token}});assert.equal((await listed.json()).batches[0].owner,users[0]);
+ const listed=await preview.ctx.worker.dispatchFetch('https://preview.example/api/v1/stamping/batches',{headers:{Origin:'https://app.cdinnov.eu',Cookie:preview.sessions[0].cookie,'X-CDInnov-Request':'1'}});assert.equal((await listed.json()).batches[0].owner,users[0]);
  const del=page.getByRole('button',{name:'Supprimer le lot Répartition test',exact:true});await del.click();const dialog=page.getByRole('dialog',{name:'Supprimer ce lot ?'});await dialog.waitFor();
  await page.screenshot({path:out+'/confirmation-dark-mobile.png'});await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.stamp-lot-row').count(),1);
  await del.click();await dialog.getByRole('button',{name:'Annuler',exact:true}).click();assert.equal(await page.locator('.stamp-lot-row').count(),1);

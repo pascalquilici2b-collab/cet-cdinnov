@@ -25,13 +25,13 @@ const server=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname.startsWith('/budgets/')){
    const body=[];for await(const b of req)body.push(b);
-   const headers={Origin:'https://app.cdinnov.eu'};for(const name of ['authorization','content-type','if-match','if-none-match'])if(req.headers[name])headers[name]=req.headers[name];
+   const headers={Origin:'https://app.cdinnov.eu'};for(const name of ['cookie','x-cdinnov-request','content-type','if-match','if-none-match'])if(req.headers[name])headers[name]=req.headers[name];
    const r=await ctx.worker.dispatchFetch('https://test'+url.pathname+url.search,{method:req.method,headers,...(body.length?{body:Buffer.concat(body)}:{})});
    const b=Buffer.from(await r.arrayBuffer());requests.push({path:url.pathname,method:req.method,status:r.status,bytes:b.length});
    res.writeHead(r.status,Object.fromEntries(r.headers));res.end(b);return;
   }
   let name=url.pathname;if(name.endsWith('/'))name+='index.html';const file=resolve(root,'.'+decodeURIComponent(name));if(!file.startsWith(root+sep))throw Error('outside');
-  res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');res.end(name==='/index.html'?html:await readFile(file));
+  res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');if(name==='/index.html')res.setHeader('Set-Cookie',session.cookie+'; Path=/; HttpOnly; Secure; SameSite=Strict');res.end(name==='/index.html'?html:await readFile(file));
  }catch(error){console.error('Local test adapter:',error.name,error.message);res.writeHead(500);res.end('Local test error');}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;

@@ -8,7 +8,7 @@ const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cac
 const out='platform/.private/billing-attention-20261028';await mkdir(out,{recursive:true});
 const p=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});let page;
 try{
- const f=await paymentFixtureTools(p.ctx,p.sessions[0].token),late=await f.create(invoiceFixture('Facture ancienne non envoyée')),future=await f.create({...invoiceFixture('Facture non échue'),dueDate:'2099-01-01'});
+ const f=await paymentFixtureTools(p.ctx,p.sessions[0].cookie),late=await f.create(invoiceFixture('Facture ancienne non envoyée')),future=await f.create({...invoiceFixture('Facture non échue'),dueDate:'2099-01-01'});
  await f.quoteCreate(quoteFixture('Devis à transmettre'));
  page=await browser.newPage({viewport:{width:1800,height:1080},locale:'fr-FR'});page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(p.base);const nav=page.getByRole('navigation',{name:'Documents à suivre'}),overdue=nav.getByRole('button',{name:/En retard d’encaissement/}),pending=nav.getByRole('button',{name:/Factures à envoyer/}),quotes=nav.getByRole('button',{name:/Devis à envoyer/});

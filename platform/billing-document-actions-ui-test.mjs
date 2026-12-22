@@ -11,7 +11,7 @@ const {chromium,expect}=require('playwright/test'),out='platform/.private/docume
 await mkdir(out,{recursive:true});
 const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});let page;
 try{
- const {create:createFixture,call,input,send}=await quoteFixtureTools(preview.ctx,preview.sessions[0].token,{endDate:'2020-12-31'});
+ const {create:createFixture,call,input,send}=await quoteFixtureTools(preview.ctx,preview.sessions[0].cookie,{endDate:'2020-12-31'});
  const create=(data,ready=true)=>createFixture({...data,paymentMeans:'30',paymentTerms:defaultPaymentTerms,details:{...blankDocumentDetails(),validityMonths:'',returnEmail:'cdi@cdinnov.com'}},ready);
  const source=await create({...quoteFixture('Devis navigation et versions'),issueDate:'2020-01-01'});
  const draft=await create({...quoteFixture('Devis brouillon supprimable'),issueDate:billingToday()},false);

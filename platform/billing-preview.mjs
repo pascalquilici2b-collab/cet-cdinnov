@@ -29,6 +29,9 @@ export async function billingPreview(testOptions={}){
       window.qaNotifications=[];notify=(...args)=>qaNotifications.push(args);
       window.qaFacturx=[];window.qaOpenFacturX=openFacturX;openFacturX=id=>{qaFacturx.push(id);toast('Aperçu local : aucun document fictif envoyé au convertisseur.');};
       const consultant=new URLSearchParams(location.search).has('consultant');
+      {const session=consultant?${JSON.stringify(publicSessions[1])}:${JSON.stringify(publicSessions[0])};
+        // The page keeps session metadata only; the cookie stays HttpOnly.
+        localStorage.setItem(AUTH_SESSION_KEY,JSON.stringify({email:session.email,t:Date.now(),budgets:session}));}
       unlockApp(consultant?${JSON.stringify(users[1])}:${JSON.stringify(users[0])});
       setView(consultant?'notesfrais':'facturier');`;
     const source=await readFile(join(root,'index.html'),'utf8');

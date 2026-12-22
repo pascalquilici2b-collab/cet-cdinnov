@@ -27,15 +27,15 @@ test('client enrollment uses current edited values, preserves existing identitie
  const requests=[],lookups=[],errors=[],captures=[];
  try{
   await migrateBilling(ctx.db);await mkdir(output,{recursive:true});
-  const token=(await ctx.login(users[0])).token;
-  const call=(path,method='GET',body)=>ctx.worker.dispatchFetch('https://local/api/v1/billing'+path,{method,headers:{Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const session=await ctx.login(users[0]),token=session.cookie;
+  const call=(path,method='GET',body)=>ctx.worker.dispatchFetch('https://local/api/v1/billing'+path,{method,headers:{Origin:'https://app.cdinnov.eu',Cookie:token,'X-CDInnov-Request':'1','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   const read=async(response,status=200)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
   const logo='data:image/webp;base64,'+(await readFile(join(root,'platform/client-logos/collectivite-corse.webp'))).toString('base64');
   const existingId=randomUUID(),existingData={...blankClient(),party:{...blankClient().party,name:'Client existant conservé',siren:'392175568',siret:'39217556800022',addressLine1:'Adresse privée conservée',postalCode:'20200',city:'Bastia',email:'contact@example.invalid',legal:'Mentions conservées'},notes:'Note interne conservée',logoData:logo,logoKey:'collectivite-corse.webp',details:{...blankClientDetails(),shareCapital:'Capital conservé'}};
   const existing=await read(await call('/clients','POST',{id:existingId,data:existingData}),201);
   const legacyId=randomUUID(),legacy=await read(await call('/clients','POST',{id:legacyId,data:{...blankClient(),party:{...blankClient().party,name:'Fiche historique sans établissement',siren:'552100554',addressLine1:'Adresse historique conservée'},notes:'Ne pas remplacer cette fiche historique',logoData:logo}}),201);
   const source=`import {mountBilling} from './platform/client/billing';import {createBillingTransport} from './platform/client/billing-api';
-   const transport=createBillingTransport({baseUrl:location.origin,getToken:async()=>${JSON.stringify(token)},isActive:()=>true});
+   const transport=createBillingTransport({baseUrl:location.origin,getSession:async()=>${JSON.stringify(session.sessionId)},isActive:()=>true});
    mountBilling(document.getElementById('root'),{transport,initialKind:new URLSearchParams(location.search).get('kind')==='quote'?'quote':'invoice',onLegacy:()=>{}});`;
   const bundle=await build({stdin:{contents:source,resolveDir:root,loader:'tsx'},bundle:true,write:false,platform:'browser',format:'esm',jsx:'automatic',alias:{react:dirname(appRequire.resolve('react/package.json')),'react-dom':dirname(appRequire.resolve('react-dom/package.json'))},external:['/platform/pdf-editor-font.ttf'],outfile:'bundle.js',logLevel:'silent',plugins:[{name:'enrollment-preview-stub',setup(b){b.onResolve({filter:/^\.\/billing-pdf-preview$/},()=>({path:'preview',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export function PDFPreview(){return <div data-testid="pdf-preview">Aperçu du document</div>}',loader:'tsx',resolveDir:root}));}}]});
   const assets=new Map(bundle.outputFiles.map(o=>['/'+o.path.split(/[\\/]/).at(-1),o.contents]));
@@ -43,12 +43,12 @@ test('client enrollment uses current edited values, preserves existing identitie
    const url=new URL(req.url,'http://local');
    if(url.pathname.startsWith('/api/')){
     const chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks),headers={Origin:'https://app.cdinnov.eu'};
-    for(const key of ['authorization','content-type','if-match','if-none-match','x-filename'])if(req.headers[key])headers[key]=req.headers[key];
+    for(const key of ['cookie','x-cdinnov-request','content-type','if-match','if-none-match','x-filename'])if(req.headers[key])headers[key]=req.headers[key];
     const response=await ctx.worker.dispatchFetch('https://local'+url.pathname+url.search,{method:req.method,headers,...(bytes.length?{body:bytes}:{})});
     requests.push({method:req.method,path:url.pathname,status:response.status,...(req.method==='POST'&&['/api/v1/billing/clients','/api/v1/billing/documents'].includes(url.pathname)?{body:JSON.parse(bytes.toString())}:{})});
     res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
    }
-   if(url.pathname==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html lang="fr" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/bundle.css"><style>body{margin:0;padding:20px;background:#f6f8fa}html[data-theme=dark] body{background:#101d24}@media(max-width:500px){body{padding:8px}}</style><div id="root"></div><script type="module" src="/bundle.js"></script></html>');return;}
+   if(url.pathname==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Set-Cookie',token+'; Path=/; HttpOnly; Secure; SameSite=Strict');res.end('<!doctype html><html lang="fr" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/bundle.css"><style>body{margin:0;padding:20px;background:#f6f8fa}html[data-theme=dark] body{background:#101d24}@media(max-width:500px){body{padding:8px}}</style><div id="root"></div><script type="module" src="/bundle.js"></script></html>');return;}
    if(url.pathname.startsWith('/platform/client-logos/')){const path=resolve(root,'.'+url.pathname);if(!path.startsWith(resolve(root,'platform/client-logos')+sep))throw Error('Invalid asset');res.setHeader('Content-Type',path.endsWith('.webp')?'image/webp':'image/png');res.end(await readFile(path));return;}
    const asset=assets.get(url.pathname);res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'application/javascript');res.statusCode=asset?200:404;res.end(asset);
   }catch(e){res.writeHead(500);res.end(String(e));}});
