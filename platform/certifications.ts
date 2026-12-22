@@ -4,14 +4,14 @@ import type {Database,Environment,Reply} from './contracts';
 import {sessionIdentity} from './identity';
 import {boundedBody} from './portal';
 import {certificationTeam,inCertificationTeam} from './certification-access';
-import {applyReport,matchReports,sameProject,validateDossier} from './certifications-domain';
+import {applyReport,isExpected,matchReports,sameClient,sameProject,validateDossier} from './certifications-domain';
 import type {Dossier,JemsReport,StoredDossier} from './certifications-domain';
 import {jemsLogin,jemsProjects,jemsReports,JemsError} from './certifications-jems';
 
 interface Row {id:string;version:number;data_json:string;updated_at:string;updated_by:string}
 interface Account {email:string;sealed:string;session_sealed:string|null;session_expires:number|null;connected_at:string;last_check_at:string|null}
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
-const stored=(r:Row):StoredDossier=>({...JSON.parse(r.data_json),id:r.id,version:r.version,updatedAt:r.updated_at,updatedBy:r.updated_by});
+const stored=(r:Row):StoredDossier=>({numero:'',finPeriode:'',dateLimite:'',...JSON.parse(r.data_json),id:r.id,version:r.version,updatedAt:r.updated_at,updatedBy:r.updated_by});
 
 /* Chiffrement : la clé reste un secret du Worker. L'adresse du titulaire est liée au
  * message, de sorte qu'une ligne recopiée sur un autre compte ne se déchiffre pas. */
@@ -28,12 +28,13 @@ async function body(request:Request,max=1000000):Promise<Record<string,unknown>>
 const all=async(db:Database)=>(await db.prepare('SELECT * FROM cert_dossiers').all<Row>()).results.map(stored);
 const insert=(db:Database,id:string,d:Dossier,now:string,by:string)=>db.prepare('INSERT OR IGNORE INTO cert_dossiers VALUES(?,1,?,?,?)').bind(id,JSON.stringify(d),now,by);
 const update=(db:Database,id:string,version:number,d:Dossier,now:string,by:string)=>db.prepare('UPDATE cert_dossiers SET version=version+1,data_json=?,updated_at=?,updated_by=? WHERE id=? AND version=? RETURNING version').bind(JSON.stringify(d),now,by,id,version);
+const fresh=(r:JemsReport,client:string):Dossier=>validateDossier({projet:r.projet,client,rapport:r.periode?'P'+r.periode:'R'+r.numero,statut:'envoye'});
 const strip=({id:_id,version:_v,updatedAt:_a,updatedBy:_b,...d}:StoredDossier):Dossier=>d;
 
 export async function certificationsRoute(request:Request,env:Environment,reply:Reply):Promise<Response>{
  const session=await sessionIdentity(request,env);if(!session)return reply(401,{error:'Connexion requise.'});
  if(!inCertificationTeam(session.email))return reply(403,{error:'Votre compte n’a pas accès à cette rubrique.'});
- const db=env.BUDGETS_DB.withSession('first-primary'),path=new URL(request.url).pathname.slice('/api/v1/certifications'.length),method=request.method,now=new Date().toISOString(),me=session.email;
+ const db=env.BUDGETS_DB.withSession('first-primary'),path=new URL(request.url).pathname.slice('/api/v1/certifications'.length),method=request.method,now=new Date().toISOString(),me=session.email,today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'});
 
  if(path===''&&method==='GET'){
   const [dossiers,accounts]=await Promise.all([all(db),db.prepare('SELECT email,connected_at,last_check_at FROM cert_jems_accounts').all<Account>()]);
@@ -99,20 +100,32 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
  if(path==='/jems/projects'&&method==='POST'){const {value,account}=await withJems((await body(request,8000)).token,jemsProjects);return reply(200,{projects:value,account});}
  if(path==='/jems/check'&&method==='POST'){
   const data=await body(request,8000),projet=typeof data.projet==='string'?data.projet:'';if(!projet||projet.length>120)return reply(400,{error:'Projet invalide.'});
-  const {value:reading,account}=await withJems(data.token,cookie=>jemsReports(cookie,projet));
+  const {value:reading,account}=await withJems(data.token,cookie=>jemsReports(cookie,projet,today));
   const dossiers=await all(db),unlinked:JemsReport[]=[],pending:{id:string;version:number;d:Dossier}[]=[];
   for(const {report,dossier:d} of matchReports(reading?.reports||[],dossiers)){if(d)pending.push({id:d.id,version:d.version,d:applyReport(strip(d),report,now,me,account)});else unlinked.push(report);}
   // Une modification simultanée du binôme garde la priorité : le contrôle suivant reprendra le dossier.
+  // Client déjà suivi sur ce projet : le rapport attendu entre au suivi sans demander. Sinon, il est proposé.
+  let created=0;const proposed:JemsReport[]=[];
+  for(const r of unlinked){
+   const owner=r.ref.split('/').slice(0,2).join('/')+'/',same=dossiers.filter(d=>{const p=pending.find(x=>x.id===d.id);return (p?p.d.jemsRef:d.jemsRef).startsWith(owner)||(!p&&!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));});
+   // Brouillon supprimé sur JEMS : son dossier redevient « à créer », avec ses notes.
+   const ghost=isExpected(r.ref)?dossiers.find(d=>d.statut==='brouillon'&&d.jemsRef.startsWith(owner)&&!isExpected(d.jemsRef)&&!(reading?.reports||[]).some(x=>x.ref===d.jemsRef)&&!pending.some(p=>p.id===d.id)):undefined;
+   if(ghost){pending.push({id:ghost.id,version:ghost.version,d:applyReport(strip(ghost),r,now,me,account)});continue;}
+   if(isExpected(r.ref)&&same.length&&same.every(d=>d.jemsRef||pending.some(p=>p.id===d.id))){const c=same.find(d=>d.jemsRef)?.client||same[0].client;const done=await insert(db,randomUUID(),validateDossier(applyReport(fresh(r,c),r,now,me,account)),now,me).run() as {meta?:{changes?:number}};if(done.meta?.changes)created++;}
+   else proposed.push(r);
+  }
+  // Un rapport attendu que JEMS n'attend plus est retiré s'il n'a reçu aucune saisie ; l'historique le conserve.
+  if(reading?.calendar)for(const d of dossiers)if(d.statut==='a_creer'&&isExpected(d.jemsRef)&&reading.partners.some(p=>d.jemsRef.startsWith(p.ref+'/'))&&!pending.some(p=>p.id===d.id)&&!d.note&&!d.prochaineAction&&!d.demandeLe&&!d.echeance&&!d.reponduLe&&!d.certificateur&&!d.pointsDemandes.length&&!d.historique.length)await db.prepare('DELETE FROM cert_dossiers WHERE id=? AND version=?').bind(d.id,d.version).run();
   let updated=0;for(const p of pending)if(await update(db,p.id,p.version,p.d,now,me).first())updated++;
   if(data.token===undefined)await db.prepare('UPDATE cert_jems_accounts SET last_check_at=? WHERE email=?').bind(now,me).run();
-  return reply(200,{found:reading!==null,partners:reading?.partners||[],updated,unlinked,account});
+  return reply(200,{found:reading!==null,partners:reading?.partners||[],calendar:!!reading?.calendar,updated,created,unlinked:proposed,account});
  }
  if(path==='/jems/link'&&method==='POST'){
   const data=await body(request,4000),r=data.report as JemsReport|undefined;if(!r||typeof r.ref!=='string'||!r.ref)return reply(400,{error:'Rapport invalide.'});
   const account=typeof data.account==='string'?data.account.slice(0,254):'',id=typeof data.dossierId==='string'?data.dossierId:'';
   if((await all(db)).some(x=>x.jemsRef===r.ref&&x.id!==id))return reply(409,{error:'Ce rapport est déjà rattaché à un dossier. Relancez le contrôle.'});
   if(id){const row=await db.prepare('SELECT * FROM cert_dossiers WHERE id=?').bind(id).first<Row>();if(!row)return reply(404,{error:'Dossier introuvable.'});const current=stored(row);if(current.jemsRef&&current.jemsRef!==r.ref)return reply(409,{error:'Ce dossier est déjà rattaché à un autre rapport. Choisissez-en un autre.'});const d=validateDossier(applyReport(strip(current),r,now,me,account));return await update(db,id,row.version,d,now,me).first()?reply(200,{ok:true}):reply(409,{error:'Ce dossier vient d’être modifié. Recommencez.'});}
-  const d=validateDossier(applyReport(validateDossier({projet:r.projet,client:r.client,rapport:'R'+r.numero,statut:'envoye'}),r,now,me,account));
+  const d=validateDossier(applyReport(fresh(r,r.client),r,now,me,account));
   try{await insert(db,randomUUID(),d,now,me).run();}catch(error){if(/UNIQUE/.test(String(error)))return reply(409,{error:'Ce rapport est déjà rattaché à un dossier.'});throw error;}return reply(201,{ok:true});
  }
  return reply(405,{error:'Méthode non autorisée.'});
