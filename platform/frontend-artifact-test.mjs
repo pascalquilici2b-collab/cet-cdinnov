@@ -27,6 +27,8 @@ required.push(...['Regular','Bold','Italic','BoldItalic'].map(style=>'marches/ve
 for(const name of required)assert.ok(archive[name]?.length>0,name);
 for(const name of names.filter(name=>name.endsWith('.traineddata.gz')))assert.ok(gunzipSync(archive[name]).length>100000,name);
 const text=name=>new TextDecoder().decode(archive[name]);
+// La coque appelle cette fonction pour chaque entrée du menu : un module périmé bloquerait la connexion de tous.
+assert.ok(text('platform/workspace-client.js').includes('inCertificationTeam'),'platform/workspace-client.js est périmé : relancer pnpm build');
 assert.deepEqual(names.filter(n=>n.endsWith('.html')),['budgets-projets/index.html','feuilles/index.html','index.html','platform/outlook-callback.html']);
 for(const name of ['index.html','feuilles/index.html','budgets-projets/index.html']){
   const head=text(name).split('</head>')[0];
