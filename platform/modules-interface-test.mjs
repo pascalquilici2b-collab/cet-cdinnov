@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
 import {mkdir,readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
 import {blankSettings} from './billing-domain.ts';
 import {quoteFixture} from './billing-quote-fixture.mjs';
 import {billingPreview} from './billing-preview.mjs';
 import {fixture as marketFixture} from '../marches/test.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
-const python=new URL('./.private/facturx-venv/Scripts/python.exe',import.meta.url).pathname.replace(/^\//,''),cwd=new URL('../facturx-service/',import.meta.url).pathname.replace(/^\//,'');
+const python=process.env.BILLING_TEST_PYTHON||fileURLToPath(new URL('./.private/facturx-venv/Scripts/python.exe',import.meta.url)),cwd=fileURLToPath(new URL('../facturx-service/',import.meta.url));
 const render=body=>new Promise((resolve,reject)=>{const p=spawn(decodeURIComponent(python),['-X','utf8','-c',"import sys,json;from cdi_facturx.billing_document import PreviewRequest;from cdi_facturx.document_pdf import render_document;r=PreviewRequest.model_validate(json.load(sys.stdin));sys.stdout.buffer.write(render_document(r.document.model_dump(),r.document.draft_totals(),number=r.number,editable=r.editable))"],{cwd:decodeURIComponent(cwd),windowsHide:true});let output=[],error=[];p.stdout.on('data',b=>output.push(b));p.stderr.on('data',b=>error.push(b));p.on('exit',c=>c?reject(Error(Buffer.concat(error).toString())):resolve(Buffer.concat(output)));p.stdin.end(JSON.stringify(body));});
-const preview=await billingPreview({outboundService:async req=>{assert.equal(new URL(req.url).hostname,'billing-fixture.invalid');try{return new Response(await render(await req.json()),{headers:{'Content-Type':'application/pdf'}});}catch(e){console.error(e.message);return new Response('invalid',{status:422});}}}),browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview({outboundService:async req=>{assert.equal(new URL(req.url).hostname,'billing-fixture.invalid');try{return new Response(await render(await req.json()),{headers:{'Content-Type':'application/pdf'}});}catch(e){console.error(e.message);return new Response('invalid',{status:422});}}}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 await mkdir(new URL('./.private/modules-20261022/ui/',import.meta.url),{recursive:true});
 try{
  const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};
@@ -30,7 +31,7 @@ try{
   const luminance=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(n=>Number(n)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
   const values=[luminance(colors.color),luminance(colors.background)].sort((a,b)=>b-a);assert.ok((values[0]+.05)/(values[1]+.05)>=4.5,JSON.stringify({theme,colors}));
  }
- await page.screenshot({path:new URL('./.private/modules-20261022/ui/contraste-nuit.png',import.meta.url).pathname.replace(/^\//,'')});
+ await page.screenshot({path:fileURLToPath(new URL('./.private/modules-20261022/ui/contraste-nuit.png',import.meta.url))});
  await page.evaluate(()=>document.documentElement.dataset.theme='light');
  await page.getByLabel('Valeur du champ').fill('Mission ajustée dans l’aperçu');await page.getByRole('button',{name:'Appliquer',exact:true}).click();assert.equal(await page.getByLabel('Objet du document',{exact:true}).inputValue(),'Mission ajustée dans l’aperçu');
  const canvas=page.getByRole('img',{name:'Page 1 du document PDF'});await page.getByRole('button',{name:'Modifier l’objet du document',exact:true}).waitFor();assert.ok(Math.abs((await canvas.boundingBox()).width-794)<1);
@@ -51,8 +52,8 @@ try{
  assert.ok(await page.locator('.bill-button-pdf').count());assert.equal(await page.locator('.bill-button-pdf').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(201, 42, 54)');
 await page.locator('.bill-pdf-sheet .bill-sr-only').filter({hasText:draftNumber}).waitFor();
  await page.locator('[data-step=conditions]>summary').click();await page.getByLabel('Conditions de paiement',{exact:true}).waitFor({state:'visible'});assert.ok(await page.getByLabel('Conditions de paiement',{exact:true}).isVisible());assert.equal(await page.locator('.bill-extra-fields[open]').count(),0);
- await page.screenshot({path:new URL('./.private/modules-20261022/ui/editeur.png',import.meta.url).pathname.replace(/^\//,'')});
- page.once('dialog',d=>d.accept());await page.evaluate(()=>setView('notesfrais'));await page.getByRole('button',{name:'Créer une note de frais'}).click();await choose('Projet','project-1');assert.equal(await page.locator('#nfAffaire,#nfCodeA').count(),0);assert.ok(await page.getByRole('region',{name:'Identification du salarié'}).isVisible());await page.getByLabel('Objet de la mission').fill('Mission test aperçu');await page.getByRole('button',{name:'Aperçu',exact:true}).click();await page.getByRole('img',{name:'Page 1 du document PDF'}).waitFor({timeout:20000});await page.locator('.bill-pdf-sheet .bill-sr-only').filter({hasText:'Projet commun'}).waitFor();await page.screenshot({path:new URL('./.private/modules-20261022/ui/frais.png',import.meta.url).pathname.replace(/^\//,'')});await page.getByRole('button',{name:'Retour',exact:true}).click();assert.equal(await page.locator('#nfProject').inputValue(),'project-1');assert.equal(await page.getByLabel('Objet de la mission').inputValue(),'Mission test aperçu');
+ await page.screenshot({path:fileURLToPath(new URL('./.private/modules-20261022/ui/editeur.png',import.meta.url))});
+ page.once('dialog',d=>d.accept());await page.evaluate(()=>setView('notesfrais'));await page.getByRole('button',{name:'Créer une note de frais'}).click();await choose('Projet','project-1');assert.equal(await page.locator('#nfAffaire,#nfCodeA').count(),0);assert.ok(await page.getByRole('region',{name:'Identification du salarié'}).isVisible());await page.getByLabel('Objet de la mission').fill('Mission test aperçu');await page.getByRole('button',{name:'Aperçu',exact:true}).click();await page.getByRole('img',{name:'Page 1 du document PDF'}).waitFor({timeout:20000});await page.locator('.bill-pdf-sheet .bill-sr-only').filter({hasText:'Projet commun'}).waitFor();await page.screenshot({path:fileURLToPath(new URL('./.private/modules-20261022/ui/frais.png',import.meta.url))});await page.getByRole('button',{name:'Retour',exact:true}).click();assert.equal(await page.locator('#nfProject').inputValue(),'project-1');assert.equal(await page.getByLabel('Objet de la mission').inputValue(),'Mission test aperçu');
  await page.evaluate(()=>{closeModal();setView('agenda');});await page.evaluate(()=>openAgendaTrip(null,'2026-10-23'));await page.getByRole('button',{name:'Afficher la liste : Projets concernés',exact:true}).click();await page.locator('#ag-project-options [data-value="Projet commun"] .cdi-activity[data-state=active]').waitFor();await page.evaluate(()=>closeModal());
  assert.deepEqual(errors,[]);console.log('OK Interface Projets, devis, édition dans le PDF A4, frais, agenda et aperçu fidèle.');
 }finally{await browser.close();await preview.close();}

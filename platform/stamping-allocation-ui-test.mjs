@@ -22,7 +22,7 @@ const server=createServer(async(req,res)=>{
  }catch(e){res.writeHead(500);res.end('Test server error');console.error(e.message);}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({channel:'msedge',headless:true});const errors=[],calls=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const errors=[],calls=[];
 try{
  const workbook=await py(['-c',"import runpy,sys;sys.stdout.buffer.write(runpy.run_path('tests/test_stamping_allocations.py')['allocation_workbook']())"]);
  const payroll=await py(['-c',"import io,sys;from reportlab.pdfgen import canvas;from cdi_facturx.stamping_pdf import FONT;o=io.BytesIO();c=canvas.Canvas(o);c.setFont(FONT,11);[c.drawString(32,810-i*22,t) for i,t in enumerate(['Bulletin de paie - TEST','Madame Camille TEST','Matricule : 12345','Période : février 2025','Total versé par l’employeur : 6 929,52 EUR'])];c.save();sys.stdout.buffer.write(o.getvalue())"]);

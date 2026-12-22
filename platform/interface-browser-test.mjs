@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {billingPreview} from './billing-preview.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium}=require('playwright'),preview=await billingPreview(),out=new URL('./.private/interface-access-20261023/',import.meta.url);await mkdir(out,{recursive:true});
-const browser=await chromium.launch({channel:'msedge',headless:true}),errors=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[];
 try{
  const portalFixture=JSON.parse((await preview.ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);
  await preview.ctx.setPortal(JSON.stringify({params:{anneeSuivi:2026},types:[],mouvements:[],...portalFixture}));

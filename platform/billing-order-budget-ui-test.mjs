@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {billingPreview} from './billing-preview.mjs';
 import {quoteFixture} from './billing-quote-fixture.mjs';
 import {emptyMarket} from '../marches/domain.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const out=resolve('platform/.private/engagement-reconcile-20261024/ui');await mkdir(out,{recursive:true});
 let preview,browser,page;
 try{
@@ -15,7 +15,7 @@ try{
  await preview.ctx.db.prepare('INSERT INTO markets(id,payload,version,updated_at,updated_by) VALUES(?,?,1,?,?)').bind(marketId,JSON.stringify(market),new Date().toISOString(),'fixture').run();
  const draft=price=>{const d={...quoteFixture('Facture de test du plafond'),kind:'invoice',validUntil:''};d.references={...d.references,marketId,projectId,project:'Projet démonstration',orderId,orderReference:'BC-GLOBAL-1000'};d.lines[0].quantity='1';d.lines[0].unitPrice=price;return d;};
  const id=randomUUID();for(const [key,price]of [[randomUUID(),'500'],[id,'400']]){const r=await call('/documents','POST',{id:key,data:{...draft(price),title:price==='400'?'Facture à compléter':'Autre facture du même bon'}});assert.equal(r.status,201,await r.clone().text());}
- browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1500,height:1050},locale:'fr-FR'});await context.route('**/*',r=>r.request().url().startsWith(preview.base+'/')||/^(blob:|data:)/.test(r.request().url())?r.continue():r.abort());page=await context.newPage();page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1500,height:1050},locale:'fr-FR'});await context.route('**/*',r=>r.request().url().startsWith(preview.base+'/')||/^(blob:|data:)/.test(r.request().url())?r.continue():r.abort());page=await context.newPage();page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(preview.base);await page.getByRole('button',{name:'Ouvrir Facture à compléter',exact:true}).click();
 
  const price=page.getByLabel('Prix unitaire HT (€)',{exact:true});if(!await price.isVisible())await page.locator('[data-step=lines]>summary').click();

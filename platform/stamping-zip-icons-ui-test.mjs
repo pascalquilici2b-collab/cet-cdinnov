@@ -3,8 +3,8 @@ import {mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {billingPreview} from './billing-preview.mjs';
 import {migrateStamping} from './stamping-schema.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
-const out='platform/.private/billing-attention-20261028';await mkdir(out,{recursive:true});const p=await billingPreview({stamping:true});await migrateStamping(p.ctx.db);const browser=await chromium.launch({channel:'msedge',headless:true});
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const out='platform/.private/billing-attention-20261028';await mkdir(out,{recursive:true});const p=await billingPreview({stamping:true});await migrateStamping(p.ctx.db);const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'fr-FR'});page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(p.base);await page.locator('[data-react-billing]').waitFor();await page.locator('[data-view=tamponnage]').click();
  await page.getByRole('button',{name:/Ressources humaines/}).click();await page.getByLabel('Nom du lot',{exact:true}).fill('Icônes ZIP · essai');await page.getByRole('button',{name:'Créer le lot',exact:true}).click();

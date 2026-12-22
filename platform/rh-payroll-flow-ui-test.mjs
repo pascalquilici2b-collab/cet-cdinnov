@@ -31,7 +31,7 @@ const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http:
  }if(path==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/flow.css"><div id="root" style="padding:20px;max-width:1400px;margin:auto"></div><script type="module" src="/flow.js"></script></html>');return;}
  const file=['/flow.js','/flow.css'].includes(path)?join(out,path.slice(1)):['/marches/vendor/pdf.mjs','/marches/vendor/pdf.worker.mjs'].includes(path)?resolve(path.slice(1)):null;if(!file){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',path.endsWith('.css')?'text/css':'application/javascript');res.end(await readFile(file));
  }catch(error){console.error(error);res.writeHead(500);res.end();}});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({channel:'msedge',headless:true});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 let checks=0;const check=async(name,fn)=>{await fn();checks++;console.log('OK '+name);};
 try{
  const context=await browser.newContext({viewport:{width:1400,height:1000},locale:'fr-FR'}),page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(20000);await context.route('**/*',r=>r.request().url().startsWith(base+'/')||/^(blob:|data:)/.test(r.request().url())?r.continue():r.abort());

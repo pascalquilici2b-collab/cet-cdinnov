@@ -6,8 +6,8 @@ import {billingPreview} from './billing-preview.mjs';
 import {blankClient} from './billing-directory-domain.ts';
 import {blankSettings,addBillingMonths} from './billing-domain.ts';
 import {quoteFixture,samplePDF} from './billing-quote-fixture.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
-const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const out='platform/.private/billing-polish-20261023';await mkdir(out,{recursive:true});
 try{
  const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};

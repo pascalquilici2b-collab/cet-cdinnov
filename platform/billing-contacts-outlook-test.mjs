@@ -11,8 +11,8 @@ import {enrichClient} from './billing-client-match.ts';
 import {draftWithSettings,blankSettings} from './billing-domain.ts';
 import {outlookMessage} from './billing-outlook-message.ts';
 import {clientBrands} from './billing-client-brands.ts';
-const python=resolve('platform/.private/facturx-venv/Scripts/python.exe'),out=resolve('platform/.private/contacts-outlook-20261023/ui');await mkdir(out,{recursive:true});
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const python=resolve(process.env.BILLING_TEST_PYTHON||'platform/.private/facturx-venv/Scripts/python.exe'),out=resolve('platform/.private/contacts-outlook-20261023/ui');await mkdir(out,{recursive:true});
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const key='synthetic-contacts-pdf-key-01234567890123456789',service=spawn(python,['-X','utf8','-m','uvicorn','cdi_facturx.api:app','--host','127.0.0.1','--port','0'],{windowsHide:true,env:{...process.env,PYTHONPATH:resolve('facturx-service'),FACTURX_API_KEY:key},stdio:['ignore','pipe','pipe']});
 let preview,browser,page,log='';
 try{
@@ -24,7 +24,7 @@ try{
  const client={...blankClient(),party:{...d.buyer,name:'Client contacts fictif'},logoKey:clientBrands[0][0]},clientId=randomUUID();let r=await call('/clients','POST',{id:clientId,data:client});assert.equal(r.status,201,await r.clone().text());d.clientId=clientId;d.buyer=client.party;
  d.lines=Array.from({length:40},(_,i)=>({...d.lines[0],id:randomUUID(),description:'Prestation de démonstration '+(i+1)}));
  const id=randomUUID();r=await call('/documents','POST',{id,data:d});assert.equal(r.status,201,await r.clone().text());
- browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1600,height:1100},locale:'fr-FR'});
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1600,height:1100},locale:'fr-FR'});
  await context.addInitScript(()=>{window.printCalls=[];window.print=function(){parent.printCalls.push({pages:document.images.length,size:document.head.textContent,ready:[...document.images].every(i=>i.complete&&i.naturalWidth>0)});window.dispatchEvent(new Event('afterprint'));};});
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||route.request().url().startsWith('data:')||route.request().url().startsWith('blob:')?route.continue():route.abort());page=await context.newPage();page.setDefaultTimeout(25000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const nav=name=>page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name,exact:true});

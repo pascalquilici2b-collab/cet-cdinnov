@@ -3,12 +3,12 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const root=resolve('.'),out=resolve('platform/.private/sheets-workflow-20261023c');await mkdir(out,{recursive:true});
 const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{let name=new URL(req.url,'http://local').pathname;if(name.endsWith('/'))name+='index.html';const file=resolve(root,'.'+name);assert.ok(file.startsWith(root+sep)&&!file.includes('.private'));res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');res.end(await readFile(file));}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const sheet={id:'s1',name:'Suivi de projet',workspaceId:'w1',favorite:false,folderId:null,columns:[{id:'task',title:'Tâche',type:'text',width:330}],rows:[{id:'r1',cells:{task:'Préparer le rapport'}}],comments:[],forms:[],automations:[],lastView:'grid',createdAt:'2026-10-20',updatedAt:'2026-10-20'};
 const fixture={version:1,workspaces:[{id:'w1',name:'Espace de test',folders:[]}],sheets:[sheet],dashboards:[],activity:[],settings:{},profile:{name:'Équipe de test'},sampleData:false};
 try{

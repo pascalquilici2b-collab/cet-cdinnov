@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {billingPreview} from './billing-preview.mjs';
 import {quoteFixture,quoteFixtureTools,samplePDF} from './billing-quote-fixture.mjs';
 import {emptyMarket} from '../marches/domain.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const out=resolve('platform/.private/order-preview-20261028/ui');await mkdir(out,{recursive:true});
 let p,browser,page;
 try{
@@ -22,7 +22,7 @@ try{
  let quote=await q.create(data);quote=await(await q.send(quote)).json();
  const upload=await p.ctx.worker.dispatchFetch('https://local/api/v1/billing/documents/'+quote.id+'/engagement?'+new URLSearchParams({kind:'order',reference:'BC-ARCHIVE',marketId,projectId,amountMinor:'10000000'}),{method:'PUT',headers:{Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+token,'If-Match':String(quote.version),'X-Filename':'Bon confirme.pdf','Content-Type':'application/pdf'},body:pdf});assert.equal(upload.status,201,await upload.clone().text());
  const invoiceId=randomUUID(),r=await call('/documents','POST',{id:invoiceId,data:{...data,kind:'invoice',validUntil:''}});assert.equal(r.status,201,await r.clone().text());
- browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1500,height:1050},locale:'fr-FR'});
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1500,height:1050},locale:'fr-FR'});
  await context.route('**/*',route=>route.request().url().startsWith(p.base+'/')||/^(blob:|data:)/.test(route.request().url())?route.continue():route.abort());
  page=await context.newPage();page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(p.base);await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();await page.getByRole('button',{name:'Ouvrir '+data.title,exact:true}).click();

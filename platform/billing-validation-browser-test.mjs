@@ -8,7 +8,7 @@ import {invoiceFixture} from './billing-payments-fixture.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium}=require('playwright'),out=process.env.PORTAL_QA;
 assert.ok(out,'Private PORTAL_QA output directory required');await mkdir(out,{recursive:true});
-const preview=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true}),errors=[];let page;
+const preview=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[];let page;
 try{
  const data=invoiceFixture('Vérification guidée — document fictif'),id=randomUUID();
  data.seller.electronicScheme='';data.legalNotes.penalties='';

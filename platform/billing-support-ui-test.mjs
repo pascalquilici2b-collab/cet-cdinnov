@@ -8,8 +8,8 @@ import {billingPreview} from './billing-preview.mjs';
 import {quoteFixture,samplePDF} from './billing-quote-fixture.mjs';
 import {emptyMarket} from '../marches/domain.mjs';
 import {blankDocumentDetails} from './billing-domain.ts';
-const python=resolve('platform/.private/facturx-venv/Scripts/python.exe'),out=resolve('platform/.private/orders-report-20261024/ui');await mkdir(out,{recursive:true});
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const python=resolve(process.env.BILLING_TEST_PYTHON||'platform/.private/facturx-venv/Scripts/python.exe'),out=resolve('platform/.private/orders-report-20261024/ui');await mkdir(out,{recursive:true});
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const key='synthetic-support-pdf-key-01234567890123456789',service=spawn(python,['-X','utf8','-m','uvicorn','cdi_facturx.api:app','--host','127.0.0.1','--port','0'],{windowsHide:true,env:{...process.env,PYTHONPATH:resolve('facturx-service'),FACTURX_API_KEY:key},stdio:['ignore','pipe','pipe']});
 let preview,browser,page,log='';
 try{
@@ -19,7 +19,7 @@ try{
  const marketId=randomUUID(),projectId=randomUUID(),market={...emptyMarket(),title:'Accompagnement du projet démonstration',reference:'MARCHE-DEMO',clientName:'Atelier Horizon',maximumMinor:1000000,projects:[{id:projectId,name:'Projet démonstration',code:'DEMO',notes:'',archived:false,orders:[]}]};await preview.ctx.db.prepare('INSERT INTO markets(id,payload,version,updated_at,updated_by) VALUES(?,?,1,?,?)').bind(marketId,JSON.stringify(market),new Date().toISOString(),'fixture').run();
  const d=quoteFixture('Animation du projet — essai fictif');d.issueDate='2026-10-23';d.validUntil='2027-01-23';d.seller.siren='322556580';d.seller.name='Conseil Développement Innovation';d.details={...blankDocumentDetails(),period:'S1',periods:['S1','S3'],validityMonths:'3'};d.references.project='Projet démonstration';d.references.projectId=projectId;d.references.marketId=marketId;d.references.marketReference='MARCHE-DEMO';d.buyer.email='contact@example.test';
  const id=randomUUID();let res=await call('/documents','POST',{id,data:d});assert.equal(res.status,201,await res.clone().text());
- browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1600,height:1100},locale:'fr-FR'});
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1600,height:1100},locale:'fr-FR'});
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||route.request().url().startsWith('data:')||route.request().url().startsWith('blob:')?route.continue():route.abort());page=await context.newPage();page.setDefaultTimeout(30000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const nav=name=>page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name,exact:true});
  await page.goto(preview.base);await nav('Devis').click();await page.getByRole('button',{name:'Ouvrir '+d.title,exact:true}).click();await expect(page.getByRole('button',{name:'Imprimer le document',exact:true})).toBeEnabled();

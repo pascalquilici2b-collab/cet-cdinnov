@@ -14,7 +14,7 @@ import {blankClientDetails} from './billing-client-details.ts';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const appRequire=createRequire(new URL('../package.json',import.meta.url));
-const runtimeRequire=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const runtimeRequire=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium,expect}=runtimeRequire('playwright/test');
 const output=resolve(process.env.PORTAL_QA||join(root,'platform/.private/client-enrollment-qa'));
 const company=(siren,name,sirets)=>({siren,nom_raison_sociale:name,etat_administratif:'A',statut_diffusion:'O',nature_juridique:'5710',nombre_etablissements_ouverts:sirets.length,
@@ -53,7 +53,7 @@ test('client enrollment uses current edited values, preserves existing identitie
    const asset=assets.get(url.pathname);res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'application/javascript');res.statusCode=asset?200:404;res.end(asset);
   }catch(e){res.writeHead(500);res.end(String(e));}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
-  browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1440,height:1080},locale:'fr-FR'});
+  browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1440,height:1080},locale:'fr-FR'});
   let registryMode='ok';
   await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());

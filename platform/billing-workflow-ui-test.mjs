@@ -6,7 +6,7 @@ import {quoteFixture,samplePDF} from './billing-quote-fixture.mjs';
 import {billingCanonicalJSON} from './billing-issuance.ts';
 import {blankSettings,calculateBilling} from './billing-domain.ts';
 import {mkdir} from 'node:fs/promises';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 let failedFinalization=true;
 const preview=await billingPreview({outboundService:async request=>{
@@ -17,7 +17,7 @@ const preview=await billingPreview({outboundService:async request=>{
  const pdf=samplePDF();const artifacts=[{kind:'pdf',sha256:hash(pdf),size:pdf.length,contentType:'application/pdf',base64:pdf.toString('base64')}];
  return Response.json({schemaVersion:1,envelopeSha256:payload.envelopeSha256,generatorVersion:'synthetic-workflow-test',profile:payload.document.kind==='quote'?'quote-pdf':'invoice-pdf',artifacts});
 }});
-const browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 await mkdir('platform/.private/sheets-workflow-20261023c',{recursive:true});
 try{
  const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};

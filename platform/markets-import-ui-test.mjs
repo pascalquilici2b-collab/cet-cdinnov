@@ -5,7 +5,7 @@ import {zipSync,strToU8} from 'fflate';
 import {jsPDF} from 'jspdf';
 import ExcelJS from 'exceljs';
 import {billingPreview} from './billing-preview.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const out='platform/.private/market-import-20261023';await mkdir(out,{recursive:true});
 let modelCalls=0;
 const preview=await billingPreview({ai:async input=>{
@@ -15,7 +15,7 @@ const preview=await billingPreview({ai:async input=>{
  if(text.includes('Assistance technique'))prices.push({label:'Assistance technique',unit:'day',amount:700,quote:'A2 : Assistance technique | B2 : 700 | C2 : HT / jour'});
  if(text.includes('Paiement sous 30 jours apres reception.'))conditions.push({category:'payment',label:'Paiement',value:'30 jours apres reception',quote:'Paiement sous 30 jours apres reception.'});
  return {response:{facts,prices,ceilings:[],periods:[],conditions,issues:[]}};
-}}),browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+}}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const headers={Authorization:'Bearer '+preview.sessions[0].token,Origin:'https://app.cdinnov.eu'};
 try{
  const pdf=new jsPDF();pdf.text(['ACTE D ENGAGEMENT','Objet : Assistance AZUR.','Acheteur : Commune Fictive.','Reference : TEST-26.','Demarrage a notification pour une duree initiale de 24 mois.','Montant maximum global du contrat : 120 000 euros HT.'],20,30);

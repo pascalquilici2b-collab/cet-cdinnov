@@ -31,7 +31,7 @@ try{
  const sample=spawnSync(python,['-c',"import json;from tests.test_billing_issuance import document;print(json.dumps(document(),ensure_ascii=False))"],{encoding:'utf8',env:{...process.env,PYTHONPATH:resolve('facturx-service'),PYTHONIOENCODING:'utf-8'}});assert.equal(sample.status,0,sample.stderr);
  const d=JSON.parse(sample.stdout);d.title='Facture structurée — intégration';const documentId=randomUUID();
  const created=await call('/api/v1/billing/documents',{method:'POST',body:JSON.stringify({id:documentId,data:d})});assert.equal(created.status,201,await created.clone().text());
- browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({acceptDownloads:true,locale:'fr-FR',viewport:{width:1440,height:1050}});
+ browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({acceptDownloads:true,locale:'fr-FR',viewport:{width:1440,height:1050}});
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||route.request().url().startsWith('blob:')?route.continue():route.abort());
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(30000);page.on('dialog',dialog=>dialog.accept());
  await page.goto(preview.base);await page.getByRole('button',{name:'Paramètres de facturation',exact:true}).click();

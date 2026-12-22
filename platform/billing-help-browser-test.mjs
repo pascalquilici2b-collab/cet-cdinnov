@@ -7,7 +7,7 @@ import {billingPreview} from './billing-preview.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium}=require('playwright'),out=process.env.PORTAL_QA;
 assert.ok(out,'Private PORTAL_QA output directory required');await mkdir(out,{recursive:true});
-const preview=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true}),errors=[];let page;
+const preview=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[];let page;
 const context=async options=>{
  const ctx=await browser.newContext({locale:'fr-FR',...options});
  await ctx.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||route.request().url().startsWith('data:')?route.continue():route.abort());

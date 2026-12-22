@@ -53,7 +53,7 @@ const server=createServer(async(req,res)=>{try{
  if(url.pathname==='/templates/client-mission-v2.docx'){res.end(await readFile('templates/client-mission-v2.docx'));return;}
  if(['/marches/vendor/pdf.mjs','/marches/vendor/pdf.worker.mjs'].includes(url.pathname)){res.setHeader('Content-Type','application/javascript');res.end(await readFile('.'+url.pathname));return;}
  res.writeHead(404);res.end('Not found');
-}catch(e){errors.push(String(e));res.writeHead(500);res.end('Test failure');}});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({channel:'msedge',headless:true});
+}catch(e){errors.push(String(e));res.writeHead(500);res.end('Test failure');}});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'fr-FR'});page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});page.on('download',file=>downloads.push(file));await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
  const idle=()=>page.waitForFunction(()=>!document.querySelector('[data-busy="true"]'));

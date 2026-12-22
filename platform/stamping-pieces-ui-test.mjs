@@ -11,7 +11,7 @@ import {users} from '../marches/test.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium}=require('playwright'),out=resolve('platform/.private/stamping-layout-20261025/qa');await mkdir(out,{recursive:true});
 const preview=await billingPreview({stamping:true});await migrateStamping(preview.ctx.db);const bucket=await preview.ctx.worker.getR2Bucket('CET_FILES');
-const browser=await chromium.launch({channel:'msedge',headless:true}),errors=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[];
 try{
  const context=await browser.newContext({viewport:{width:1500,height:1000},locale:'fr-FR'});await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(20000);await page.goto(preview.base);await page.locator('[data-react-billing]').waitFor();await page.locator('[data-view=tamponnage]').click();await page.getByRole('button',{name:/Ressources humaines/}).click();await page.getByLabel('Nom du lot',{exact:true}).fill('Pièces · vérification');await page.getByRole('button',{name:'Créer le lot',exact:true}).click();await page.getByRole('heading',{name:'Pièces du lot',exact:true}).waitFor();

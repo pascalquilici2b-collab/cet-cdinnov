@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {dirname} from 'node:path';
 import {build} from 'esbuild';
-const runtimeRequire=createRequire(process.env.PLAYWRIGHT_NODEJS_PATH||'/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const runtimeRequire=createRequire(process.env.PLAYWRIGHT_PACKAGE||process.env.PLAYWRIGHT_NODEJS_PATH||'/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium,expect}=runtimeRequire('playwright/test');
 const appRequire=createRequire(new URL('../package.json',import.meta.url));
 

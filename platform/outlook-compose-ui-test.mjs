@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {billingPreview} from './billing-preview.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
-const preview=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true}),page=await browser.newPage({viewport:{width:1400,height:1040},locale:'fr-FR'}),out='platform/.private/outlook-pilot';await mkdir(out,{recursive:true});
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const preview=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),page=await browser.newPage({viewport:{width:1400,height:1040},locale:'fr-FR'}),out='platform/.private/outlook-pilot';await mkdir(out,{recursive:true});
 let drafted=null,sends=0;const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(20000);
 try{
  await page.route('**/billing-microsoft-*.js*',route=>route.fulfill({contentType:'application/javascript',body:`let enabled=false;export async function outlookConnection(t){return {email:(await t.session()).email,connected:true,sendEnabled:enabled}};export async function connectOutlook(t,send){enabled=!!send;return {...await outlookConnection(t),mail:(await t.session()).email}};export async function outlookToken(t){return {email:(await t.session()).email,token:'synthetic-only'}};export async function disconnectOutlook(){}` }));

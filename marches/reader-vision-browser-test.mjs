@@ -1,5 +1,5 @@
 import{test}from'node:test';import assert from'node:assert/strict';import{build}from'esbuild';import{createRequire}from'node:module';import{createServer}from'node:http';import{readFile}from'node:fs/promises';import{resolve,extname}from'node:path';
-const runtimeRequire=createRequire(process.env.PLAYWRIGHT_NODEJS_PATH||'/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');const{chromium}=runtimeRequire('playwright');
+const runtimeRequire=createRequire(process.env.PLAYWRIGHT_PACKAGE||process.env.PLAYWRIGHT_NODEJS_PATH||'/opt/codex/runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');const{chromium}=runtimeRequire('playwright');
 test('real PDF.js reader routes raster, mixed and image pages to vision; preserves quality and local fallback',async()=>{
  const bundle=await build({stdin:{contents:"import{readDocument}from'./marches/reader.js';import{jsPDF}from'jspdf';window.readDocument=readDocument;window.jsPDF=jsPDF;",resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,format:'esm',platform:'browser',external:['./vendor/pdf.mjs','./vendor/ocr/tesseract.esm.min.js'],logLevel:'silent'});
  const server=createServer(async(req,res)=>{try{

@@ -6,10 +6,10 @@ import {quoteFixture,quoteFixtureTools,samplePDF} from './billing-quote-fixture.
 import {blankDocumentDetails,defaultPaymentTerms} from './billing-domain.ts';
 import {billingToday} from './billing-quote-domain.ts';
 
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium,expect}=require('playwright/test'),out='platform/.private/document-actions-20261025/ui';
 await mkdir(out,{recursive:true});
-const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({channel:'msedge',headless:true});let page;
+const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});let page;
 try{
  const {create:createFixture,call,input,send}=await quoteFixtureTools(preview.ctx,preview.sessions[0].token,{endDate:'2020-12-31'});
  const create=(data,ready=true)=>createFixture({...data,paymentMeans:'30',paymentTerms:defaultPaymentTerms,details:{...blankDocumentDetails(),validityMonths:'',returnEmail:'cdi@cdinnov.com'}},ready);

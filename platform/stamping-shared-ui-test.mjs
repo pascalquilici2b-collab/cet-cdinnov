@@ -23,7 +23,7 @@ const server=createServer(async(req,res)=>{
  }catch(e){res.writeHead(500);res.end('Test server error');console.error(e.message);}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({channel:'msedge',headless:true});const errors=[],calls=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const errors=[],calls=[];
 try{
  const read=async(r,status=200)=>{assert.equal(r.status,status,await r.clone().text());return r.json();};
  const {id}=await read(await ctx.send('/batches',{name:'RH · ZIP et bulletins regroupés',category:'RH'}),201),path='/batches/'+id;

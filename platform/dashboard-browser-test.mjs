@@ -37,7 +37,7 @@ const server=createServer(async(req,res)=>{
  }catch(error){console.error('Local test adapter:',error.name,error.message);res.writeHead(500);res.end('Local test error');}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,channel:'msedge'}),errors=[];
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'})}),errors=[];
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1100},locale:'fr-FR',timezoneId:'Europe/Paris'});
  await context.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());

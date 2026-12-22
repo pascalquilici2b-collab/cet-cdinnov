@@ -6,7 +6,7 @@ import {billingPreview} from './billing-preview.mjs';
 import {migrateStamping} from './stamping-schema.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium}=require('playwright'),out=resolve('platform/.private/stamping-payroll-20261025/qa');await mkdir(out,{recursive:true});
-const preview=await billingPreview({stamping:true});await migrateStamping(preview.ctx.db);const browser=await chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview({stamping:true});await migrateStamping(preview.ctx.db);const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 try{
  const context=await browser.newContext({viewport:{width:1500,height:950},locale:'fr-FR'}),errors=[];
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());

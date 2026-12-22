@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {resolve,extname} from 'node:path';
-import {chromium} from 'playwright';
+import {createRequire} from 'node:module';
 import {zipSync,strToU8} from 'fflate';
 import {jsPDF} from 'jspdf';
 
 const root=resolve(import.meta.dirname,'..');
+const {chromium}=createRequire(process.env.PLAYWRIGHT_PACKAGE||resolve(root,'package.json'))('playwright');
 const word=(parts)=>Buffer.from(zipSync(Object.fromEntries(Object.entries(parts).map(([name,value])=>[name,strToU8(value)])))).toString('base64');
 const body='<w:p><w:r><w:t>Le 3 juin 2026, CDInnov a transmis le rapport.</w:t></w:r></w:p>';
 function wordWithLetterhead(extraBody='',extraParts={}){

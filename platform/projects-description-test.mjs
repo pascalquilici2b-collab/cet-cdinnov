@@ -6,9 +6,9 @@ import {billingPreview} from './billing-preview.mjs';
 import {quoteFixture,quoteFixtureTools,samplePDF} from './billing-quote-fixture.mjs';
 import {emptyMarket} from '../marches/domain.mjs';
 import {seedBusinessDocument} from './business-migration.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})});
-const browser=await require('playwright').chromium.launch({channel:'msedge',headless:true}),out='platform/.private/projects-description-20261023';await mkdir(out,{recursive:true});
+const browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),out='platform/.private/projects-description-20261023';await mkdir(out,{recursive:true});
 try{
  const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};
  const api=(path,method='GET',body,extra={})=>preview.ctx.worker.dispatchFetch('https://test'+path,{method,headers:{...headers,...extra},...(body?{body:JSON.stringify(body)}:{})});

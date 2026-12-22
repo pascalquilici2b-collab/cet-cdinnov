@@ -5,9 +5,9 @@ import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {billingPreview} from './billing-preview.mjs';
 import {quoteFixture,quoteFixtureTools,samplePDF} from './billing-quote-fixture.mjs';
 import {emptyMarket} from '../marches/domain.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const out='platform/.private/billing-polish-20261025/ui';await mkdir(out,{recursive:true});
-const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({channel:'msedge',headless:true});let page;
+const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});let page;
 try{
  const {create,call}=await quoteFixtureTools(preview.ctx,preview.sessions[0].token,{endDate:'2020-12-31'});
  for(let i=0;i<26;i++)await create({...quoteFixture('Devis pagination '+String(i+1).padStart(2,'0')),issueDate:'2020-01-01'},false);

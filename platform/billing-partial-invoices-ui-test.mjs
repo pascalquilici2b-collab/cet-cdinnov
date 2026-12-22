@@ -7,7 +7,7 @@ import {billingPreview} from './billing-preview.mjs';
 import {quoteFixture,quoteFixtureTools,samplePDF} from './billing-quote-fixture.mjs';
 import {blankDocumentDetails} from './billing-domain.ts';
 import {createNumberSeries} from './billing-issuance.ts';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const out=resolve('platform/.private/partial-invoices-20261028/ui');await mkdir(out,{recursive:true});
 let p,browser,page;
 try{
@@ -16,7 +16,7 @@ try{
  await db.prepare('INSERT INTO billing_monthly_series VALUES(?)').bind(series.id).run();await db.prepare('INSERT INTO billing_default_series VALUES(?,?,?)').bind(series.issuer_siren,series.kind,series.id).run();
  const data=quoteFixture('DEVELOP · Semestres 5 et 6');data.details={...blankDocumentDetails(),periods:['S5','S6']};data.lines[0].quantity='20';let quote=await q.create(data);quote=await(await q.send(quote)).json();
  const r=await p.ctx.worker.dispatchFetch('https://local/api/v1/billing/documents/'+quote.id+'/engagement?kind=signed_quote',{method:'PUT',headers:{Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+p.sessions[0].token,'If-Match':String(quote.version),'X-Filename':'Accord.pdf','Content-Type':'application/pdf'},body:samplePDF()});assert.equal(r.status,201,await r.clone().text());
- browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1450,height:1050},locale:'fr-FR'});
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1450,height:1050},locale:'fr-FR'});
  await context.route('**/*',route=>route.request().url().startsWith(p.base+'/')||/^(blob:|data:)/.test(route.request().url())?route.continue():route.abort());page=await context.newPage();page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(p.base);
  await page.getByRole('button',{name:'Créer la facture',exact:true}).click();let dialog=page.getByRole('dialog',{name:'Facturer le devis',exact:true});await expect(dialog).toBeVisible();
  await dialog.getByRole('button',{name:'Périodes à facturer',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Semestre 6',exact:true}).click();await page.keyboard.press('Escape');

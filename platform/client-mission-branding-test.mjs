@@ -4,8 +4,8 @@ import {createRequire} from 'node:module';
 import {writeFile,readFile,mkdir} from 'node:fs/promises';
 import {unzipSync,strFromU8} from 'fflate';
 import {billingPreview} from './billing-preview.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium}=require('playwright');
-const preview=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true}),out='platform/.private/followup-20261026';await mkdir(out,{recursive:true});
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium}=require('playwright');
+const preview=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),out='platform/.private/followup-20261026';await mkdir(out,{recursive:true});
 try{
  const result=await build({entryPoints:['platform/client/client-employee-documents.ts'],bundle:true,format:'esm',platform:'browser',write:false});
  const page=await browser.newPage();await page.goto(preview.base);

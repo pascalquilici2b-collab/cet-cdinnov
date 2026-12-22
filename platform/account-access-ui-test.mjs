@@ -4,9 +4,9 @@ import {mkdir} from 'node:fs/promises';
 import {billingPreview} from './billing-preview.mjs';
 import {quoteFixtureTools,quoteFixture,samplePDF} from './billing-quote-fixture.mjs';
 import {users} from '../marches/test.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const out='platform/.private/account-access-20261025/ui';await mkdir(out,{recursive:true});
-const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 try{
  const portalSeed=JSON.parse((await preview.ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);
  await preview.ctx.setPortal(JSON.stringify({params:{anneeSuivi:2026},types:[],mouvements:[],...portalSeed}));

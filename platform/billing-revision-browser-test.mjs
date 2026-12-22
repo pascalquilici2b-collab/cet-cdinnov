@@ -7,7 +7,7 @@ import {billingToday} from './billing-quote-domain.ts';
 import {quoteFixture,quoteFixtureTools} from './billing-quote-fixture.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const out=process.env.PORTAL_QA;assert.ok(out);await mkdir(out,{recursive:true});
-const preview=await billingPreview(),browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview(),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 let debugPage;
 try{
  const {create,call,send,input,finalize}=await quoteFixtureTools(preview.ctx,preview.sessions[0].token);

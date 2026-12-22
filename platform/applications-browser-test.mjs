@@ -23,7 +23,7 @@ const host=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta nam
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{try{let pathname=new URL(req.url,'http://localhost').pathname;if(pathname==='/budget-test'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(host);return}if(pathname.endsWith('/'))pathname+='index.html';const file=resolve(root,'.'+decodeURIComponent(pathname));assert(file.startsWith(root+sep));res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');res.end(await readFile(file));}catch{res.writeHead(404);res.end('Not found')}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({channel:'msedge',headless:true}),errors=[],checks=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[],checks=[];
 async function audit(page,frame,name,width){
  await page.setViewportSize({width,height:1000});await page.waitForTimeout(120);
  const result=await frame.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,font:getComputedStyle(document.body).fontFamily,icons:[...document.querySelectorAll('svg.lucide,svg.cdi-icon')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({name:e.getAttribute('class'),w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height})).filter(e=>e.w>34||e.h>34)}));

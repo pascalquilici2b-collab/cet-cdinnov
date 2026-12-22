@@ -6,7 +6,7 @@ const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cac
 const m={...emptyMarket(),title:'Accompagnement européen',reference:'M-2026',clientName:'Client fictif',clientId:'client-test',startBasis:'first_order',initialDurationMonths:24,maximumMinor:1000000,prices:[{id:'bpu-1',label:'Assistance BPU',unit:'day',amountMinor:80000,status:'proposed',profile:'',location:'',startDate:'',endDate:'',notes:'',source:{documentId:'',locator:'',note:''}}],projects:[{id:'project-a',name:'Projet A',code:'PA',notes:'',archived:true,orders:[{id:'order-1',reference:'BC1',date:'2026-10-01',amountMinor:200000,archived:true,documentId:'',notes:''},{id:'order-2',reference:'BC2',date:'',amountMinor:100000,archived:false,documentId:'',notes:''}]}]};
 assert.equal(validateMarket(m).initialDurationMonths,24);assert.throws(()=>validateMarket({...m,initialDurationMonths:18}));assert.throws(()=>validateMarket({...m,startBasis:'date',startDate:''}));
 assert.deepEqual(marketTracking(m),{orderCount:1,orderedMinor:200000,unknownAmounts:0,maximumMinor:1000000,startDate:'2026-10-01'});
-const preview=await billingPreview(),browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview(),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 try{
  const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};
  const response=await preview.ctx.worker.dispatchFetch('https://preview.test/budgets/markets',{method:'POST',headers,body:JSON.stringify({id:'market-test',market:m})});assert.equal(response.status,201);

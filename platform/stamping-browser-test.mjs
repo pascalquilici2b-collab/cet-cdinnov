@@ -22,7 +22,7 @@ const server=createServer(async(req,res)=>{
  }catch(e){res.writeHead(500);res.end('Test server error');console.error(e.message);}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({channel:'msedge',headless:true});const errors=[],calls=[];
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const errors=[],calls=[];
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'fr-FR'});page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>calls.push(r.url()));page.setDefaultTimeout(20000);
  await page.goto(base);await page.getByRole('heading',{name:'Tamponnage de pièces'}).waitFor();await page.screenshot({path:out+'/accueil.png'});

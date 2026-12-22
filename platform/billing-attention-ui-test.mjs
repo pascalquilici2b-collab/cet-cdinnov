@@ -4,9 +4,9 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {billingPreview} from './billing-preview.mjs';
 import {invoiceFixture,paymentFixtureTools} from './billing-payments-fixture.mjs';
 import {quoteFixture} from './billing-quote-fixture.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json'),{chromium,expect}=require('playwright/test');
 const out='platform/.private/billing-attention-20261028';await mkdir(out,{recursive:true});
-const p=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true});let page;
+const p=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});let page;
 try{
  const f=await paymentFixtureTools(p.ctx,p.sessions[0].token),late=await f.create(invoiceFixture('Facture ancienne non envoyée')),future=await f.create({...invoiceFixture('Facture non échue'),dueDate:'2099-01-01'});
  await f.quoteCreate(quoteFixture('Devis à transmettre'));

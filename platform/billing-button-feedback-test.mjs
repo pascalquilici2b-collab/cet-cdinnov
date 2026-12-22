@@ -3,7 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {billingPreview} from './billing-preview.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
-const {chromium,expect}=require('playwright/test'),preview=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true});
+const {chromium,expect}=require('playwright/test'),preview=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const out='platform/.private/stamping-compact-20261025/qa';await mkdir(out,{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:1450,height:1000}});await context.route('**/*',r=>r.request().url().startsWith(preview.base+'/')||/^(data:|blob:)/.test(r.request().url())?r.continue():r.abort());

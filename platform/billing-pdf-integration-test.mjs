@@ -28,7 +28,7 @@ try{
  const d=blankDraft('invoice','2026-10-20');d.title='Contrôle PDF intégré';d.seller.name='Émetteur fictif';d.buyer.name='Client fictif';d.vatDue='invoice';d.dueDate='2026-11-19';
  d.lines[0]={...d.lines[0],description:'Accompagnement à Bastia',quantity:'1.833333',unitPrice:'123.456789',discountPercent:'12.34'};
  const created=await preview.ctx.worker.dispatchFetch('https://preview.example/api/v1/billing/documents',{method:'POST',headers:{Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'},body:JSON.stringify({id:randomUUID(),data:d})});assert.equal(created.status,201);
- browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+ browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
  const context=await browser.newContext({acceptDownloads:true,locale:'fr-FR'});
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')?route.continue():route.abort());
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(30000);

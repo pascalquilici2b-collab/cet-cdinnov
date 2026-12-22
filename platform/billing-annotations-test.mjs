@@ -23,7 +23,7 @@ try{
  const call=(path,method='GET',body,version)=>preview.ctx.worker.dispatchFetch('https://local/api/v1/billing'+path,{method,headers:{...headers,...(version?{'If-Match':String(version)}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const title='Essai des mentions libres',id=randomUUID(),d={...quoteFixture(title),kind:'invoice',issueDate:'2026-10-23',dueDate:'2026-11-23',validUntil:''};d.seller.siren='322556580';
  let r=await call('/documents','POST',{id,data:d});assert.equal(r.status,201,await r.clone().text());const initial=await r.json();
- browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1600,height:1100},locale:'fr-FR'});
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});const context=await browser.newContext({viewport:{width:1600,height:1100},locale:'fr-FR'});
  await context.route('**/*',route=>route.request().url().startsWith(preview.base+'/')||route.request().url().startsWith('data:')?route.continue():route.abort());
  page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(20000);
  await page.goto(preview.base);await page.getByRole('button',{name:'Ouvrir '+title,exact:true}).click();

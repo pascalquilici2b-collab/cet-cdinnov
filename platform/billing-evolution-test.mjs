@@ -34,7 +34,7 @@ assert.throws(()=>validateProjects([{...project,orders:[{...project.orders[0],do
 
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const out=process.env.PORTAL_QA;assert.ok(out,'Private PORTAL_QA required');await mkdir(out,{recursive:true});
-const preview=await billingPreview(),browser=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview(),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const headers={Origin:'https://app.cdinnov.eu','Content-Type':'application/json',Authorization:'Bearer '+preview.sessions[0].token};
 const call=(path,method='GET',body,extra={})=>preview.ctx.worker.dispatchFetch('https://preview.test'+path,{method,headers:{...headers,...extra},...(body===undefined?{}:{body:JSON.stringify(body)})});
 let page;const errors=[];

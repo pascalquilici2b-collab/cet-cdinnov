@@ -23,7 +23,7 @@ const html=(await readFile(join(root,'index.html'),'utf8')).replace('\nbootAuth(
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.svg':'image/svg+xml'};
 const requests=[];
 const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');requests.push(url.pathname);let name=url.pathname;if(name.endsWith('/'))name+='index.html';const file=resolve(root,'.'+decodeURIComponent(name));if(!file.startsWith(root+sep))throw Error('Outside root');res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');res.end(name==='/index.html'?html:await readFile(file));}catch{res.writeHead(404);res.end('Not found');}});
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({channel:'msedge',headless:true}),errors=[],warnings=[];
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[],warnings=[];
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},locale:'fr-FR'});await context.route('**/*',route=>route.request().url().startsWith(base+'/')||route.request().url().startsWith('data:')?route.continue():route.abort());
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&/React|flushSync|unmount/i.test(m.text()))warnings.push(m.text());});

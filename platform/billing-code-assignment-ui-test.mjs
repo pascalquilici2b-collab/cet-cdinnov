@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 
 const root=resolve(import.meta.dirname,'..');
-const {chromium,expect}=createRequire(resolve(root,'package.json'))('playwright/test');
+const {chromium,expect}=createRequire(process.env.PLAYWRIGHT_PACKAGE||resolve(root,'package.json'))('playwright/test');
 
 test('invoice selector preserves local forms, cancels stale work and safely retries assignment',{timeout:120000},async()=>{
  const source=`import {createRoot} from 'react-dom/client';import {useState} from 'react';import {flushSync} from 'react-dom';import {InvoiceBusinessCodeAssignment,businessCodeName,businessCodeAssignedEvent} from './platform/client/billing-code-assignment';import {mountFinanceEditor} from './platform/client/finance-editor';

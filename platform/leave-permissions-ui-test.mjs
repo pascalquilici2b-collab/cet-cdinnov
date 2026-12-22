@@ -3,9 +3,9 @@ import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
 import {billingPreview} from './billing-preview.mjs';
 import {users} from '../marches/test.mjs';
-const require=createRequire('C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium,expect}=require('playwright/test');
-const preview=await billingPreview(),browser=await chromium.launch({channel:'msedge',headless:true});
+const preview=await billingPreview(),browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const out='platform/.private/leave-permissions-20261027';await mkdir(out,{recursive:true});
 try{
  const seed=JSON.parse((await preview.ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);
