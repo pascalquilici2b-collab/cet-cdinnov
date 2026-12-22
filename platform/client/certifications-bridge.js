@@ -1,0 +1,11 @@
+let certificationsMounted=null,certificationsEpoch=0;
+function certificationsForget(){certificationsEpoch++;certificationsMounted?.dispose();certificationsMounted=null;}
+function renderCertifications(){
+ if(certificationsMounted&&document.getElementById('certificationsRoot'))return;
+ certificationsForget();const epoch=++certificationsEpoch,user=AUTH_USER;
+ if(!user||!canAccess('certifications')){$('#content').innerHTML='<div class="card card-pad" role="alert">Votre compte n’a pas accès au suivi des certifications.</div>';return;}
+ if(!document.getElementById('certificationsStyle')){const css=document.createElement('link');css.id='certificationsStyle';css.rel='stylesheet';css.href='platform/certifications.css?v=20261222';document.head.append(css);}
+ $('#content').innerHTML='<div id="certificationsRoot">'+loadingMarkup('Chargement du suivi des certifications…')+'</div>';
+ const element=document.getElementById('certificationsRoot'),active=()=>epoch===certificationsEpoch&&AUTH_USER===user&&currentView==='certifications'&&element.isConnected;
+ import('./platform/certifications.js?v=20261222').then(module=>{if(active())certificationsMounted=module.mountCertifications(element,{baseUrl:location.origin,isActive:active});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans la rubrique pour réessayer.</div>';});
+}

@@ -1,0 +1,12 @@
+/** Migration additive explicite ; les requêtes HTTP ne créent jamais de table. */
+export const certificationsSchema=[
+ `CREATE TABLE IF NOT EXISTS cert_dossiers(id TEXT PRIMARY KEY,version INTEGER NOT NULL CHECK(version>=1),data_json TEXT NOT NULL CHECK(json_valid(data_json)),updated_at TEXT NOT NULL,updated_by TEXT NOT NULL)`,
+ `CREATE TABLE IF NOT EXISTS cert_dossier_history(dossier_id TEXT NOT NULL,version INTEGER NOT NULL,action TEXT NOT NULL,data_json TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL)`,
+ `CREATE INDEX IF NOT EXISTS cert_dossier_history_id ON cert_dossier_history(dossier_id,version)`,
+ ...['INSERT','UPDATE'].map(event=>`CREATE TRIGGER IF NOT EXISTS cert_dossier_${event.toLowerCase()} AFTER ${event} ON cert_dossiers BEGIN INSERT INTO cert_dossier_history VALUES(NEW.id,NEW.version,'${event.toLowerCase()}',NEW.data_json,NEW.updated_at,NEW.updated_by); END`),
+ `CREATE TRIGGER IF NOT EXISTS cert_dossier_delete AFTER DELETE ON cert_dossiers BEGIN INSERT INTO cert_dossier_history VALUES(OLD.id,OLD.version,'delete',OLD.data_json,strftime('%Y-%m-%dT%H:%M:%fZ','now'),OLD.updated_by); END`,
+ `CREATE UNIQUE INDEX IF NOT EXISTS cert_dossier_jems ON cert_dossiers(json_extract(data_json,'$.jemsRef')) WHERE json_extract(data_json,'$.jemsRef')<>''`,
+ // Une ligne par personne. Identifiant, mot de passe et session JEMS sont chiffrés ensemble.
+ `CREATE TABLE IF NOT EXISTS cert_jems_accounts(email TEXT PRIMARY KEY,sealed TEXT NOT NULL,session_sealed TEXT,session_expires INTEGER,connected_at TEXT NOT NULL,last_check_at TEXT)`
+];
+export async function migrateCertifications(db){await db.batch(certificationsSchema.map(sql=>db.prepare(sql)));}

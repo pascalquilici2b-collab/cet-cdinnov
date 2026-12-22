@@ -12,6 +12,7 @@ import {portalEnvironment,portalRoute,filesRoute,notificationRequest} from './po
 import {workspaceRecords,workspacePut} from './workspace-records';
 import {billingRoute} from './billing';
 import {projectsRoute} from './projects';
+import {certificationsRoute} from './certifications';
 import {stampingRoute,stampingQueue,purgeStamping} from './stamping';
 import {dataExport} from './data-export';
 import {rhRoute} from './rh-service';
@@ -38,6 +39,7 @@ export default {
       const module:AccessKey|null=path.startsWith('/budgets/markets')?'facturier':path.startsWith('/budgets/agenda')?'agenda':path.startsWith('/sheets/')?'sheets':path==='/api/v1/dashboard'?'dashboard':path==='/api/v1/budget-records'||path.startsWith('/budgets/')&&path!=='/budgets/session'?'budgetsprojets':null;
       if(module){const session=await sessionIdentity(request,env);if(!session)return reply(401,{error:'Connexion requise.'});if(!hasAccess(session,module)&&!(path==='/budgets/clients'&&hasAccess(session,'facturier')))return reply(403,{error:'Votre compte n’a pas accès à cette rubrique.'});}
       if(path.startsWith('/api/v1/stamping/'))return await stampingRoute(request,env,reply);
+      if(path==='/api/v1/certifications'||path.startsWith('/api/v1/certifications/'))return await certificationsRoute(request,env,reply);
       if(path==='/api/v1/projects')return await projectsRoute(request,env,reply);
       if(path==='/api/v1/billing'||path.startsWith('/api/v1/billing/'))return await billingRoute(request,env,reply);
       if(path==='/api/v1/portal'||path.startsWith('/api/v1/portal/'))return await portalRoute(request,env,reply);
