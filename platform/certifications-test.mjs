@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
 import {testEnvironment,users} from '../marches/test.mjs';
 import {migrateCertifications} from './certifications-schema.mjs';
 import {applyReport,expectedReports,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
@@ -189,6 +190,19 @@ try{
   assert.equal((await call(b,'/jems/check','POST',{projet:'ALPHA',suite:first.suite})).status,409,'suite liée à son auteur');assert.equal((await call(a,'/jems/check','POST',{projet:'BETA',suite:first.suite})).status,409);
   J.down=230;assert.equal((await run()).status,502);assert.equal((await list())[0].version,1,'lecture interrompue : rien n’est écrit');J.down=0;
   r=await run();assert.equal(r.steps,4);assert.equal(r.partners.length,45);assert.equal(r.updated,1);assert.ok(J.peak<=4,'lectures simultanées : '+J.peak);
+ });
+ await check('Suite d’un contrôle : falsifiée, périmée, d’un autre compte ou rejouée, elle ne change rien',async()=>{
+  await reset();await call(a,'/dossiers','POST',{...D,client:'Partenaire 1'});J.partners=Array.from({length:14},(_,i)=>({id:200+i,abbreviation:'Partenaire '+i}));J.reports[201]=[rep(31,1,'InControl',3)];
+  const ask=(suite,token)=>call(a,'/jems/check','POST',{projet:'ALPHA',suite,token}),{suite}=await(await ask()).json(),k=Buffer.from(hkdfSync('sha256','k'.repeat(48),'','cdinnov-jems-v1',32)),raw=Buffer.from(suite,'base64');
+  const open=createDecipheriv('aes-256-gcm',k,raw.subarray(0,12));open.setAAD(Buffer.from('check:'+users[0]));open.setAuthTag(raw.subarray(12,28));const state=JSON.parse(Buffer.concat([open.update(raw.subarray(28)),open.final()]).toString());
+  const forge=(value,aad='check:'+users[0])=>{const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',k,iv);c.setAAD(Buffer.from(aad));const body=Buffer.concat([c.update(JSON.stringify(value)),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body]).toString('base64');};
+  const flipped=Buffer.from(raw);flipped[40]^=1;for(const [why,value] of [['octet modifié',flipped.toString('base64')],['vide',''],['type',7],['expirée',forge({...state,expires:Date.now()-1})],['jeton d’un autre usage',forge(state,'session:'+users[0])],['autre compte JEMS',forge({...state,account:'autre@jems.invalid'})]])assert.equal((await ask(value)).status,409,why);
+  assert.ok((await list()).every(d=>d.version===1));
+  // Le binôme contrôle entre-temps : la lecture plus ancienne ne revient pas sur la sienne.
+  J.reports[201]=[rep(31,1,'Certified',3)];const newer=await run(b);assert.equal(newer.updated,1);const late=await(await ask(suite)).json();assert.equal(late.updated,0);assert.match(late.notices.join(),/Partenaire 1/);const [kept]=await list();assert.deepEqual([kept.statut,kept.jemsVuPar,kept.version],['certifie',pm,2]);
+ });
+ await check('Projet très chargé : la suite reste acceptée par le serveur',async()=>{
+  await reset();J.partners=Array.from({length:84},(_,i)=>({id:200+i,abbreviation:'Partenaire au nom assez long '+i}));for(let i=0;i<84;i++)J.reports[200+i]=Array.from({length:100},(_,n)=>rep(i*100+n+1,n+1,'Certified',n+1));const r=await run();assert.equal(r.status,200,r.error);assert.equal(r.partners.length,84);
  });
  await check('Lectures incomplètes signalées, lignes vides ignorées',async()=>{
   await reset();J.partners=[null,{id:20,abbreviation:'Client Demo'},{id:21,abbreviation:'Autre'}];J.pages={20:{content:[rep(1,1,'Submitted',3)],totalPages:3,totalElements:250},21:{content:[null,rep(2,1,'Draft',3)]}};

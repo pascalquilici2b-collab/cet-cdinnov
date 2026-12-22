@@ -80,6 +80,13 @@ const periodOf=(d:Dossier)=>{const key=reportKey(d.rapport);return key?.kind==='
 export interface CheckPlan {
  changes:{id:string;version:number;d:Dossier}[];seen:{id:string;version:number}[];inserts:Dossier[];removals:{id:string;version:number}[];proposed:JemsReport[];
 }
+/** Une lecture en plusieurs requêtes peut finir après un contrôle commencé plus tard. Les partenaires relevés
+ * depuis son début en sont écartés : le relevé le plus récent est conservé. */
+export function withoutOlder<R extends {reports:JemsReport[];partners:{ref:string;client:string}[]}>(reading:R,dossiers:StoredDossier[],since:string,now:string):{reading:R;kept:string[]} {
+ const newer=new Set(dossiers.filter(d=>d.jemsRef&&d.jemsVuLe>since&&d.jemsVuLe<=now).map(d=>ownerOf(d.jemsRef)));if(!newer.size)return {reading,kept:[]};
+ const older=(ref:string)=>newer.has(ref+'/');
+ return {reading:{...reading,reports:reading.reports.filter(r=>!newer.has(ownerOf(r.ref))),partners:reading.partners.filter(p=>!older(p.ref))},kept:reading.partners.filter(p=>older(p.ref)).map(p=>p.client)};
+}
 /** Décide de tout ce qu'un relevé change dans le suivi, sans rien écrire. */
 export function planCheck(reading:{reports:JemsReport[];partners:{ref:string;sure:boolean}[]},dossiers:StoredDossier[],dismissed:Set<string>,now:string,by:string,account:string):CheckPlan {
  const plan:CheckPlan={changes:[],seen:[],inserts:[],removals:[],proposed:[]},handled=new Map<string,Dossier>(),loose:JemsReport[]=[];
@@ -130,4 +137,10 @@ export function expectedReports(deadlines:Deadline[],reports:{numero:number;peri
 }
 /** Demande de compléments du pôle encore sans réponse. */
 export const openRequest=(d:Dossier):boolean=>d.statut!=='certifie'&&(d.reponduLe?d.demandeLe>d.reponduLe:!!(d.demandeLe||d.echeance));
-export const searchable=(d:Dossier)=>normal([d.projet,d.client,d.rapport,d.certificateur,d.prochaineAction,d.note].join(' '));
+const searchable=(d:Dossier)=>{const key=reportKey(d.rapport),numero=d.numero||(key?.kind==='R'?String(key.number):''),periode=key?.kind==='P'?key.number:0;
+ return ' '+normal([d.projet,d.client,d.rapport,d.certificateur,d.prochaineAction,d.note,numero&&`r ${numero} r${numero}`,periode&&`p ${periode} p${periode} periode ${periode}`].filter(Boolean).join(' '))+' ';};
+/** Recherche libre. « R.3 », « P4 » et « période 4 » désignent un rapport précis : « R.3 » ne trouve pas R.30. */
+export function matchesSearch(d:Dossier,query:string):boolean{
+ const text=searchable(d),codes:string[]=[],rest=normal(query).replace(/(?<![a-z0-9])(?:r|p|periode) ?\d{1,3}(?![a-z0-9])/g,code=>{codes.push(code);return ' ';}).replace(/ +/g,' ').trim();
+ return codes.every(code=>text.includes(' '+code+' '))&&text.includes(rest);
+}

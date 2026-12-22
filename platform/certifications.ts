@@ -4,14 +4,16 @@ import type {Database,Environment,Reply,Statement} from './contracts';
 import {sessionIdentity} from './identity';
 import {boundedBody} from './portal';
 import {certificationTeam,inCertificationTeam} from './certification-access';
-import {applyReport,fresh,isExpected,normal,ownerOf,parisDay,planCheck,strip,validateDossier} from './certifications-domain';
+import {applyReport,fresh,isExpected,normal,ownerOf,parisDay,planCheck,strip,validateDossier,withoutOlder} from './certifications-domain';
 import type {Dossier,JemsReport,StoredDossier} from './certifications-domain';
 import {jemsDone,jemsLogin,jemsProjects,jemsReports,JemsError} from './certifications-jems';
 import type {JemsLink,JemsReading} from './certifications-jems';
 
 interface Row {id:string;version:number;data_json:string;updated_at:string;updated_by:string;seen_at:string;seen_by:string;seen_account:string}
 interface Account {email:string;sealed:string;session_sealed:string|null;session_expires:number|null;connected_at:string;last_check_at:string|null}
-const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
+const fail=(status:number,message:string,code?:string):never=>{throw Object.assign(new Error(message),{status,code});};
+/** L'interface propose alors de se reconnecter à JEMS. */
+const jemsLoginNeeded='jems_login';
 const stored=(r:Row):StoredDossier=>({numero:'',finPeriode:'',dateLimite:'',...JSON.parse(r.data_json),jemsVuLe:r.seen_at,jemsVuPar:r.seen_by,jemsCompte:r.seen_account,id:r.id,version:r.version,updatedAt:r.updated_at,updatedBy:r.updated_by});
 
 /* Chiffrement : la clé reste un secret du Worker. L'adresse du titulaire est liée au
@@ -42,27 +44,30 @@ const label=(d:Dossier)=>[d.projet,d.client,d.rapport].filter(Boolean).join(', '
 
 /** Enregistre un relevé complet en une transaction. Un dossier modifié par le binôme depuis la lecture du suivi
  * garde sa version et figure dans `busy` ; les autres sont à jour. Si une référence JEMS vient d'être prise, tout est
- * annulé puis recalculé une fois sur le suivi actuel. */
-async function applyCheck(db:Database,reading:JemsReading,now:string,me:string,account:string,main:boolean){
+ * annulé puis recalculé une fois sur le suivi actuel. `since` : début de la lecture, inscrit comme date du relevé. */
+async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:boolean){
  for(let retry=false;;retry=true){
   const [rows,hidden]=await write(db,[db.prepare('SELECT * FROM cert_dossiers'),db.prepare('SELECT jems_ref FROM cert_dismissed')]);
-  const dossiers=(rows.results as unknown as Row[]).map(stored),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),now,me,account),statements:Statement[]=[];
+  const dossiers=(rows.results as unknown as Row[]).map(stored),{reading,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
   for(const r of plan.removals)statements.push(...remove(db,r.id,r.version,me));
   const first=statements.length;for(const c of plan.changes)statements.push(updateSeen(db,c.id,c.version,c.d,now,me));
   const added=statements.length;for(const d of plan.inserts)statements.push(insert(db,randomUUID(),d,now,me));
   const end=statements.length;
-  if(plan.seen.length)statements.push(db.prepare("UPDATE cert_dossiers SET seen_at=?,seen_by=?,seen_account=? WHERE (id,version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))").bind(now,me,account,JSON.stringify(plan.seen.map(d=>[d.id,d.version]))));
+  if(plan.seen.length)statements.push(db.prepare("UPDATE cert_dossiers SET seen_at=?,seen_by=?,seen_account=? WHERE (id,version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))").bind(since,me,account,JSON.stringify(plan.seen.map(d=>[d.id,d.version]))));
   if(main)statements.push(db.prepare('UPDATE cert_jems_accounts SET last_check_at=? WHERE email=?').bind(now,me));
   try{
    const done=statements.length?await write(db,statements):[],kept=plan.changes.filter((_,i)=>!done[first+i].results.length);
-   return {updated:plan.changes.length-kept.length,created:done.slice(added,end).filter(r=>r.results.length).length,busy:kept.map(c=>label(c.d)),unlinked:plan.proposed};
+   return {updated:plan.changes.length-kept.length,created:done.slice(added,end).filter(r=>r.results.length).length,busy:kept.map(c=>label(c.d)),unlinked:plan.proposed,notices:[...read.notices,...newer.map(client=>`${client} : contrôlé entre-temps, le relevé le plus récent est conservé.`)]};
   }catch(error){if(!taken(error))throw error;if(retry)return fail(409,'Le suivi a changé pendant le contrôle. Aucun dossier n’a été modifié. Relancez le contrôle.');}
  }
 }
 /** Lecture d'un projet en plusieurs requêtes : l'état voyage chiffré par le navigateur, qui ne peut ni le lire ni le modifier. */
-interface Progress {reading:JemsReading;account:string;expires:number}
+interface Progress {reading:JemsReading;account:string;started:string;expires:number}
 
 export async function certificationsRoute(request:Request,env:Environment,reply:Reply):Promise<Response>{
+ try{return await route(request,env,reply);}catch(error){const {status,message,code}=error as {status?:number;message?:string;code?:string};if(status&&code===jemsLoginNeeded)return reply(status,{error:message,code});throw error;}
+}
+async function route(request:Request,env:Environment,reply:Reply):Promise<Response>{
  const session=await sessionIdentity(request,env);if(!session)return reply(401,{error:'Connexion requise.'});
  if(!inCertificationTeam(session.email))return reply(403,{error:'Votre compte n’a pas accès à cette rubrique.'});
  const db=env.BUDGETS_DB.withSession('first-primary'),path=new URL(request.url).pathname.slice('/api/v1/certifications'.length),method=request.method,now=new Date().toISOString(),me=session.email,started=Date.now(),today=parisDay(new Date());
@@ -91,7 +96,7 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
  const one=path.match(/^\/dossiers\/([a-z0-9-]{1,80})$/);
  if(one&&(method==='PUT'||method==='DELETE')){
   const match=request.headers.get('if-match');if(!match||!/^\d+$/.test(match))return reply(428,{error:'Rechargez les données avant de les enregistrer.'});
-  const version=Number(match),conflict=()=>reply(409,{error:'Ce dossier vient d’être modifié par votre binôme. Rechargez-le avant d’enregistrer.'});
+  const version=Number(match),conflict=()=>reply(409,{error:'Ce dossier vient d’être modifié par votre binôme. Rechargez-le avant d’enregistrer.',code:'conflict'});
   if(method==='DELETE'){
    // Un rapport attendu supprimé à la main ne revient pas au contrôle suivant.
    const done=await write(db,[db.prepare("INSERT OR REPLACE INTO cert_dismissed SELECT json_extract(data_json,'$.jemsRef'),?,? FROM cert_dossiers WHERE id=? AND version=? AND json_extract(data_json,'$.jemsRef') GLOB '*/*/P*'").bind(now,me,one[1],version),...remove(db,one[1],version,me)]);
@@ -122,11 +127,11 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
  const withJems=async<T>(token:unknown,read:(link:JemsLink)=>Promise<T>):Promise<{value:T;account:string}>=>{
   if(token!==undefined){
    const s=typeof token==='string'?unseal<{cookie:string;username:string;expires:number}>(token,'session:'+me,env):null;
-   if(!s||s.expires<Date.now())return fail(409,'La connexion à cet autre compte a expiré. Reconnectez-le.');
+   if(!s||s.expires<Date.now())return fail(409,'La connexion à cet autre compte a expiré. Reconnectez-le.',jemsLoginNeeded);
    return {value:await guarded(()=>read({cookie:s.cookie,started})),account:s.username};
   }
   const account=await db.prepare('SELECT * FROM cert_jems_accounts WHERE email=?').bind(me).first<Account>(),credentials=account&&unseal<{username:string;password:string}>(account.sealed,me,env);
-  if(!account||!credentials)return fail(409,'Connectez d’abord votre compte JEMS principal.');
+  if(!account||!credentials)return fail(409,'Connectez d’abord votre compte JEMS principal.',jemsLoginNeeded);
   const saved=account.session_sealed&&(account.session_expires||0)>Date.now()?unseal<string>(account.session_sealed,me,env):null;
   const value=await guarded(async()=>{
    if(saved)try{return await read({cookie:saved,started});}catch(error){if(!(error instanceof JemsError)||error.kind!=='session')throw error;}
@@ -140,14 +145,14 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
  };
  if(path==='/jems/projects'&&method==='POST'){const {value,account}=await withJems((await body(request,8000)).token,jemsProjects);return reply(200,{projects:value,account});}
  if(path==='/jems/check'&&method==='POST'){
-  const data=await body(request),projet=typeof data.projet==='string'?data.projet:'';if(!projet||projet.length>120)return reply(400,{error:'Projet invalide.'});
+  const data=await body(request,maxSuite),projet=typeof data.projet==='string'?data.projet:'';if(!projet||projet.length>120)return reply(400,{error:'Projet invalide.'});
   const stale=()=>reply(409,{error:'Ce contrôle a expiré. Aucun dossier n’a été modifié. Relancez-le.'}),progress=typeof data.suite==='string'?unseal<Progress>(data.suite,'check:'+me,env):null;
   if(data.suite!==undefined&&(!progress||progress.expires<Date.now()||progress.reading.projet!==projet))return stale();
-  const {value:reading,account}=await withJems(data.token,link=>jemsReports(link,projet,today,progress?.reading||null));
+  const {value:reading,account}=await withJems(data.token,link=>jemsReports(link,projet,today,progress?.reading||null)),since=progress?.started||now;
   if(progress&&progress.account!==account)return stale();
   // Projet pas encore lu en entier : le navigateur demande la suite, rien n'est écrit d'ici là.
-  if(!jemsDone(reading))return reply(200,{suite:seal({reading,account,expires:progress?.expires||Date.now()+checkLife} satisfies Progress,'check:'+me,env),read:reading.read,total:reading.total});
-  return reply(200,{found:reading.found,partners:reading.partners,calendar:reading.found&&reading.calendar,notices:reading.notices,account,...await applyCheck(db,reading,now,me,account,data.token===undefined)});
+  if(!jemsDone(reading))return reply(200,{suite:seal({reading,account,started:since,expires:progress?.expires||Date.now()+checkLife} satisfies Progress,'check:'+me,env),read:reading.read,total:reading.total});
+  return reply(200,{found:reading.found,partners:reading.partners,calendar:reading.found&&reading.calendar,account,...await applyCheck(db,reading,since,now,me,account,data.token===undefined)});
  }
  if(path==='/jems/link'&&method==='POST'){
   const data=await body(request,4000),r=data.report as JemsReport|undefined;if(!r||typeof r.ref!=='string'||!r.ref)return reply(400,{error:'Rapport invalide.'});
@@ -165,7 +170,7 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
  }
  return reply(405,{error:'Méthode non autorisée.'});
 }
-const sessionLife=20*60*1000,checkLife=15*60*1000;
+const sessionLife=20*60*1000,checkLife=15*60*1000,/** Un projet très chargé dépasse la limite ordinaire d'une requête. */maxSuite=8000000;
 /** Sans identifiant valable, l'identifiant vient du contenu : le même fichier importé deux fois ne crée pas de doublon. */
 function importId(raw:{id?:unknown},d:Dossier):string{
  if(typeof raw.id==='string'&&/^[a-z0-9-]{1,80}$/.test(raw.id))return raw.id;
@@ -173,4 +178,4 @@ function importId(raw:{id?:unknown},d:Dossier):string{
  return 'import-'+createHash('sha256').update(JSON.stringify(source)).digest('hex').slice(0,32);
 }
 /** Les erreurs JEMS sont traduites ; ni la réponse distante ni les identifiants ne sont recopiés. */
-async function guarded<T>(run:()=>Promise<T>):Promise<T>{try{return await run();}catch(error){if(error instanceof JemsError)return fail(error.kind==='credentials'?422:502,({credentials:'JEMS a refusé cet e-mail ou ce mot de passe.',session:'La session JEMS a expiré. Relancez le contrôle.',format:'JEMS a répondu dans un format inattendu. Aucun dossier n’a été modifié.',unavailable:'JEMS ne répond pas pour le moment. Réessayez dans quelques minutes.'})[error.kind]);throw error;}}
+async function guarded<T>(run:()=>Promise<T>):Promise<T>{try{return await run();}catch(error){if(error instanceof JemsError)return fail(error.kind==='credentials'?422:502,({credentials:'JEMS a refusé cet e-mail ou ce mot de passe.',session:'La session JEMS a expiré. Relancez le contrôle.',format:'JEMS a répondu dans un format inattendu. Aucun dossier n’a été modifié.',unavailable:'JEMS ne répond pas pour le moment. Réessayez dans quelques minutes.'})[error.kind],error.kind==='credentials'?jemsLoginNeeded:undefined);throw error;}}
