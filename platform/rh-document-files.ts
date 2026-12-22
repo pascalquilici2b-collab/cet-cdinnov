@@ -407,7 +407,10 @@ function inspectCombined(workbook:ExcelTypes.Workbook,snapshot:RhSnapshot,format
 export async function inspectRhReturnWorkbook(bytes:Uint8Array,snapshot:RhSnapshot):Promise<RhReturnInspection>{
  const payments:RhImportedPayment[]=[],issues:string[]=[];const issue=(message:string)=>{if(issues.length<60&&!issues.includes(message))issues.push(message);};
  try{
-  assertSnapshot(snapshot);guardZip(bytes);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(bytes as unknown as ExcelTypes.Buffer);
+  assertSnapshot(snapshot);guardZip(bytes);const workbook=new ExcelJS.Workbook();
+  // ExcelJS keeps one module-wide timer queue. A Worker cancels pending timers with
+  // the request; left undrained, every later import or export of the isolate hangs.
+  try{await workbook.xlsx.load(bytes as unknown as ExcelTypes.Buffer);}finally{await new Promise(done=>setTimeout(done,0));}
   const format=workbook.getWorksheet(META)?.getCell('A1').value;if(format===PREVIEW_FORMAT)return {payments:[],issues:['Ce classeur est un aperçu non validé. Exportez une version RH validée pour importer le retour financier.'],complete:false};if(format===COMBINED_FORMAT||format===FINAL_FORMAT||format===MERGED_FORMAT||format===SHARED_LABEL_FORMAT)return inspectCombined(workbook,snapshot,format);
   let grids=rhGrids(snapshot);
   // Files already sent to finance retain their original presentation. Select one
