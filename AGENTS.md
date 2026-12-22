@@ -4,4 +4,4 @@
 
 Pour les tests, utiliser des données fictives et des services locaux. Ne pas envoyer d’e-mails ni créer de documents métier de production pour simuler un parcours. Distinguer les tests ciblés des anciens tests obsolètes dans les comptes rendus.
 
-Publication : lire `platform/DEPLOYMENT.md`. Le frontal de production est Cloudflare Pages `cdinnov-app` (API sur la même origine, sessions HttpOnly) ; un push GitHub seul ne publie plus l'interface de `app.cdinnov.eu`.
+Publication : lire `platform/DEPLOYMENT.md`. Le frontal de production est Cloudflare Pages `cdinnov-app` (API sur la même origine, sessions HttpOnly) ; un push sur `main` teste puis publie automatiquement `app.cdinnov.eu`. Travailler sur une autre branche tant que la version n'est pas prête.

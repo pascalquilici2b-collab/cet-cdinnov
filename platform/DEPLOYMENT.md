@@ -1,6 +1,6 @@
 # Publication de app.cdinnov.eu
 
-Depuis le 5 novembre 2026, le frontal de production est le projet Cloudflare Pages **cdinnov-app**, et non GitHub Pages. Le dépôt GitHub reste la source versionnée. Un push sur `main` ne met donc pas à jour le frontal de l'application.
+Depuis le 5 novembre 2026, le frontal de production est le projet Cloudflare Pages **cdinnov-app**, et non GitHub Pages. Le dépôt GitHub reste la source versionnée. Depuis le 22 décembre 2026, un push sur `main` publie l'application par GitHub Actions, si tous les tests passent.
 
 ## Services
 
@@ -16,6 +16,19 @@ Depuis le 5 novembre 2026, le frontal de production est le projet Cloudflare Pag
 3. Exécuter `node platform/build-frontend.mjs`. Ce script crée un dossier neuf, le manifeste `.build/frontend-manifest.json` et `.build/cdinnov-frontend.zip`. Il exclut les sources serveur, rapports et dossiers privés.
 4. Vérifier le livrable avec `node platform/frontend-artifact-test.mjs`. Pour la connexion compilée, exécuter le test navigateur d'identité avec `FRONTEND_ARTIFACT` pointant vers le dossier neuf et `SESSION_WORKER_ARTIFACT` vers `.build/entry.mjs`.
 5. Geler le code testé, faire relire puis versionner uniquement les fichiers du périmètre. Garder les modifications préexistantes non concernées.
+
+## Publication automatique
+
+`.github/workflows/publication.yml` construit et teste chaque push avec les versions verrouillées. Sur `main` seulement, `platform/release.mjs` publie ensuite, dans cet ordre :
+
+1. Contrôle des prérequis de `release-requirements.mjs` (tables, vues, liaisons, secrets) et de l'application en ligne. S'il manque quelque chose, rien n'est modifié.
+2. Remplacement du seul code du Worker `cet-data`, sans toucher aux liaisons ni aux secrets, puis contrôle.
+3. Publication de l'interface, puis comparaison des fichiers servis avec le livrable.
+4. En cas d'échec, retour automatique aux versions précédentes du Worker et de l'interface. Si le retour est incomplet, le journal l'indique et une intervention est nécessaire.
+
+Les migrations ne sont jamais automatiques : les faire relire, les appliquer avant le push sur `main`, puis ajouter leurs tables à `release-requirements.mjs`. Elles doivent rester compatibles avec la version en ligne, car un retour arrière ne défait pas une migration. Le contrôle en ligne est public et sans compte : il ne remplace pas un essai des parcours connectés. Le moteur PDF Render garde sa publication manuelle.
+
+Le secret GitHub `CLOUDFLARE_API_TOKEN` se limite à Workers Scripts (Edit), Cloudflare Pages (Edit) et D1 (Read).
 
 ## Publier
 
