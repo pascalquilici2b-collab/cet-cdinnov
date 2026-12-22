@@ -1,11 +1,15 @@
 /** Migration additive explicite ; les requêtes HTTP ne créent jamais de table. */
 export const certificationsSchema=[
- `CREATE TABLE IF NOT EXISTS cert_dossiers(id TEXT PRIMARY KEY,version INTEGER NOT NULL CHECK(version>=1),data_json TEXT NOT NULL CHECK(json_valid(data_json)),updated_at TEXT NOT NULL,updated_by TEXT NOT NULL)`,
+ // seen_* : dernier relevé sur JEMS. Tenu hors de data_json et de version, il ne crée pas de ligne d'historique et ne gêne pas une saisie ouverte.
+ `CREATE TABLE IF NOT EXISTS cert_dossiers(id TEXT PRIMARY KEY,version INTEGER NOT NULL CHECK(version>=1),data_json TEXT NOT NULL CHECK(json_valid(data_json)),updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,seen_at TEXT NOT NULL DEFAULT '',seen_by TEXT NOT NULL DEFAULT '',seen_account TEXT NOT NULL DEFAULT '')`,
  `CREATE TABLE IF NOT EXISTS cert_dossier_history(dossier_id TEXT NOT NULL,version INTEGER NOT NULL,action TEXT NOT NULL,data_json TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL)`,
  `CREATE INDEX IF NOT EXISTS cert_dossier_history_id ON cert_dossier_history(dossier_id,version)`,
- ...['INSERT','UPDATE'].map(event=>`CREATE TRIGGER IF NOT EXISTS cert_dossier_${event.toLowerCase()} AFTER ${event} ON cert_dossiers BEGIN INSERT INTO cert_dossier_history VALUES(NEW.id,NEW.version,'${event.toLowerCase()}',NEW.data_json,NEW.updated_at,NEW.updated_by); END`),
+ ...[['insert','INSERT'],['update','UPDATE OF version']].map(([name,event])=>`CREATE TRIGGER IF NOT EXISTS cert_dossier_${name} AFTER ${event} ON cert_dossiers BEGIN INSERT INTO cert_dossier_history VALUES(NEW.id,NEW.version,'${name}',NEW.data_json,NEW.updated_at,NEW.updated_by); END`),
+ // Le serveur inscrit l'auteur de la suppression dans updated_by juste avant de supprimer.
  `CREATE TRIGGER IF NOT EXISTS cert_dossier_delete AFTER DELETE ON cert_dossiers BEGIN INSERT INTO cert_dossier_history VALUES(OLD.id,OLD.version,'delete',OLD.data_json,strftime('%Y-%m-%dT%H:%M:%fZ','now'),OLD.updated_by); END`,
  `CREATE UNIQUE INDEX IF NOT EXISTS cert_dossier_jems ON cert_dossiers(json_extract(data_json,'$.jemsRef')) WHERE json_extract(data_json,'$.jemsRef')<>''`,
+ // Rapports attendus supprimés à la main : un contrôle ne les remet pas dans le suivi.
+ `CREATE TABLE IF NOT EXISTS cert_dismissed(jems_ref TEXT PRIMARY KEY,dismissed_at TEXT NOT NULL,dismissed_by TEXT NOT NULL)`,
  // Une ligne par personne. Identifiant, mot de passe et session JEMS sont chiffrés ensemble.
  `CREATE TABLE IF NOT EXISTS cert_jems_accounts(email TEXT PRIMARY KEY,sealed TEXT NOT NULL,session_sealed TEXT,session_expires INTEGER,connected_at TEXT NOT NULL,last_check_at TEXT)`
 ];

@@ -21,6 +21,9 @@ export interface JemsReport {ref:string;projet:string;client:string;numero:numbe
 const dates=['transmisLe','demandeLe','echeance','reponduLe','certifieLe','finPeriode','dateLimite'] as const;
 const limits:Record<string,number>={projet:120,client:200,rapport:80,numero:3,certificateur:200,prochaineAction:2000,note:5000,jemsRef:120,jemsVuLe:40,jemsVuPar:254,jemsCompte:254};
 export const isDate=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d\d-\d\d$/.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+const paris=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'});
+/** Jour à Paris, au format AAAA-MM-JJ. Le formateur est coûteux à créer : un seul sert à toutes les dates. */
+export const parisDay=(value:Date)=>paris.format(value);
 const bad=(message:string):never=>{throw Object.assign(new Error(message),{status:400});};
 export function validateDossier(input:unknown):Dossier {
  if(!input||typeof input!=='object'||Array.isArray(input))return bad('Dossier invalide.');
@@ -34,23 +37,29 @@ export function validateDossier(input:unknown):Dossier {
  out.pointsDemandes=(points as string[]).map(p=>p.trim()).filter(Boolean);
  const history=raw.historique??[];if(!Array.isArray(history)||history.length>500)bad('Historique invalide.');
  out.historique=(history as Record<string,unknown>[]).map(e=>{
-  const item={date:String(e?.date??''),qui:String(e?.qui??'').slice(0,200),texte:String(e?.texte??'').slice(0,4000),lien:String(e?.lien??'')};
+  const item={date:String(e?.date??''),qui:String(e?.qui??''),texte:String(e?.texte??''),lien:String(e?.lien??'')};
+  // Un texte trop long est refusé, jamais coupé sans le dire.
+  if(item.qui.length>200)bad('Nom trop long dans un échange (200 caractères au maximum).');if(item.texte.length>20000)bad('Texte trop long dans un échange (20 000 caractères au maximum).');
   return {date:/^\d{4}-\d\d-\d\d$/.test(item.date)?item.date:'',qui:item.qui,texte:item.texte,...(/^https:\/\//.test(item.lien)&&item.lien.length<2000?{lien:item.lien}:{})};
  });
  return out as unknown as Dossier;
 }
 export const normal=(value:unknown)=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const compact=(value:unknown)=>normal(value).replace(/ /g,'');
+/** Un contrôle compare les mêmes quelques noms des milliers de fois : chaque forme n'est calculée qu'une fois. */
+const once=(run:(value:string)=>string)=>{const known=new Map<string,string>();return (value:string)=>{let out=known.get(value);if(out===undefined){if(known.size>=2000)known.clear();known.set(value,out=run(value));}return out;};};
+const plain=once(normal),compact=once(value=>plain(value).replace(/ /g,''));
 export const sameProject=(a:string,b:string)=>!!compact(a)&&compact(a)===compact(b);
 /** « P3 » désigne la période 3, « R2 » ou « R.2 » le rapport numéro 2. */
 export function reportKey(label:string):{kind:'P'|'R';number:number}|null{const m=label.match(/^\s*([PR])[.\s]?(\d{1,2})\b/i);return m?{kind:m[1].toUpperCase() as 'P'|'R',number:Number(m[2])}:null;}
-const initials=(value:string)=>value.split(/[^\p{L}\p{N}]+/u).filter(w=>/^\p{Lu}/u.test(w)).map(w=>normal(w)[0]).join('');
-export function sameClient(a:string,b:string):boolean{const x=normal(a),y=normal(b);if(!x||!y)return false;return x===y||(' '+x+' ').includes(' '+y+' ')||(' '+y+' ').includes(' '+x+' ')||(compact(a).length>2&&compact(a)===initials(b))||(compact(b).length>2&&compact(b)===initials(a));}
+const initials=once(value=>value.split(/[^\p{L}\p{N}]+/u).filter(w=>/^\p{Lu}/u.test(w)).map(w=>normal(w)[0]).join(''));
+export function sameClient(a:string,b:string):boolean{const x=plain(a),y=plain(b);if(!x||!y)return false;return x===y||(' '+x+' ').includes(' '+y+' ')||(' '+y+' ').includes(' '+x+' ')||(compact(a).length>2&&compact(a)===initials(b))||(compact(b).length>2&&compact(b)===initials(a));}
+/** « projet/partenaire/ » d'une référence JEMS. */
+export const ownerOf=(ref:string)=>ref.split('/').slice(0,2).join('/')+'/';
 /** Rattache un rapport à un dossier sans jamais deviner : un doute laisse le rapport à rattacher à la main. */
 export function matchReport(report:JemsReport,dossiers:StoredDossier[]):StoredDossier|null {
  const linked=dossiers.filter(d=>d.jemsRef===report.ref);if(linked.length)return linked.length===1?linked[0]:null;
  // Le rapport attendu vient d'être créé : il prend la suite du même dossier.
- const owner=report.ref.split('/').slice(0,2).join('/')+'/P',expected=dossiers.filter(d=>d.jemsRef.startsWith(owner)&&(report.periode===null?d.numero===String(report.numero):d.jemsRef===owner+(report.ligne??report.periode)));if(expected.length===1)return expected[0];
+ const owner=ownerOf(report.ref)+'P',expected=dossiers.filter(d=>d.jemsRef.startsWith(owner)&&(report.periode===null?d.numero===String(report.numero):d.jemsRef===owner+(report.ligne??report.periode)));if(expected.length===1)return expected[0];
  const candidates=dossiers.filter(d=>{if(d.jemsRef||!sameProject(d.projet,report.projet)||!sameClient(d.client,report.client))return false;const key=reportKey(d.rapport);return !!key&&(key.kind==='P'?key.number===report.periode:key.number===report.numero);});
  return candidates.length===1?candidates[0]:null;
 }
@@ -63,6 +72,41 @@ export function matchReports(reports:JemsReport[],dossiers:StoredDossier[]):{rep
 export function applyReport(dossier:Dossier,report:JemsReport,now:string,by:string,account:string):Dossier {
  return {...dossier,rapport:report.periode&&/^\s*[PR][.\s]?\d+\s*$/i.test(dossier.rapport)?'P'+report.periode:dossier.rapport,statut:report.statut,transmisLe:report.envoyeLe||(['a_creer','brouillon'].includes(report.statut)?'':dossier.transmisLe),certifieLe:report.statut==='certifie'?report.certifieLe||dossier.certifieLe:'',numero:String(report.numero),finPeriode:report.finPeriode||dossier.finPeriode,dateLimite:report.dateLimite??dossier.dateLimite,jemsRef:report.ref,jemsVuLe:now,jemsVuPar:by,jemsCompte:account};
 }
+const seen=new Set(['jemsVuLe','jemsVuPar','jemsCompte']);
+/** Vrai si le relevé change autre chose que la date et l'auteur du dernier contrôle. */
+export const changed=(before:Dossier,after:Dossier)=>(Object.keys(after) as (keyof Dossier)[]).some(k=>!seen.has(k)&&after[k]!==before[k]);
+/** Période d'un dossier, quand elle est connue. */
+const periodOf=(d:Dossier)=>{const key=reportKey(d.rapport);return key?.kind==='P'?key.number:null;};
+export interface CheckPlan {
+ changes:{id:string;version:number;d:Dossier}[];seen:{id:string;version:number}[];inserts:Dossier[];removals:{id:string;version:number}[];proposed:JemsReport[];
+}
+/** Décide de tout ce qu'un relevé change dans le suivi, sans rien écrire. */
+export function planCheck(reading:{reports:JemsReport[];partners:{ref:string;sure:boolean}[]},dossiers:StoredDossier[],dismissed:Set<string>,now:string,by:string,account:string):CheckPlan {
+ const plan:CheckPlan={changes:[],seen:[],inserts:[],removals:[],proposed:[]},handled=new Map<string,Dossier>(),loose:JemsReport[]=[];
+ const take=(d:StoredDossier,report:JemsReport)=>{const next=applyReport(strip(d),report,now,by,account);handled.set(d.id,next);if(changed(d,next))plan.changes.push({id:d.id,version:d.version,d:next});else plan.seen.push({id:d.id,version:d.version});};
+ for(const {report,dossier} of matchReports(reading.reports,dossiers)){if(dossier)take(dossier,report);else loose.push(report);}
+ const refs=new Set(reading.reports.map(r=>r.ref)),expected=reading.reports.filter(r=>isExpected(r.ref));
+ for(const r of loose){
+  if(!isExpected(r.ref)){plan.proposed.push(r);continue;}
+  const owner=ownerOf(r.ref);
+  // Brouillon supprimé sur JEMS : son dossier redevient « à créer », avec ses notes, sur la période qui était la sienne.
+  const ghost=dossiers.find(d=>{if(d.statut!=='brouillon'||!d.jemsRef.startsWith(owner)||isExpected(d.jemsRef)||refs.has(d.jemsRef)||handled.has(d.id))return false;
+   const own=periodOf(d);return own===null?d.numero===String(r.numero):expected.find(x=>x.ref.startsWith(owner)&&x.periode!>=own)===r;});
+  if(ghost){take(ghost,r);continue;}
+  if(dismissed.has(r.ref))continue;
+  // Client déjà suivi sur ce projet : le rapport attendu entre au suivi sans demander. Sinon, il est proposé.
+  const same=dossiers.filter(d=>{const next=handled.get(d.id);return (next||d).jemsRef.startsWith(owner)||(!next&&!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));});
+  if(same.length&&same.every(d=>d.jemsRef||handled.has(d.id)))plan.inserts.push(applyReport(fresh(r,(same.find(d=>d.jemsRef)||same[0]).client),r,now,by,account));
+  else plan.proposed.push(r);
+ }
+ // Un rapport attendu que JEMS n'attend plus est retiré s'il n'a reçu aucune saisie ; l'historique le conserve.
+ const sure=reading.partners.filter(p=>p.sure).map(p=>p.ref+'/');
+ for(const d of dossiers)if(d.statut==='a_creer'&&isExpected(d.jemsRef)&&!handled.has(d.id)&&sure.some(ref=>d.jemsRef.startsWith(ref))&&!d.note&&!d.prochaineAction&&!d.demandeLe&&!d.echeance&&!d.reponduLe&&!d.certificateur&&!d.pointsDemandes.length&&!d.historique.length)plan.removals.push({id:d.id,version:d.version});
+ return plan;
+}
+/** Nouveau dossier à partir d'un rapport JEMS. */
+export const fresh=(r:JemsReport,client:string):Dossier=>validateDossier({projet:r.projet,client,rapport:r.periode?'P'+r.periode:'R'+r.numero,statut:'envoye'});
+export const strip=({id:_id,version:_v,updatedAt:_a,updatedBy:_b,...d}:StoredDossier):Dossier=>d;
 /** Référence d'un rapport attendu mais pas encore créé : projet/partenaire/P<période>. */
 export const isExpected=(ref:string)=>/^\d+\/\d+\/P\d+$/.test(ref);
 /** Un rapport à créer n'apparaît qu'une fois sa période terminée. */

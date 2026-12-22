@@ -76,7 +76,7 @@ try{
   assert.equal((await call(a,'/import','POST',{dossiers:[{...base,id:'d-1'},{projet:'x'}]})).status,400);assert.equal((await(await call(a)).json()).dossiers.length,0);
   const heavy=Array.from({length:60},()=>({date:'2026-10-02',qui:'Pôle',texte:'a'.repeat(2000)}));const big=await call(a,'/dossiers','POST',{...base,projet:'Lourd',historique:heavy});assert.equal(big.status,201);await call(a,'/dossiers/'+(await big.json()).dossier.id,'DELETE',undefined,1);
   const rows={dossiers:[{...base,id:'d-1'},{...base,id:'d-2',rapport:'P4'}]};
-  assert.deepEqual(await(await call(a,'/import','POST',rows)).json(),{added:2,skipped:0});assert.deepEqual(await(await call(b,'/import','POST',rows)).json(),{added:0,skipped:2});
+  assert.deepEqual(await(await call(a,'/import','POST',rows)).json(),{added:2,skipped:0,refused:[],check:[]});const again=await(await call(b,'/import','POST',rows)).json();assert.deepEqual([again.added,again.skipped,again.refused.map(r=>r.raison)],[0,2,['déjà dans le suivi','déjà dans le suivi']]);
  });
  await check('Contrôle impossible sans compte JEMS connecté',async()=>{assert.equal((await call(a,'/jems/check','POST',{projet:'Alpha'})).status,409);});
  const check1=(who,projet='Alpha',token)=>call(who,'/jems/check','POST',{projet,token}),account=(who,password)=>call(who,'/jems/account','PUT',{username:'usurpe@jems.invalid',password});
@@ -97,7 +97,7 @@ try{
   assert.equal((await call(a,'/jems/link','POST',{report:r.unlinked[0]})).status,201);assert.equal((await call(a,'/jems/link','POST',{report:r.unlinked[0]})).status,409);assert.equal((await call(b,'/jems/link','POST',{report:r.unlinked[0],dossierId:'d-2'})).status,409);
  });
  await check('Session JEMS expirée renouvelée seule ; état certifié repris',async()=>{
-  remote.session=50;remote.status='Certified';const r=await(await check1(a)).json();assert.equal(r.updated,2);assert.equal(r.unlinked.length,0);
+  remote.session=50;remote.status='Certified';const r=await(await check1(a)).json();assert.equal(r.updated,1,'seul le rapport certifié a changé');assert.equal(r.unlinked.length,0);
   const row=(await(await call(a)).json()).dossiers.find(x=>x.id==='d-1');assert.equal(row.certifieLe,'2026-11-05');assert.equal(row.statut,'certifie');
  });
  await check('Panne, réponse inconnue ou mot de passe changé : aucun dossier modifié',async()=>{
@@ -130,5 +130,103 @@ try{
   assert.equal((await(await call(a)).json()).dossiers.find(x=>x.id==='d-1').dateLimite,'2020-04-16','échéance déjà passée par le chef de file ignorée');
  });
  await check('Aucune écriture sur JEMS',()=>assert.deepEqual([...new Set(remote.calls.filter(c=>!c.startsWith('GET ')))],['POST /api/auth/login']));
- console.log(checks+' contrôles réussis.');
 }finally{await ctx.worker.dispose();}
+
+// Deuxième environnement : faux JEMS réglable, pour les écritures en un seul lot et les projets à nombreux partenaires.
+const J={calls:0,parallel:0,peak:0,delay:0,partners:[],reports:{},pages:{},plan:[],periods:[]};
+const jems2=async request=>{const path=new URL(request.url).pathname,partner=path.match(/byPartnerId\/(\d+)$/)?.[1];J.calls++;J.peak=Math.max(J.peak,++J.parallel);if(J.delay)await new Promise(r=>setTimeout(r,J.delay));J.parallel--;
+ if(path==='/api/auth/login')return Response.json({id:7},{headers:{'Set-Cookie':'JSESSIONID=s; Path=/'}});if(partner&&J.down===Number(partner))return new Response('panne',{status:503});
+ const value=path.endsWith('/unpaged')?[null,{id:10,acronym:'ALPHA'}]:path.endsWith('/versions')?[{version:'1',status:'CONTRACTED',createdAt:'2026-01-01'}]:path.includes('listPartners')?J.partners:path.endsWith('/reporting')?J.plan:path.endsWith('/periods')?J.periods:partner?partner in J.pages?J.pages[partner]:{content:J.reports[partner]||[]}:undefined;
+ return value===undefined?new Response('',{status:404}):Response.json(value);};
+const two=await testEnvironment({outboundService:jems2,bindings:{JEMS_CREDENTIALS_KEY:'k'.repeat(48)}});
+try{
+ const accounts={...two.accounts,[users[0]]:{...two.accounts[users[0]],role:'admin'},[pm]:{...two.accounts[users[1]],role:'collaborator'}};await two.setPortal(JSON.stringify({auth:{accounts,allowed:Object.keys(accounts)}}));
+ const [a,b]=await Promise.all([users[0],pm].map(e=>two.login(e))),raw=(who,path,method='GET',body,version)=>two.worker.dispatchFetch('https://test/api/v1/'+path,{method,headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1',Cookie:who.cookie,...(body?{'Content-Type':'application/json'}:{}),...(version?{'If-Match':String(version)}:{})},body:body&&JSON.stringify(body)});
+ // La rubrique n'est pas encore installée : réinitialiser un compte reste possible.
+ await check('Réinitialisation de compte sans les tables de la rubrique',async()=>{
+  const reset=await raw(a,'portal/accounts','POST',{email:pm,action:'reset'});assert.equal(reset.status,200);await two.setPortal(JSON.stringify({auth:{accounts,allowed:Object.keys(accounts)}}));
+ });
+ await migrateCertifications(two.db);
+ const call=(who,path='',...rest)=>raw(who,'certifications'+path,...rest),list=async()=>(await(await call(a)).json()).dossiers,rows=async sql=>(await two.db.prepare(sql).all()).results,history=async()=>(await rows('SELECT count(*) n FROM cert_dossier_history'))[0].n;
+ const reset=async()=>{for(const t of ['cert_dossiers','cert_dossier_history','cert_dismissed'])await two.db.prepare('DELETE FROM '+t).run();Object.assign(J,{partners:[{id:20,abbreviation:'Client Demo'}],reports:{},pages:{},plan:[],periods:[],delay:0,down:0});};
+ const run=async(who=a)=>{let steps=0,last={},r;do{J.calls=0;r=await call(who,'/jems/check','POST',{projet:'ALPHA',suite:last.suite});last=await r.json();steps++;assert.ok(J.calls<=30,'appels à JEMS par requête : '+J.calls);}while(r.status===200&&last.suite);return {status:r.status,steps,...last};};
+ const rep=(id,number,status,period)=>({id,reportNumber:number,status,firstSubmission:'2026-10-02T08:00:00Z',periodDetail:period?{number:period}:null}),D={projet:'ALPHA',client:'Client Demo',rapport:'P3',statut:'envoye'};
+ const calendar=(closed=[])=>{J.plan=[3,4,5].map(n=>({type:'Both',periodNumber:n,date:`202${n+1}-04-16`,linkedSubmittedProjectReportNumbers:closed.includes(n)?[1]:[]}));J.periods=[{number:3,endDate:'2020-07-31'},{number:4,endDate:'2021-01-31'},{number:5,endDate:'2099-07-31'}];};
+ for(const who of [a,b])assert.equal((await call(who,'/jems/account','PUT',{password:'fictif'})).status,200);
+ const many=n=>Array.from({length:n},(_,i)=>({...D,id:'n-'+(i+1),rapport:'P'+(i+1)}));
+
+ await check('Contrôle écrit en entier ou pas du tout',async()=>{
+  await reset();await call(a,'/import','POST',{dossiers:many(60)});J.reports[20]=many(60).map((_,i)=>rep(100+i,i+1,'Certified',i+1));
+  await two.db.prepare("CREATE TRIGGER panne BEFORE UPDATE OF version ON cert_dossiers WHEN NEW.id='n-30' BEGIN SELECT RAISE(ABORT,'panne'); END").run();
+  assert.equal((await run()).status,503);assert.ok((await list()).every(d=>d.statut==='envoye'&&d.version===1&&!d.jemsVuLe));await two.db.prepare('DROP TRIGGER panne').run();
+  const r=await run();assert.equal(r.updated,60);assert.deepEqual(r.busy,[]);assert.ok((await list()).every(d=>d.statut==='certifie'&&d.version===2));
+ });
+ await check('Dossier modifié pendant le contrôle : lui seul est laissé, et signalé',async()=>{
+  await reset();await call(a,'/import','POST',{dossiers:many(3)});J.reports[20]=many(3).map((_,i)=>rep(100+i,i+1,'Certified',i+1));
+  await two.db.prepare(`CREATE TRIGGER binome AFTER UPDATE OF version ON cert_dossiers WHEN NEW.id='n-1' BEGIN UPDATE cert_dossiers SET version=version+1,data_json=json_set(data_json,'$.note','du binôme') WHERE id='n-2'; END`).run();
+  const r=await run();await two.db.prepare('DROP TRIGGER binome').run();assert.equal(r.status,200);assert.equal(r.updated,2);assert.deepEqual(r.busy,['ALPHA, Client Demo, P2']);
+  const kept=(await list()).find(d=>d.id==='n-2');assert.deepEqual([kept.note,kept.statut,kept.jemsVuLe],['du binôme','envoye','']);assert.equal((await run()).updated,1);assert.equal((await list()).find(d=>d.id==='n-2').note,'du binôme');
+ });
+ await check('Contrôle sans changement : ni version, ni historique, ni saisie perdue',async()=>{
+  await reset();await call(a,'/dossiers','POST',D);J.reports[20]=[rep(31,2,'Submitted',3)];await run();const [open]=await list(),lines=await history();
+  const r=await run(b);assert.equal(r.updated,0);const [after]=await list();assert.equal(after.version,open.version);assert.equal(after.jemsVuPar,pm);assert.ok(after.jemsVuLe>open.jemsVuLe);assert.equal(await history(),lines);
+  const {id,version,updatedAt,updatedBy,...edit}=open,saved=await call(a,'/dossiers/'+id,'PUT',{...edit,note:'saisie longue'},version);assert.equal(saved.status,200);assert.equal((await saved.json()).dossier.jemsVuPar,pm,'le relevé récent n’est pas remplacé par celui du formulaire');
+ });
+ await check('Date d’envoi du rapport projet conservée si le calendrier est vide, illisible ou clos',async()=>{
+  await reset();await call(a,'/dossiers','POST',{...D,dateLimite:'2027-04-16'});J.reports[20]=[rep(31,2,'Submitted',3)];const kept=async why=>{assert.equal((await run()).status,200);assert.equal((await list()).find(d=>d.rapport==='P3').dateLimite,'2027-04-16',why);};
+  await kept('vide');J.plan=[null];await kept('ligne vide');J.plan={};await kept('illisible');calendar([3,4,5]);await kept('clos');calendar();await run();assert.equal((await list()).find(d=>d.rapport==='P3').dateLimite,'2024-04-16');
+ });
+ await check('Deux rapports pour un rapport attendu : rattachement possible à la main',async()=>{
+  await reset();calendar();await call(a,'/dossiers','POST',{...D,rapport:'P4',statut:'a_creer',note:'en cours'});J.reports[20]=[rep(30,1,'Certified',3)];await run();const held=(await list()).find(d=>d.note);assert.equal(held.jemsRef,'10/20/P4');
+  J.reports[20].push(rep(33,2,'Draft',4),rep(34,3,'Draft',4));const r=await run(),report=r.unlinked.find(u=>u.ref==='10/20/33');
+  assert.equal((await call(a,'/jems/link','POST',{report:{...report,ref:'10/99/33'},dossierId:held.id})).status,409,'autre partenaire');
+  assert.equal((await call(a,'/jems/link','POST',{report,dossierId:held.id})).status,200);const now=(await list()).find(d=>d.id===held.id);assert.deepEqual([now.jemsRef,now.statut,now.note],['10/20/33','brouillon','en cours']);
+  assert.equal((await call(a,'/jems/link','POST',{report:r.unlinked.find(u=>u.ref==='10/20/34'),dossierId:held.id})).status,409);
+ });
+ await check('Nombreux partenaires : lecture en plusieurs requêtes, quatre à la fois, écriture à la fin',async()=>{
+  await reset();await call(a,'/dossiers','POST',{...D,client:'Partenaire 44'});J.partners=Array.from({length:45},(_,i)=>({id:200+i,abbreviation:'Partenaire '+i}));J.reports[244]=[rep(1,1,'Certified',3)];J.delay=5;J.peak=0;
+  let r=await call(a,'/jems/check','POST',{projet:'ALPHA'}),first=await r.json();assert.deepEqual([first.read,first.total],[12,45]);assert.ok(!first.suite.includes('Partenaire')&&first.updated===undefined);
+  assert.equal((await call(b,'/jems/check','POST',{projet:'ALPHA',suite:first.suite})).status,409,'suite liée à son auteur');assert.equal((await call(a,'/jems/check','POST',{projet:'BETA',suite:first.suite})).status,409);
+  J.down=230;assert.equal((await run()).status,502);assert.equal((await list())[0].version,1,'lecture interrompue : rien n’est écrit');J.down=0;
+  r=await run();assert.equal(r.steps,4);assert.equal(r.partners.length,45);assert.equal(r.updated,1);assert.ok(J.peak<=4,'lectures simultanées : '+J.peak);
+ });
+ await check('Lectures incomplètes signalées, lignes vides ignorées',async()=>{
+  await reset();J.partners=[null,{id:20,abbreviation:'Client Demo'},{id:21,abbreviation:'Autre'}];J.pages={20:{content:[rep(1,1,'Submitted',3)],totalPages:3,totalElements:250},21:{content:[null,rep(2,1,'Draft',3)]}};
+  let r=await run();assert.equal(r.status,200);assert.equal(r.notices.length,2);assert.match(r.notices[0],/Client Demo.*les plus anciens/);assert.match(r.notices[1],/ligne vide/);J.pages={20:null};assert.equal((await run()).status,502);
+  J.pages={};J.partners=Array.from({length:201},(_,i)=>({id:300+i,abbreviation:'P'+i}));r=await run();assert.equal(r.partners.length,200);assert.match(r.notices[0],/^Partenaires non lus : 1/);
+ });
+ await check('Référence déjà utilisée : refus expliqué, rien ne disparaît',async()=>{
+  await reset();assert.equal((await call(a,'/dossiers','POST',{...D,jemsRef:'10/20/31'})).status,201);let r=await call(a,'/dossiers','POST',{...D,rapport:'P4',jemsRef:'10/20/31'});assert.equal(r.status,409);assert.match((await r.json()).error,/déjà rattaché/);
+  const other=(await(await call(a,'/dossiers','POST',{...D,rapport:'P5'})).json()).dossier;assert.equal((await call(a,'/dossiers/'+other.id,'PUT',{...D,jemsRef:'10/20/31'},1)).status,409);
+  r=await(await call(a,'/import','POST',{dossiers:[{...D,id:'x-1',jemsRef:'10/20/40'},{...D,id:'x-2',rapport:'P6',jemsRef:'10/20/40'}]})).json();assert.equal(r.added,1);assert.deepEqual(r.refused,[{dossier:'ALPHA, Client Demo, P6',raison:'son rapport JEMS est déjà rattaché à un autre dossier'}]);assert.equal((await list()).length,3);
+ });
+ await check('Import répété sans identifiant : aucun doublon, aucun texte coupé',async()=>{
+  await reset();const file={dossiers:[D,{...D,rapport:'P4'},{...D,id:'Dossier_3',rapport:'P5'}]},send=async(who,body)=>{const r=await call(who,'/import','POST',body);return {status:r.status,...await r.json()};};
+  const both=await Promise.all([send(a,file),send(b,file)]);assert.equal(both[0].added+both[1].added,3);assert.equal((await send(a,file)).added,0);assert.equal((await list()).length,3);
+  assert.equal((await send(a,{dossiers:[{...D,rapport:'P9'},{...D,rapport:'P9'}]})).refused[0].raison,'présent plusieurs fois dans le fichier');
+  const long=n=>({dossiers:[{...D,id:'long',historique:[{date:'2026-10-02',qui:'Pôle',texte:'a'.repeat(n)}]}]});assert.equal((await send(a,long(6000))).added,1);assert.equal((await list()).find(d=>d.id==='long').historique[0].texte.length,6000);
+  const refused=await send(a,{dossiers:[{...long(20001).dossiers[0],id:'trop'}]});assert.equal(refused.status,400);assert.match(refused.error,/Dossier 1 \(ALPHA\).*Texte trop long/);
+  assert.deepEqual((await send(a,{dossiers:[{...D,id:'lien',rapport:'P8',historique:[{date:'02/10/2026',qui:'Pôle',texte:'x'}]}]})).check,['ALPHA, Client Demo, P8']);
+ });
+ await check('Brouillon supprimé sur JEMS : ses notes restent sur sa période',async()=>{
+  await reset();calendar();await call(a,'/dossiers','POST',{...D,rapport:'P4',statut:'brouillon',note:'notes P4'});J.reports[20]=[rep(33,1,'Draft',4)];await run();J.reports[20]=[];await run();
+  assert.deepEqual((await list()).filter(d=>d.note).map(d=>[d.rapport,d.jemsRef,d.statut]),[['P4','10/20/P4','a_creer']]);
+ });
+ await check('Suppression : auteur exact, rapport attendu non recréé',async()=>{
+  await reset();calendar();await call(a,'/dossiers','POST',D);J.reports[20]=[rep(30,1,'Certified',3)];await run();const [p4]=(await list()).filter(d=>d.jemsRef==='10/20/P4');
+  assert.equal((await call(b,'/dossiers/'+p4.id,'DELETE',undefined,p4.version+1)).status,409);assert.deepEqual(await rows('SELECT * FROM cert_dismissed'),[]);assert.equal((await call(b,'/dossiers/'+p4.id,'DELETE',undefined,p4.version)).status,200);
+  assert.deepEqual(await rows("SELECT updated_by FROM cert_dossier_history WHERE action='delete'"),[{updated_by:pm}]);const r=await run();assert.equal(r.created,0);assert.ok(!r.unlinked.some(u=>u.ref==='10/20/P4'));assert.ok(!(await list()).some(d=>d.jemsRef==='10/20/P4'));
+  J.reports[20].push(rep(33,2,'Draft',4));assert.ok((await run()).unlinked.some(u=>u.ref==='10/20/33'),'le vrai rapport est bien proposé');
+ });
+ await check('Contrôles simultanés sans doublon',async()=>{
+  await reset();calendar();await call(a,'/dossiers','POST',D);J.reports[20]=[rep(30,1,'Certified',3)];const both=await Promise.all([run(a),run(b)]);assert.deepEqual(both.map(r=>r.status),[200,200]);assert.deepEqual((await list()).map(d=>d.jemsRef).sort(),['10/20/30','10/20/P4','10/20/P5']);
+ });
+ await check('Compte réinitialisé, retiré ou recréé : connexion JEMS effacée',async()=>{
+  const connected=async()=>(await rows('SELECT email FROM cert_jems_accounts ORDER BY email')).map(r=>r.email);assert.deepEqual(await connected(),[users[0],pm]);
+  let r=await raw(a,'portal/accounts','POST',{email:pm,action:'reset'});assert.equal(r.status,200);const {token}=await r.json();assert.deepEqual(await connected(),[users[0]]);
+  // Ligne restée malgré tout (panne au moment de la réinitialisation) : elle disparaît à la création du nouveau compte.
+  await two.db.prepare("INSERT INTO cert_jems_accounts VALUES(?,'x',NULL,NULL,'x',NULL)").bind(pm).run();r=await two.worker.dispatchFetch('https://test/api/v1/portal/enrol',{method:'POST',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json'},body:JSON.stringify({email:pm,token,salt:accounts[pm].salt,hash:accounts[pm].hash,iter:150000,name:'Repris'})});assert.equal(r.status,200);assert.deepEqual(await connected(),[users[0]]);
+  await two.db.prepare("INSERT INTO cert_jems_accounts VALUES(?,'x',NULL,NULL,'x',NULL)").bind(pm).run();assert.equal((await raw(a,'portal/accounts','POST',{email:pm,action:'remove'})).status,200);assert.deepEqual(await connected(),[users[0]]);
+ });
+ console.log(checks+' contrôles réussis.');
+}finally{await two.worker.dispose();}

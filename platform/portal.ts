@@ -15,6 +15,8 @@ const object=(v:unknown):v is Document=>!!v&&typeof v==='object'&&!Array.isArray
 const same=equalRecordValue;
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const employee=(p:Document,email:string)=>employeeDirectory(p.salaries).get(email);
+/** Un compte réinitialisé, retiré ou recréé ne garde pas la connexion JEMS de son titulaire. Sans effet, et sans erreur, si la rubrique n'est pas installée. */
+const forgetJems=async(env:Environment,email:string)=>{try{await env.BUDGETS_DB.withSession('first-primary').prepare('DELETE FROM cert_jems_accounts WHERE email=?').bind(email).run();}catch{}};
 const own=(r:Document,mat:string|undefined)=>!!mat&&r?.matricule===mat;
 const pick=(o:Document,keys:string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]));
 
@@ -175,7 +177,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     if(typeof data.salt!=='string'||!/^[a-f0-9]{32}$/.test(data.salt)||typeof data.hash!=='string'||!/^[a-f0-9]{64}$/.test(data.hash)||data.iter!==150000||typeof data.name!=='string'||data.name.length>200)fail(400,'Compte invalide.');
     p.auth.accounts[email]={salt:data.salt,hash:data.hash,iter:data.iter,sessionGeneration:randomBytes(16).toString('hex'),name:data.name.trim()||email,created:new Date().toISOString(),role:invite.role==='admin'?'admin':'collaborator',access:accountAccess(invite.access)};delete p.auth.invitations[email];
     if(!p.auth.allowed.includes(email))p.auth.allowed.push(email);
-    await writePortal(env,p,row.version,email);return reply(200,{ok:true});
+    await writePortal(env,p,row.version,email);await forgetJems(env,email);return reply(200,{ok:true});
   }
   const session=await sessionIdentity(request,portalEnvironment(env));if(!session)return reply(401,{error:'Votre connexion CDInnov a expiré. Reconnectez-vous.'});
   if(path==='/api/v1/portal'&&request.method==='GET')return reply(200,{
@@ -246,7 +248,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     if(data.action==='remove'){
       if(portalAdmin(p,email))fail(403,'Retirez les droits administrateur avant de supprimer cet accès.');
       delete p.auth.accounts[email];delete p.auth.invitations[email];p.auth.allowed=p.auth.allowed.filter((e:string)=>e!==email);
-      await writePortal(env,p,row.version,session.email);return reply(200,{ok:true});
+      await writePortal(env,p,row.version,session.email);await forgetJems(env,email);return reply(200,{ok:true});
     }
     if(!['invite','reset'].includes(data.action))fail(400,'Action invalide.');
     if(data.action==='invite'&&p.auth.accounts[email])fail(409,'Ce compte existe déjà.');
@@ -256,7 +258,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     const token=randomBytes(32).toString('base64url'),expiresAt=Date.now()+24*3600000;
     p.auth.invitations[email]={hash:digest(token),expiresAt,role:data.action==='reset'?accountRole(email,p.auth.accounts[email]):'collaborator',access:accountAccess(p.auth.accounts[email]?.access??p.auth.invitations[email]?.access)};if(data.action==='reset')delete p.auth.accounts[email];
     if(!p.auth.allowed.includes(email))p.auth.allowed.push(email);
-    await writePortal(env,p,row.version,session.email);return reply(200,{email,token,expiresAt});
+    await writePortal(env,p,row.version,session.email);if(data.action==='reset')await forgetJems(env,email);return reply(200,{email,token,expiresAt});
   }
   return reply(405,{error:'Méthode non autorisée.'});
 }
