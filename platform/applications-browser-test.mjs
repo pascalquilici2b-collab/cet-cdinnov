@@ -40,7 +40,7 @@ async function audit(page,frame,name,width){
 }
 try{
  const context=await browser.newContext({viewport:{width:1920,height:1000},locale:'fr-FR'});
- await context.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin===base)return route.continue();if(u.pathname==='/sheets/session')return route.fulfill({json:{ok:true}});if(u.pathname==='/sheets/state'){if(route.request().method()==='GET')return route.fulfill({json:{revision,state:sheetState}});assert.equal(route.request().method(),'PATCH');const body=route.request().postDataJSON();writes.push(body);sheetState=applyRecordChanges(sheetState,body.changes);revision++;return route.fulfill({json:{ok:true,revision,state:sheetState}})}return route.abort()});
+ await context.route('**/*',async route=>{const u=new URL(route.request().url());assert.equal(JSON.stringify(route.request().headers()).includes('local-fixture-only'),false);if(u.pathname==='/sheets/session')return route.fulfill({json:{ok:true,email:'qa@example.invalid'}});if(u.pathname==='/sheets/state'){if(route.request().method()==='GET')return route.fulfill({json:{revision,state:sheetState}});assert.equal(route.request().method(),'PATCH');const body=route.request().postDataJSON();writes.push(body);sheetState=applyRecordChanges(sheetState,body.changes);revision++;return route.fulfill({json:{ok:true,revision,state:sheetState}})}if(u.origin===base)return route.continue();return route.abort()});
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);await page.goto(base+'/budget-test');const frame=page.frameLocator('#budget');await frame.getByRole('button',{name:'Ouvrir le projet PROJET 1',exact:true}).waitFor();
  const budget=page.frames().find(f=>f.url().includes('/budgets-projets/'));
  for(const width of [2560,1920,1024,768,390,320])await audit(page,budget,'budgets-projets',width);
@@ -58,7 +58,7 @@ try{
  assert.ok(book.SheetNames.some(n=>JSON.stringify(XLSX.utils.sheet_to_json(book.Sheets[n],{header:1})).includes('Accompagnement de test')));
  await audit(page,budget,'budgets-export',390);await frame.getByRole('button',{name:'Fermer',exact:true}).click();
  await page.goto(base+'/feuilles/');await page.locator('.cloud-login input[type=email]').waitFor();for(const width of [1920,390,320])await audit(page,page,'smartsheet-connexion',width);
- await page.evaluate(()=>localStorage.setItem('cet_auth_session',JSON.stringify({email:'qa@example.invalid',t:Date.now(),budgets:{email:'qa@example.invalid',token:'local-fixture-only',expiresAt:Date.now()+3600000}})));
+ await page.evaluate(()=>localStorage.setItem('cet_auth_session',JSON.stringify({email:'qa@example.invalid',t:Date.now(),budgets:{email:'qa@example.invalid',sessionId:'local-fixture-only',expiresAt:Date.now()+3600000}})));
  await page.reload();await page.locator('.home-hero').waitFor();for(const width of [2560,1920,1024,768,390,320])await audit(page,page,'smartsheet-accueil',width);
  await page.evaluate(()=>location.hash='/sheet/s1');await page.locator('.sv-root').waitFor();for(const width of [1920,768,390,320])await audit(page,page,'smartsheet-feuille',width);
  await writeFile(join(out,'sheets-controls.json'),JSON.stringify(await page.getByRole('button').evaluateAll(ns=>ns.filter(n=>n.getBoundingClientRect().width).map(n=>({text:n.textContent,label:n.getAttribute('aria-label'),title:n.title}))),null,2));

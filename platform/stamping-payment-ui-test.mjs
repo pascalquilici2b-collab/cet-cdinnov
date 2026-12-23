@@ -10,7 +10,9 @@ import {migrateStamping} from './stamping-schema.mjs';
 import {users} from '../marches/test.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const {chromium}=require('playwright'),out=resolve('platform/.private/stamping-payment-20261025/qa');await mkdir(out,{recursive:true});
-const preview=await billingPreview({stamping:true});await migrateStamping(preview.ctx.db);const bucket=await preview.ctx.worker.getR2Bucket('CET_FILES');
+// Importing a PDF asks the document engine how to split it: one synthetic page, kept whole.
+const importEngine=async request=>{const {action}=JSON.parse((await request.formData()).get('payload')),result={'document-info':{pages:[{page:0,text:'Fictitious payroll document',needsOCR:false}]},'document-split':{parts:[{start:0,end:0,original:true}]}}[action];if(!result)throw Error('Unexpected engine action '+action);return Response.json({ok:true,result});};
+const preview=await billingPreview({stamping:true,outboundService:importEngine});await migrateStamping(preview.ctx.db);const bucket=await preview.ctx.worker.getR2Bucket('CET_FILES');
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[];
 try{
  const context=await browser.newContext({viewport:{width:1500,height:1000},locale:'fr-FR'});
@@ -26,9 +28,9 @@ try{
  await seed('Document-paiement.xlsx',bytes);
  await page.getByLabel('Montant Projet test',{exact:true}).fill('1200,00');await page.getByRole('button',{name:'Aperçu',exact:true}).click();
  const viewer=page.getByRole('complementary',{name:'Aperçu du document de paiement'});await viewer.getByLabel('Feuille du document de paiement').waitFor();assert.equal(await viewer.getByRole('cell',{name:'Document de paiement',exact:true}).getAttribute('colspan'),'3');
- await page.getByRole('button',{name:'Paiement · D105',exact:true}).click();await viewer.locator('[data-focused=true]').waitFor();assert.equal(await viewer.locator('[data-focused=true]').innerText(),'1,039.43');assert.match(await viewer.innerText(),/101–105/);
+ assert.equal(await page.locator('.stamp-source-cell').count(),0);await viewer.getByRole('button',{name:'Lignes suivantes',exact:true}).click();await viewer.getByRole('cell',{name:'1,039.43',exact:true}).waitFor();assert.match(await viewer.innerText(),/101–105/);
  await viewer.getByLabel('Feuille du document de paiement').selectOption('Synthèse');await viewer.getByText('Test de sélection',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Paiement · D105',exact:true}).click();await viewer.locator('[data-focused=true]').waitFor();
+ await viewer.getByLabel('Feuille du document de paiement').selectOption('Paiement');await viewer.getByRole('cell',{name:'Document de paiement',exact:true}).waitFor();
  assert.equal(await page.getByLabel('Montant Projet test',{exact:true}).inputValue(),'1200,00');
  assert.notEqual(await page.locator('.stamp-reading-identity').evaluate(e=>getComputedStyle(e).backgroundColor),await page.locator('.stamp-reading-line').evaluate(e=>getComputedStyle(e).backgroundColor));
  await page.getByText('Salaire brut chargé identifié',{exact:true}).click();await page.getByLabel('Montant identifié (EUR)',{exact:true}).waitFor();
@@ -42,7 +44,7 @@ try{
  await page.getByRole('button',{name:'Fermer l’aperçu du document de paiement'}).click();
  const pdf=new jsPDF();pdf.text('Document de paiement - page 1',20,20);pdf.addPage();pdf.text('Camille TEST - Septembre 2024 - 1039,43 EUR',20,20);const pdfBytes=Buffer.from(pdf.output('arraybuffer'));
  await seed('Document-paiement.pdf',pdfBytes,[{...group,allocations:[{...group.allocations[0],source:{sheet:'Page 2',cell:'D2',row:2}}]}]);
- await page.getByRole('button',{name:'Page 2 · D2',exact:true}).click();await viewer.getByRole('img',{name:'Page 2 du document de paiement'}).waitFor();await page.waitForFunction(()=>{const c=document.querySelector('.stamp-payment-canvas canvas');return c?.width>100&&c.parentElement.getAttribute('aria-busy')==='false';});
+ await page.getByRole('button',{name:'Aperçu',exact:true}).click();await viewer.getByRole('img',{name:'Page 1 du document de paiement'}).waitFor();await viewer.getByRole('button',{name:'Page suivante du document de paiement'}).click();await viewer.getByRole('img',{name:'Page 2 du document de paiement'}).waitFor();await page.waitForFunction(()=>{const c=document.querySelector('.stamp-payment-canvas canvas');return c?.width>100&&c.parentElement.getAttribute('aria-busy')==='false';});
  await viewer.getByRole('button',{name:'Page précédente du document de paiement'}).click();await viewer.getByRole('img',{name:'Page 1 du document de paiement'}).waitFor();const oldWidth=await viewer.locator('canvas').evaluate(c=>c.width);await viewer.getByRole('button',{name:'Agrandir l’aperçu'}).click();await page.waitForFunction(w=>document.querySelector('.stamp-payment-canvas canvas').width>w,oldWidth);await viewer.screenshot({path:out+'/payment-pdf-dark.png'});
  await page.getByLabel('Importer les PDF').setInputFiles({name:'piece-test.pdf',mimeType:'application/pdf',buffer:pdfBytes});await page.getByRole('button',{name:'piece-test.pdf',exact:true}).waitFor();
  assert.equal(await page.locator('.stamp-documents .stamp-file-icon.pdf').count(),1);
@@ -50,5 +52,5 @@ try{
  await page.getByRole('button',{name:'Supprimer le document de paiement',exact:true}).click();const paymentDialog=page.getByRole('dialog',{name:'Supprimer le document de paiement ?'});await paymentDialog.getByRole('button',{name:'Annuler',exact:true}).click();assert.equal(await page.locator('.stamp-payment-file').count(),1);
  await page.getByRole('button',{name:'Supprimer le document de paiement',exact:true}).click();await paymentDialog.getByRole('button',{name:'Supprimer le document',exact:true}).click();await paymentDialog.waitFor({state:'hidden'});await page.locator('.stamp-payment-file').waitFor({state:'detached'});assert.equal(await page.getByRole('button',{name:'piece-test.pdf',exact:true}).count(),1);assert.equal(await viewer.count(),0);assert.equal(await page.getByRole('heading',{name:'Répartition reconnue',exact:true}).count(),0);
  await page.getByRole('button',{name:'Supprimer la pièce piece-test.pdf',exact:true}).click();await pieceDialog.getByRole('button',{name:'Supprimer la pièce',exact:true}).click();await pieceDialog.waitFor({state:'hidden'});await page.getByRole('button',{name:'piece-test.pdf',exact:true}).waitFor({state:'detached'});
- assert.deepEqual(errors,[]);console.log('Payment UI: XLSX sheets/merged cells/pagination/source focus, preserved edits, PDF pages/zoom, safe CSV, light/dark/mobile, scoped deletion and cancellation passed.');
+ assert.deepEqual(errors,[]);console.log('Payment UI: XLSX sheets/merged cells/pagination, preserved edits, PDF pages/zoom, safe CSV, light/dark/mobile, scoped deletion and cancellation passed.');
 }finally{await browser.close();await preview.close();}

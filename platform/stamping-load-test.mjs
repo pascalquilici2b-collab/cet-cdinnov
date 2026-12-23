@@ -13,6 +13,9 @@ for i in range(${count}):
  for j,line in enumerate(lines):c.drawString(30,800-j*22,line)
  if i==18:
   for y in range(10,710,10):c.drawString(10,y,'ZONE OCCUPEE '*10)
+  # The compact stamp would otherwise fit around the heading.
+  for y in [*range(715,735,9),*range(812,842,9)]:c.drawString(10,y,'ZONE OCCUPEE '*10)
+  for y in range(735,812,9):c.drawString(265,y,'ZONE OCCUPEE '*5)
  c.save(); docs.append(base64.b64encode(out.getvalue()).decode());rows.extend(tab.replace(old,new).decode().split('\\n')[1:])
 print(json.dumps({'docs':docs,'csv':m['HEADER']+'\\n'+'\\n'.join(rows)}))` ]));
  const id=(await read(await ctx.send('/batches',{name:`Charge : ${count} pièces fictives`,useAI:false}),201)).id;
@@ -22,7 +25,9 @@ print(json.dumps({'docs':docs,'csv':m['HEADER']+'\\n'+'\\n'.join(rows)}))` ]));
  b=await read(await ctx.call('/batches/'+id));for(const d of b.documents)await read(await ctx.send(`/batches/${id}/documents/${d.id}/analyze`,{},d.version),202);
  const deadline=Date.now()+180000;
  do{await new Promise(r=>setTimeout(r,500));b=await read(await ctx.call('/batches/'+id));if(b.documents.every(d=>!['QUEUED','PROCESSING'].includes(d.status)))break;}while(Date.now()<deadline);
- assert.equal(b.documents.filter(d=>d.status==='NEEDS_APPROVAL').length,count-1,JSON.stringify(b.documents.map(d=>({name:d.name,status:d.status,error:d.data.error}))));
- assert.equal(b.documents.filter(d=>d.status==='REVIEW_REQUIRED').length,1);assert.equal(b.documents.find(d=>d.status==='REVIEW_REQUIRED').data.error.code,'NO_SAFE_AREA');
- assert.equal(ctx.aiCalls(),0);console.log(JSON.stringify({passed:true,pieces:count,ready:count-1,safeRefusals:1,elapsedSeconds:(Date.now()-start)/1000,nodePeakRssMiB:Math.round(process.resourceUsage().maxRSS/1024),ai:'disabled'}));
+ assert.equal(b.documents.filter(d=>d.status==='NEEDS_APPROVAL').length,count,JSON.stringify(b.documents.map(d=>({name:d.name,status:d.status,error:d.data.error}))));
+ // Without free space the stamp overlaps the least occupied area: flagged, and never final before a human review.
+ assert.deepEqual(b.documents.filter(d=>d.data.blocks.some(block=>block.overlap)).map(d=>d.name),['piece-18.pdf']);
+ for(const d of b.documents)assert.equal((await ctx.call(`/batches/${id}/documents/${d.id}/output`)).status,409);
+ assert.equal(ctx.aiCalls(),0);console.log(JSON.stringify({passed:true,pieces:count,ready:count,flaggedOverlaps:1,elapsedSeconds:(Date.now()-start)/1000,nodePeakRssMiB:Math.round(process.resourceUsage().maxRSS/1024),ai:'disabled'}));
 }finally{await ctx.worker.dispose();}

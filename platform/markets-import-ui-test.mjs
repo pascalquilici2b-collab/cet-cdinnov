@@ -16,13 +16,14 @@ const preview=await billingPreview({ai:async input=>{
  if(text.includes('Paiement sous 30 jours apres reception.'))conditions.push({category:'payment',label:'Paiement',value:'30 jours apres reception',quote:'Paiement sous 30 jours apres reception.'});
  return {response:{facts,prices,ceilings:[],periods:[],conditions,issues:[]}};
 }}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
-const headers={Authorization:'Bearer '+preview.sessions[0].token,Origin:'https://app.cdinnov.eu'};
+const headers={Cookie:preview.sessions[0].cookie,'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu'};
 try{
  const pdf=new jsPDF();pdf.text(['ACTE D ENGAGEMENT','Objet : Assistance AZUR.','Acheteur : Commune Fictive.','Reference : TEST-26.','Demarrage a notification pour une duree initiale de 24 mois.','Montant maximum global du contrat : 120 000 euros HT.'],20,30);
  const workbook=new ExcelJS.Workbook(),sheet=workbook.addWorksheet('BPU');sheet.addRow(['Prestation','Prix unitaire','Unite']);sheet.addRow(['Assistance technique',700,'HT / jour']);
  const zip=zipSync({'dossier/AE.pdf':new Uint8Array(pdf.output('arraybuffer')),'dossier/BPU.xlsx':new Uint8Array(await workbook.xlsx.writeBuffer())});
  const context=await browser.newContext({viewport:{width:1440,height:1050},locale:'fr-FR'});await context.route('**/*',route=>route.request().url().startsWith(preview.base)||route.request().url().startsWith('data:')?route.continue():route.abort());
  const page=await context.newPage();page.setDefaultTimeout(25000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const recorded=async(id,version)=>{await page.waitForFunction(()=>document.querySelector('#mkSaveState')?.textContent.trim()==='Enregistré');assert.equal((await(await preview.ctx.call('markets/'+id,{headers})).json()).market.version,version);};
  await page.goto(preview.base);await page.locator('[data-react-billing]').waitFor();await page.evaluate(()=>setView('marches'));await page.getByRole('button',{name:'Nouveau marché',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'Importer',exact:true}).count(),1);
  await page.locator('#mkImportFiles').setInputFiles({name:'marche.zip',mimeType:'application/zip',buffer:Buffer.from(zip)});
@@ -33,7 +34,7 @@ try{
  assert.equal(await page.locator('.mk-file-icon-pdf').count(),1);assert.equal(await page.locator('.mk-file-icon-xls').count(),1);
  await page.screenshot({path:out+'/pieces-light.png',fullPage:true});
  // A progressive Word import fills payment terms, preserving existing edits and rates.
- await page.locator('[data-tab=summary]').click();await page.locator('#mk-title').fill('Objet personnalise');await page.locator('[data-action=save]').click();await page.getByText(/Fiche enregistrée · version 3/).waitFor();
+ await page.locator('[data-tab=summary]').click();await page.locator('#mk-title').fill('Objet personnalise');await page.locator('[data-action=save]').click();await recorded(id,3);
  const docx=zipSync({'word/document.xml':strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Paiement sous 30 jours apres reception.</w:t></w:r></w:p></w:body></w:document>')});
  await page.locator('#mkImportFiles').setInputFiles({name:'CCAP.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:Buffer.from(docx)});await page.getByText(/1 pièce\(s\) importée\(s\).*élément\(s\) reconnus/).waitFor();
  saved=await get();assert.equal(saved.market.conditions[0].category,'payment');assert.equal(saved.market.title,'Objet personnalise');assert.equal(saved.market.prices.length,1);assert.equal(saved.documents.length,3);

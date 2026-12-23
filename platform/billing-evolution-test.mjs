@@ -34,8 +34,8 @@ assert.throws(()=>validateProjects([{...project,orders:[{...project.orders[0],do
 
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const out=process.env.PORTAL_QA;assert.ok(out,'Private PORTAL_QA required');await mkdir(out,{recursive:true});
-const preview=await billingPreview(),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
-const headers={Origin:'https://app.cdinnov.eu','Content-Type':'application/json',Authorization:'Bearer '+preview.sessions[0].token};
+const preview=await billingPreview({bindings:{BILLING_PDF_SERVICE_URL:'',BILLING_PDF_SERVICE_KEY:''}}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
+const headers={Origin:'https://app.cdinnov.eu','Content-Type':'application/json',Cookie:preview.sessions[0].cookie,'X-CDInnov-Request':'1'};
 const call=(path,method='GET',body,extra={})=>preview.ctx.worker.dispatchFetch('https://preview.test'+path,{method,headers:{...headers,...extra},...(body===undefined?{}:{body:JSON.stringify(body)})});
 let page;const errors=[];
 try{
@@ -63,11 +63,12 @@ try{
  const search=page.getByRole('searchbox',{name:'Nom, SIREN ou SIRET du client'});
  await search.fill('Collectivité');await search.press('Enter');
  await page.getByRole('button',{name:/Utiliser COLLECTIVITE DE CORSE — SIRET 20007695800012/}).click();
+ await page.waitForFunction(()=>document.querySelector('[aria-label="Client — SIRET"]')?.value);
  assert.equal(await page.getByLabel('Forme juridique',{exact:true}).inputValue(),result.details.legalForm);
  assert.equal(await page.getByLabel('Représentant légal / dirigeants',{exact:true}).inputValue(),result.details.representatives);
  assert.equal(await page.getByLabel('Client — N° de TVA',{exact:true}).inputValue(),'FR80200076958');
  await page.getByLabel('Capital social',{exact:true}).fill('10 000 EUR');
- await page.getByRole('button',{name:'Enregistrer la fiche',exact:true}).click();await page.getByText('Fiche enregistrée.',{exact:true}).first().waitFor();
+ await page.getByRole('button',{name:'Enregistrer la fiche',exact:true}).click();await page.locator('.cdi-action-success,.cdi-button-success').filter({hasText:'Fiche enregistrée'}).waitFor();
  await page.getByRole('button',{name:'Créer un devis pour ce client',exact:true}).click();
  const step=id=>page.locator('[data-step="'+id+'"]');
  assert.equal(await step('document').getAttribute('open'),'');
@@ -75,29 +76,30 @@ try{
  assert.equal(await page.getByRole('group',{name:'Émetteur'}).count(),0);
  assert.equal(await page.getByText('Mode de facturation',{exact:true}).count(),0);
  await page.getByLabel('Objet du document',{exact:true}).fill('Assistance au projet de test');
- await page.getByLabel('Valable jusqu’au',{exact:true}).fill('2026-12-31');
+ await page.getByLabel('Validité du devis (mois)',{exact:true}).fill('3');
  await step('document').getByRole('button',{name:'Valider',exact:true}).click();
  assert.equal(await step('document').getAttribute('data-complete'),'true');assert.equal(await step('document').getAttribute('open'),null);
  assert.equal(await step('buyer').getAttribute('open'),'');
  await step('buyer').getByRole('button',{name:'Valider',exact:true}).click();
- await step('lines').locator('textarea').first().fill('Assistance administrative et financière');
+ await step('lines').getByLabel('Description',{exact:true}).fill('Assistance administrative et financière');
  // Numeric fields are queried by labels to exercise keyboard/screen-reader names.
  await step('lines').getByLabel('Prix unitaire HT (€)',{exact:true}).fill('750');
  await step('lines').getByRole('button',{name:'Valider',exact:true}).click();
- await step('conditions').getByRole('button',{name:'Valider',exact:true}).click();
- await page.getByLabel('Marché ou contrat',{exact:true}).selectOption('market-evolution');
- await page.getByLabel('Projet du marché',{exact:true}).selectOption('project-a');
- await page.getByLabel('Bon de commande du projet',{exact:true}).selectOption('order-a');
+ assert.equal(await step('conditions').count(),0);
+ const choose=async(label,value)=>{await page.getByRole('combobox',{name:label,exact:true}).click();await page.locator('[role=option][data-value="'+value+'"]').click();};
+ await choose('Marché ou contrat','market-evolution');
+ await choose('Projet du marché','project-a');
+ assert.equal(await page.getByRole('combobox',{name:'Bon de commande du projet',exact:true}).count(),0,'purchase orders are linked on invoices');
  await step('references').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await page.locator('[data-step][data-complete=true]').count(),5);
+ assert.equal(await page.locator('[data-step][data-complete=true]').count(),4);
  await step('document').locator('summary').click();await page.getByLabel('Objet du document',{exact:true}).fill('Assistance au projet — corrigée');
  assert.equal(await step('document').getAttribute('data-complete'),'false');
  await step('document').getByRole('button',{name:'Valider',exact:true}).click();
  assert.equal(await page.getByLabel('Client — Raison sociale',{exact:true}).inputValue(),result.party.name);
- await page.getByRole('button',{name:'Enregistrer le brouillon',exact:true}).click();await page.getByText('Brouillon enregistré.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
  const list=await(await call('/api/v1/billing/documents?kind=quote')).json();const saved=list.documents[0];
  assert.equal(saved.data.seller.siren,'322556580');assert.equal(saved.data.iban,settings.iban);
- assert.equal(saved.data.references.projectId,'project-a');assert.equal(saved.data.references.orderReference,'BC-TEST-01');
+ assert.equal(saved.data.references.projectId,'project-a');assert.ok(!saved.data.references.orderReference);
  const clients=await(await call('/api/v1/billing/clients?q=CORSE')).json();assert.equal(clients.records[0].data.details.shareCapital,'10 000 EUR');
  const logo=page.locator('.bill-cdi-logo');await logo.evaluate(img=>img.decode());assert.ok(await logo.evaluate(img=>img.naturalWidth>0));
  await step('buyer').getByRole('button',{name:'Continuer',exact:true}).click();
@@ -108,10 +110,10 @@ try{
  }
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.bill-blue-check path').first().evaluate(e=>getComputedStyle(e).animationName),'none');
  await page.setViewportSize({width:1440,height:1100});await page.evaluate(()=>{CDITheme.set('light');setView('marches');});
- await page.locator('[data-open="market-evolution"]').click();await page.locator('[data-tab="projects"]').click();
+ await page.locator('[data-react-markets] .mk-client-row').first().click();await page.locator('.mk-card-title[data-open="market-evolution"]').click();await page.locator('[data-tab="projects"]').click();
  await page.getByRole('button',{name:'Ajouter un projet',exact:true}).click();await page.getByLabel('Nom du projet 2',{exact:true}).fill('Second projet');
  await page.locator('[data-add-order="1"]').click();await page.getByLabel('Référence commande 2-1',{exact:true}).fill('BC-TEST-02');
- await page.locator('[data-complete-project="1"]').click();await page.getByText('Fiche enregistrée · version 3',{exact:true}).waitFor();
+ await page.locator('[data-complete-project="1"]').click();await page.getByRole('button',{name:'Modifier le projet Second projet',exact:true}).waitFor();await page.locator('[data-react-markets]').getByText('Enregistré',{exact:true}).waitFor();
  const updated=(await(await call('/budgets/markets/market-evolution')).json()).market;
  assert.equal(updated.projects[1].orders[0].reference,'BC-TEST-02');assert.equal(updated.projects[0].id,'project-a');
  await page.getByRole('button',{name:'Modifier le projet Second projet',exact:true}).click();
@@ -121,7 +123,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.screenshot({path:join(out,`projects-${theme}-${width}.png`),fullPage:true});
  }
- assert.deepEqual(errors,[]);await writeFile(join(out,'verification.json'),JSON.stringify({passed:true,errors,steps:5,projects:updated.projects.length,checks:['Public legal fields','VAT ambiguity','Unpriced catalogue','Directory persistence','Project parent integrity','Old market compatibility','Accordion editing','Fixed seller/bank','Responsive themes','Reduced motion']},null,2));
+ assert.deepEqual(errors,[]);await writeFile(join(out,'verification.json'),JSON.stringify({passed:true,errors,steps:4,projects:updated.projects.length,checks:['Public legal fields','VAT ambiguity','Unpriced catalogue','Directory persistence','Project parent integrity','Old market compatibility','Accordion editing','Fixed seller/bank','Responsive themes','Reduced motion']},null,2));
  console.log('PASS: enriched clients, catalogue, project hierarchy, API persistence, collapsed steps, responsive views.');
 }catch(e){if(page){await page.screenshot({path:join(out,'failure.png'),fullPage:true});await writeFile(join(out,'failure.txt'),await page.locator('body').innerText());}throw e;}
 finally{await browser.close();await preview.close();}

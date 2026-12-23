@@ -4,16 +4,16 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {billingPreview} from './billing-preview.mjs';
 import {invoiceFixture} from './billing-payments-fixture.mjs';
-import {quoteFixture} from './billing-quote-fixture.mjs';
+import {quoteFixture,samplePDF} from './billing-quote-fixture.mjs';
 
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const out=process.env.PORTAL_QA;assert.ok(out,'Private PORTAL_QA directory required');await mkdir(out,{recursive:true});
-const preview=await billingPreview(),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
+const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const errors=[],checks=[];let page;
 try{
- const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};
+ const headers={Origin:'https://app.cdinnov.eu',Cookie:preview.sessions[0].cookie,'X-CDInnov-Request':'1','Content-Type':'application/json'};
  const invoice=invoiceFixture('Facture — parcours de saisie'),quote=quoteFixture('Devis — parcours de saisie'),invalid=invoiceFixture('Facture — correction ciblée');
- invalid.buyer.electronicScheme='';invalid.lines[0].unitPrice='';
+ invalid.buyer.electronicScheme='';invalid.buyer.postalCode='';invalid.lines[0].unitPrice='';
  const records=[];
  for(const data of [invoice,quote,invalid]){
   const id=randomUUID(),r=await preview.ctx.worker.dispatchFetch('https://preview.test/api/v1/billing/documents',{method:'POST',headers,body:JSON.stringify({id,data})});
@@ -28,7 +28,7 @@ try{
  const settle=()=>page.waitForTimeout(340);
  await page.goto(preview.base);
  for(const [index,kind] of ['invoice','quote'].entries()){
-  if(index)await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Devis',exact:true}).click();
+  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:index?'Devis':'Factures',exact:true}).click();
   await page.getByRole('button',{name:'Ouvrir '+records[index].data.title,exact:true}).click();
   await step('document').locator(':scope>summary').focus();
   for(const [key,id] of [['ArrowDown','buyer'],['ArrowUp','document'],['End','references'],['Home','document']]){
@@ -47,7 +47,8 @@ try{
    await open('document');await settle();
    checks.push('measured progressive panel height during closing');
   }
-  const ids=['document','buyer','lines','conditions','references'];
+  // Quotes carry no payment section.
+  const ids=['document','buyer','lines',...(index?[]:['conditions']),'references'],last=ids.length-1;assert.equal(await page.locator('.bill-step').count(),ids.length);
   for(const [i,id] of ids.entries()){
    assert.equal(await step(id).evaluate(el=>el.open),true);
    await step(id).getByRole('button',{name:'Valider',exact:true}).click();
@@ -55,10 +56,10 @@ try{
    assert.equal(await step(id).evaluate(el=>el.open),false);
    await focused('.bill-step[data-step="'+(ids[i+1]||id)+'"]>summary');
    await settle();
-   if(i<4)assert.equal(await step(ids[i+1]).evaluate(el=>el.open),true);
-   assert.equal(await page.locator('.bill-step[open]').count(),i<4?1:0);
+   if(i<last)assert.equal(await step(ids[i+1]).evaluate(el=>el.open),true);
+   assert.equal(await page.locator('.bill-step[open]').count(),i<last?1:0);
   }
-  assert.equal(await page.locator('.bill-step .bill-blue-check').count(),5);
+  assert.equal(await page.locator('.bill-step .bill-blue-check').count(),ids.length);
   await page.locator('.bill-step-flow').scrollIntoViewIfNeeded();
   await page.screenshot({path:out+'/'+kind+'-validated.png'});
   await open('document');
@@ -67,8 +68,8 @@ try{
   assert.equal(await step('document').getAttribute('data-complete'),'false','editing invalidates the acknowledgement');
   assert.equal(await step('buyer').getAttribute('data-complete'),'true','other acknowledgements stay valid');
   await step('document').getByRole('button',{name:'Valider',exact:true}).click();await settle();
-  await page.getByRole('button',{name:'Enregistrer le brouillon',exact:true}).click();
-  await page.getByRole('status').filter({hasText:'Brouillon enregistré.'}).waitFor();
+  await page.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
   const saved=await preview.ctx.db.prepare('SELECT data_json FROM billing_documents WHERE id=?').bind(records[index].id).first();
   const data=JSON.parse(saved.data_json);assert.equal(data.title,records[index].data.title+' modifié');
   assert.deepEqual(data.lines,records[index].data.lines,'closing sections preserves line values');
@@ -80,18 +81,20 @@ try{
    if(width!==320)await page.screenshot({path:out+'/'+kind+'-'+theme+'-'+width+'.png'});
   }
   await page.setViewportSize({width:1440,height:1050});await page.locator('.bill-back').click();
-  checks.push(kind+': five sections, focus, reopening, invalidation and persistence');
+  checks.push(kind+': '+ids.length+' sections, focus, reopening, invalidation and persistence');
  }
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();
  await page.getByRole('button',{name:'Ouvrir '+invalid.title,exact:true}).click();await open('buyer');await settle();
  await step('buyer').getByRole('button',{name:'Valider',exact:true}).click();
  assert.equal(await step('buyer').getAttribute('data-complete'),'false');assert.equal(await step('buyer').evaluate(el=>el.open),true);
- await focused('[data-billing-path="buyer.electronicScheme"]');
- await page.locator('[data-billing-path="buyer.electronicScheme"]').fill('0225');
+ await focused('[data-billing-path="buyer.postalCode"]');
+ await page.locator('[data-billing-path="buyer.postalCode"]').fill('20200');
  await step('buyer').getByRole('button',{name:'Valider',exact:true}).click();await settle();
+ // Electronic routing is completed later, in the Factur-X converter: it never blocks this step.
+ assert.equal(await step('buyer').getAttribute('data-complete'),'true');
  // A review link must reveal and focus an input inside a currently collapsed section.
  await open('document');await settle();
- await page.getByRole('button',{name:'Vérifier le document',exact:true}).click();
+ assert.equal(await page.locator('.bill-review').count(),0);await page.getByRole('button',{name:'Statut du document',exact:true}).click();await page.getByRole('menuitem',{name:'Finalisé',exact:true}).click();await page.getByRole('alert').filter({hasText:'Finalisation impossible : 1 point à compléter'}).waitFor();
  await page.locator('.bill-review').getByRole('button',{name:/Prestation 1 · Prix unitaire HT/}).click();
  await focused('[data-billing-path="lines.0.unitPrice"]');
  assert.equal(await step('lines').evaluate(el=>el.open),true);

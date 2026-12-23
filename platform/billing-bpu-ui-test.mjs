@@ -11,7 +11,7 @@ const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cac
 const preview=await billingPreview({outboundService:async()=>new Response(samplePDF(),{headers:{'Content-Type':'application/pdf'}})}),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 const out='platform/.private/bpu-catalogue-20261023';await mkdir(out,{recursive:true});
 try{
- const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};
+ const headers={Origin:'https://app.cdinnov.eu',Cookie:preview.sessions[0].cookie,'X-CDInnov-Request':'1','Content-Type':'application/json'};
  const call=(path,method='GET',body)=>preview.ctx.worker.dispatchFetch('https://test/api/v1/billing'+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
  const marketId=randomUUID(),otherId=randomUUID(),prices=bpuPrices();
  for(const [id,reference,rates] of [[marketId,'BPU-2026',prices],[otherId,'AUTRE-MARCHE',[{...prices[0],label:'Tarif autre marché',amountMinor:120000,vatRate:5.5},{...prices[0],id:'no-price',label:'Mission sur mesure',amountMinor:null,vatRate:20}] ]]){
@@ -38,11 +38,11 @@ try{
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:out+'/catalogue-mobile.png'});assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.setViewportSize({width:1500,height:1080});
  await dialog.getByLabel('Rechercher une prestation',{exact:true}).fill('corse senior');assert.equal(await bpu.getByRole('button',{name:/Choisir le tarif/}).count(),1);
  await bpu.getByRole('button',{name:/Choisir le tarif/}).click();const lines=page.locator('[data-step=lines]');assert.equal(await lines.getByLabel('Description',{exact:true}).inputValue(),prices[0].label);assert.equal(await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'720.00');assert.equal(await lines.getByLabel('Taux TVA (%)',{exact:true}).inputValue(),'20');
- assert.deepEqual(await lines.getByLabel('Unité',{exact:true}).locator('option').allTextContents(),['jour','heure','unité']);await lines.getByLabel('Quantité',{exact:true}).fill('2.5');
+ assert.deepEqual(await lines.getByLabel('Unité',{exact:true}).locator('option').allTextContents(),['jour','heure','unité','Forfait']);await lines.getByLabel('Quantité',{exact:true}).fill('2.5');
  await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
  const saved=await(await call('/documents/'+quoteId)).json();assert.equal(saved.totals.grossMinor,'216000');assert.equal(saved.data.references.marketId,marketId);
  // Switching the market refreshes the priority group; edits to the line remain manual.
- await page.locator('[data-step=document]>summary').click();await page.getByRole('combobox',{name:'Marché lié',exact:true}).click();await page.getByRole('option').filter({hasText:'AUTRE-MARCHE'}).click();await page.locator('[data-step=lines]>summary').click();await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();
+ await page.locator('[data-step=references]>summary').click();await page.getByRole('combobox',{name:'Marché ou contrat',exact:true}).click();await page.getByRole('option').filter({hasText:'AUTRE-MARCHE'}).click();await page.locator('[data-step=lines]>summary').click();await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();
  assert.equal(await bpu.getByRole('button',{name:/Choisir le tarif/}).count(),2);await bpu.getByRole('button',{name:/Tarif autre marché/}).click();assert.equal(await lines.getByLabel('Taux TVA (%)',{exact:true}).nth(1).inputValue(),'5.5');
  // A line with no price remains selectable and manually editable.
  await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();await bpu.getByRole('button',{name:'Choisir le tarif Mission sur mesure · Sénior · Corse',exact:true}).click();assert.equal(await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).nth(2).inputValue(),'');await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).nth(2).fill('450');
