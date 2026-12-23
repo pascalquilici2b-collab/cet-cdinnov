@@ -874,8 +874,8 @@ body.authed .auth-gate{display:none}
 </style>
 <link rel="stylesheet" href="platform/design-system.css">
 <link rel="preload" href="design/brand/fonts/BarlowSemiCondensed-SemiBold-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="design/portal.css?v=session-20261215">
-<link rel="stylesheet" href="design/apple.css?v=stamping-allocation-20261025">
+<link rel="stylesheet" href="design/portal.css?v=tableau-20261223">
+<link rel="stylesheet" href="design/apple.css?v=tableau-20261223">
 <link rel="stylesheet" href="design/interface-refresh.css?v=stamping-allocation-20261025">
 <link rel="stylesheet" href="design/interactions.css?v=stamping-allocation-20261025">
 <link rel="stylesheet" href="design/rh-navigation.css?v=rh-workspace-20261106">
@@ -4466,7 +4466,7 @@ function agendaNotificationHTML(t){
   }
   var moneyDescription = (n) => n === null ? "un montant inconnu" : (n / 100).toFixed(2) + " \u20AC HT";
 
-  // ../tests-pnpm/node_modules/fflate/esm/browser.js
+  // node_modules/fflate/esm/browser.js
   var u8 = Uint8Array;
   var u16 = Uint16Array;
   var i32 = Int32Array;
@@ -6784,8 +6784,8 @@ function renderDashboard(){
   const user=AUTH_USER,epoch=++dashboardEpoch;
   $('#content').innerHTML='<div id="dashboardRoot">'+loadingScreenMarkup('Chargement du tableau de bord…')+'</div>';
   const element=$('#dashboardRoot');
-  if(!document.getElementById('dashboardStyle')){const css=document.createElement('link');css.id='dashboardStyle';css.rel='stylesheet';css.href='platform/dashboard.css?v=actions-20261213';document.head.append(css);}
-  dashboardModule ||= import('./platform/dashboard.js?v=actions-20261213').catch(error=>{dashboardModule=null;throw error;});
+  if(!document.getElementById('dashboardStyle')){const css=document.createElement('link');css.id='dashboardStyle';css.rel='stylesheet';css.href='platform/dashboard.css?v=tableau-20261223';document.head.append(css);}
+  dashboardModule ||= import('./platform/dashboard.js?v=tableau-20261223').catch(error=>{dashboardModule=null;throw error;});
   dashboardModule.then(module=>{
     if(epoch!==dashboardEpoch||AUTH_USER!==user||currentView!=='dashboard'||!element.isConnected)return;
     dashboardDispose=module.mountDashboard(element,{
@@ -6802,7 +6802,8 @@ function renderDashboard(){
       open:async action=>{
         if(AUTH_USER!==user||currentView!=='dashboard')return;
         if(action.kind==='agenda'){
-          Object.assign(agendaState,{panel:'calendar',person:action.memberId?salEmail(action.memberId)||action.memberId.replace(/^email:/,''):'',type:'',kind:'',day:action.date||ymd(new Date()),month:new Date((action.date||ymd(new Date())).slice(0,7)+'-01T12:00:00')});
+          const employee=action.memberId&&state.salaries.find(s=>String(s.matricule)===action.memberId);
+          Object.assign(agendaState,{panel:'calendar',person:employee?agendaEmployeeEmail(employee):(action.memberId||'').replace(/^email:/,''),type:'',kind:'',day:action.date||ymd(new Date()),month:new Date((action.date||ymd(new Date())).slice(0,7)+'-01T12:00:00')});
           setView('agenda');return;
         }
         if(action.kind==='pending'){

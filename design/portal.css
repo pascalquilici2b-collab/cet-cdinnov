@@ -25,7 +25,7 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
 #pageTitle .cdi-beta{font-family:var(--font-sans);letter-spacing:0}
 #pageSub{color:var(--muted)}
 #pageSub:empty{display:none}
-.card,.stat,.cp-card,.content .db-panel,.content .db-stat,.content .mk-card,.modal{border-radius:var(--radius-field);box-shadow:none;border-color:var(--line)}
+.card,.stat,.cp-card,.content .mk-card,.modal{border-radius:var(--radius-field);box-shadow:none;border-color:var(--line)}
 .card-head,.modal-head{background:var(--surface)}
 .btn,.btn-sm,.icon-btn,.pg-btn,.menu-btn,.billing-nav{border-radius:var(--radius-button);box-shadow:none}
 .btn{font-weight:650}.inp,.mk-root input,.mk-root select,.mk-root textarea{border-radius:var(--radius-field);border-color:var(--field-border)}
@@ -33,17 +33,10 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
 .billing-nav{border-bottom:1px solid var(--line);background:transparent;padding:0;gap:3px}
 .billing-nav .btn{color:var(--muted);border-bottom:2px solid transparent}
 .billing-nav [aria-current=page]{box-shadow:none;background:var(--surface);border-bottom-color:var(--cyan);color:var(--ink)}
-.content .cdi-dashboard{--db-ink:var(--ink);--db-muted:var(--muted);--db-line:var(--line)}
-.content .db-panel,.content .db-stat{background:var(--surface)}
-.content .db-intro h2{font-weight:480;letter-spacing:-.045em}
 .content .ag-heading h2{font-weight:480;letter-spacing:-.045em}
 .content .agenda-toolbar .inp,.content .agenda-segment{border-radius:var(--radius-field)}
-.content .db-file-icon{border-radius:var(--radius-field);background:var(--paper-tint);color:var(--cyan)}
 .cdi-icon{display:inline-block;width:18px;height:18px;min-width:18px;flex:0 0 18px;stroke-width:1.5;vertical-align:middle;fill:none}
 .cdi-icon-wrap{display:inline-flex;width:18px;height:18px;flex:0 0 18px;align-items:center;justify-content:center;vertical-align:middle}
-.db-update .db-button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
-.content .db-metric{border-radius:var(--radius-field);box-shadow:none;background:var(--surface);border-color:var(--line)}
-.content .db-heading h2{font-weight:480;letter-spacing:-.045em}
 :is(.btn,.btn-sm,.icon-btn,.pg-btn,.menu-btn,.sync-pill,.stat-ico,.help-banner,.auth-icon,.empty-ico)>svg{width:18px;height:18px;flex:0 0 18px;stroke-width:1.5;vertical-align:middle}
 .stat-ico>svg,.empty-ico>svg{width:24px;height:24px;flex-basis:24px}
 .icon-btn{font-size:16px}

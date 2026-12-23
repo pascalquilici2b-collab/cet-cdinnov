@@ -49,6 +49,10 @@ try{
  await ui.equal(()=>page.locator('.db-person-row').count(),3);await ui.equal(()=>page.locator('.db-request').count(),1);
  await ui.equal(()=>page.locator('.db-person-row').nth(1).locator('.db-event.is-pending').count(),1);
  await ui.equal(()=>page.locator('.db-invoice .db-document').count(),2);await ui.equal(()=>page.locator('.db-expense .db-document').count(),2);
+ // Today's column names the people behind each server count.
+ await ui.equal(()=>page.locator('.db-today .is-trip .db-away').count(),2);await ui.equal(()=>page.locator('#db-trip-title b').innerText(),'2');
+ await ui.match(()=>page.locator('.db-today .is-trip').innerText(),/Alex Consultant[\s\S]*Comité de pilotage, Bastia, jusqu’au/);
+ await ui.equal(async()=>Number(await page.locator('#db-leave-title b').innerText()),await page.locator('.db-today .is-leave .db-away').count());
  await ui.until(async()=>{const badges=await page.locator('.cdi-application>.cdi-beta').evaluateAll(nodes=>nodes.map(n=>({right:n.getBoundingClientRect().right,text:n.textContent})));
  assert.equal(badges.length,3);assert.ok(badges.every(b=>b.text==='Bêta'&&Math.abs(b.right-badges[0].right)<1));});
  await ui.equal(async()=>new Set(await page.locator('.cdi-application svg').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).stroke))).size,3);
@@ -75,13 +79,15 @@ try{
  const firstRequests=requests.filter(r=>r.path==='/api/v1/dashboard').length;await page.evaluate(()=>render());
  assert.equal(requests.filter(r=>r.path==='/api/v1/dashboard').length,firstRequests,'Generic repaint must not trigger a summary refetch');
  for(const width of [390,320]){
-  await page.setViewportSize({width,height:844});await ui.ok(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page overflow '+width);
+  await page.setViewportSize({width,height:844});await ui.ok(()=>page.locator('.db-segmented').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'Planning filters fit '+width);await ui.ok(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page overflow '+width);
   await page.waitForFunction(()=>document.querySelector('.sidebar').getBoundingClientRect().right<=1);
   if(width===390)await page.screenshot({path:join(out,'tableau-de-bord-mobile.png'),fullPage:true});
  }
  await page.setViewportSize({width:1440,height:1100});
  await page.getByRole('button',{name:'Semaine suivante',exact:true}).click();
  await page.getByRole('button',{name:'Actualiser',exact:true}).waitFor();
+ // Browsing to another week keeps today's names, which that week's response does not carry.
+ await ui.equal(()=>page.locator('.db-timeline .is-today').count(),0);await ui.equal(()=>page.locator('.db-today .is-trip .db-away').count(),2);
  await page.getByRole('button',{name:'Aujourd’hui',exact:true}).click();
  await page.getByRole('button',{name:'Actualiser',exact:true}).waitFor();
  await page.locator('.db-invoice .db-document').first().click();

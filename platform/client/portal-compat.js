@@ -424,8 +424,8 @@ function renderDashboard(){
   const user=AUTH_USER,epoch=++dashboardEpoch;
   $('#content').innerHTML='<div id="dashboardRoot">'+loadingScreenMarkup('Chargement du tableau de bord…')+'</div>';
   const element=$('#dashboardRoot');
-  if(!document.getElementById('dashboardStyle')){const css=document.createElement('link');css.id='dashboardStyle';css.rel='stylesheet';css.href='platform/dashboard.css?v=actions-20261213';document.head.append(css);}
-  dashboardModule ||= import('./platform/dashboard.js?v=actions-20261213').catch(error=>{dashboardModule=null;throw error;});
+  if(!document.getElementById('dashboardStyle')){const css=document.createElement('link');css.id='dashboardStyle';css.rel='stylesheet';css.href='platform/dashboard.css?v=tableau-20261223';document.head.append(css);}
+  dashboardModule ||= import('./platform/dashboard.js?v=tableau-20261223').catch(error=>{dashboardModule=null;throw error;});
   dashboardModule.then(module=>{
     if(epoch!==dashboardEpoch||AUTH_USER!==user||currentView!=='dashboard'||!element.isConnected)return;
     dashboardDispose=module.mountDashboard(element,{
@@ -442,7 +442,8 @@ function renderDashboard(){
       open:async action=>{
         if(AUTH_USER!==user||currentView!=='dashboard')return;
         if(action.kind==='agenda'){
-          Object.assign(agendaState,{panel:'calendar',person:action.memberId?salEmail(action.memberId)||action.memberId.replace(/^email:/,''):'',type:'',kind:'',day:action.date||ymd(new Date()),month:new Date((action.date||ymd(new Date())).slice(0,7)+'-01T12:00:00')});
+          const employee=action.memberId&&state.salaries.find(s=>String(s.matricule)===action.memberId);
+          Object.assign(agendaState,{panel:'calendar',person:employee?agendaEmployeeEmail(employee):(action.memberId||'').replace(/^email:/,''),type:'',kind:'',day:action.date||ymd(new Date()),month:new Date((action.date||ymd(new Date())).slice(0,7)+'-01T12:00:00')});
           setView('agenda');return;
         }
         if(action.kind==='pending'){
