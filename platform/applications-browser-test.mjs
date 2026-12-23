@@ -67,9 +67,8 @@ try{
  await page.locator('[data-grid-cell][data-row-id="r1"][data-column-id="task"]').dblclick();
  // L'éditeur prend le focus une image après son ouverture : écrire avant le refermerait.
  await ui.ok(()=>page.locator('.sv-cell-editor').evaluate(e=>e===document.activeElement),'cell editor focused');
- const stored=page.waitForResponse(r=>r.url().endsWith('/sheets/state')&&r.request().method()!=='GET');
- await page.locator('.sv-cell-editor').fill('Rapport vérifié localement');await page.locator('.sv-cell-editor').press('Enter');await stored;
- assert.ok(writes.length);assert.equal(sheetState.sheets[0].rows[0].cells.task,'Rapport vérifié localement');
+ await page.locator('.sv-cell-editor').fill('Rapport vérifié localement');await page.locator('.sv-cell-editor').press('Enter');
+ await ui.equal(()=>sheetState.sheets[0].rows[0].cells.task,'Rapport vérifié localement');assert.ok(writes.length);
  assert.deepEqual(sheetState.sheets[0].rows[0].cells,{...fixture.sheets[0].rows[0].cells,task:'Rapport vérifié localement'});
  assert.deepEqual(sheetState.sheets[0].columns,fixture.sheets[0].columns);
  await page.reload();await page.locator('.sv-cell-text').filter({hasText:'Rapport vérifié localement'}).waitFor();
@@ -78,19 +77,19 @@ try{
    for(const width of [1920,390,320])await audit(page,page,'smartsheet-'+view.toLowerCase(),width);
  }
  await page.setViewportSize({width:1920,height:1000});
- const saved=action=>Promise.all([page.waitForResponse(r=>r.url().endsWith('/sheets/state')&&r.request().method()==='PATCH'),action()]);
+ // Un changement d'affichage est aussi enregistré : seul l'état reçu dit que l'action voulue l'est.
  await page.getByRole('button',{name:'Formulaires',exact:true}).click();
- await saved(()=>page.getByRole('button',{name:'Créer un formulaire',exact:true}).first().click());
- assert.equal(sheetState.sheets[0].forms.length,1);
+ await page.getByRole('button',{name:'Créer un formulaire',exact:true}).first().click();
+ await ui.equal(()=>sheetState.sheets[0].forms.length,1);
  for(const width of [1920,390,320])await audit(page,page,'smartsheet-editeur-formulaire',width);
  await page.getByRole('button',{name:'Ouvrir pour remplir',exact:true}).click();
  await page.getByRole('button',{name:'Envoyer',exact:true}).click();await page.getByText('Ce champ est obligatoire.',{exact:true}).waitFor();
  assert.equal(sheetState.sheets[0].rows.length,1);
  await page.locator('.iv-public-form').getByLabel('Tâche').fill('Réponse issue du formulaire');
  await page.locator('.iv-public-form').getByLabel('Statut',{exact:true}).selectOption('En cours');
- await saved(()=>page.getByRole('button',{name:'Envoyer',exact:true}).click());
+ await page.getByRole('button',{name:'Envoyer',exact:true}).click();
  await page.getByRole('heading',{name:'Réponse enregistrée',exact:true}).waitFor();
- assert.equal(sheetState.sheets[0].rows.length,2);assert.equal(sheetState.sheets[0].rows[1].cells.task,'Réponse issue du formulaire');
+ await ui.equal(()=>sheetState.sheets[0].rows.length,2);assert.equal(sheetState.sheets[0].rows[1].cells.task,'Réponse issue du formulaire');
  for(const width of [1920,390])await audit(page,page,'smartsheet-reponse-formulaire',width);
  await page.getByRole('button',{name:'Revenir à la feuille',exact:true}).click();
  await page.getByRole('button',{name:'Fermer l’éditeur de formulaires',exact:true}).click();
@@ -100,16 +99,16 @@ try{
  for(const width of [1920,390])await audit(page,page,'smartsheet-sauvegarde',width);
  const readDownload=async download=>{const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);return Buffer.concat(chunks).toString('utf8')};
  let downloaded=page.waitForEvent('download');await page.getByRole('button',{name:/Exporter une sauvegarde complète/}).click();const backup=JSON.parse(await readDownload(await downloaded));
- assert.deepEqual(backup.sheets,sheetState.sheets);assert.deepEqual(backup.dashboards,sheetState.dashboards);assert.deepEqual(backup.customMetadata,fixture.customMetadata);
+ await ui.deepEqual(()=>sheetState.sheets,backup.sheets);await ui.deepEqual(()=>sheetState.dashboards,backup.dashboards);assert.deepEqual(backup.customMetadata,fixture.customMetadata);
  const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:/Importer une feuille CSV/}).click();
- await saved(async()=>{await(await chooser).setFiles({name:'Import de vérification.csv',mimeType:'text/csv',buffer:Buffer.from('Tâche;Budget;Début\nLigne importée;1900;19/10/2026')})});
- await page.locator('.document-name').waitFor();assert.equal(sheetState.sheets.length,2);const imported=sheetState.sheets.find(s=>s.id!=='s1');assert.equal(imported.rows[0].cells.budget,1900);assert.equal(imported.rows[0].cells.start,'2026-10-19');
+ await(await chooser).setFiles({name:'Import de vérification.csv',mimeType:'text/csv',buffer:Buffer.from('Tâche;Budget;Début\nLigne importée;1900;19/10/2026')});
+ await page.locator('.document-name').waitFor();await ui.equal(()=>sheetState.sheets.length,2);const imported=sheetState.sheets.find(s=>s.id!=='s1');assert.equal(imported.rows[0].cells.budget,1900);assert.equal(imported.rows[0].cells.start,'2026-10-19');
  await page.setViewportSize({width:1920,height:1000});await page.getByRole('button',{name:'Menu Fichier',exact:true}).click();
  downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'Exporter au format CSV',exact:true}).click();assert.match(await readDownload(await downloaded),/Ligne importée/);
  await page.getByTitle('Compte et sauvegardes',{exact:true}).click();
  const restoreChooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:/Restaurer une sauvegarde/}).click();await(await restoreChooser).setFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
- await saved(()=>page.getByRole('button',{name:'Sauvegarder puis restaurer',exact:true}).click());
- await page.locator('.home-hero').waitFor();assert.deepEqual(sheetState.sheets,backup.sheets);assert.deepEqual(sheetState.dashboards,backup.dashboards);
+ await page.getByRole('button',{name:'Sauvegarder puis restaurer',exact:true}).click();
+ await page.locator('.home-hero').waitFor();await ui.deepEqual(()=>sheetState.sheets,backup.sheets);await ui.deepEqual(()=>sheetState.dashboards,backup.dashboards);
  await page.setViewportSize({width:390,height:1000});await page.locator('.cdi-app-home').click();await page.locator('.home-hero').waitFor();assert.ok(page.url().endsWith('#/home'));
  await page.locator('[data-theme-toggle]').click();await ui.equal(()=>page.locator('html').getAttribute('data-theme'),'dark');
  await page.reload();await page.locator('.home-hero').waitFor();await ui.equal(()=>page.locator('html').getAttribute('data-theme'),'dark');
