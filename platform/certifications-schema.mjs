@@ -10,6 +10,8 @@ export const certificationsSchema=[
  `CREATE UNIQUE INDEX IF NOT EXISTS cert_dossier_jems ON cert_dossiers(json_extract(data_json,'$.jemsRef')) WHERE json_extract(data_json,'$.jemsRef')<>''`,
  // Rapports attendus supprimés à la main : un contrôle ne les remet pas dans le suivi.
  `CREATE TABLE IF NOT EXISTS cert_dismissed(jems_ref TEXT PRIMARY KEY,dismissed_at TEXT NOT NULL,dismissed_by TEXT NOT NULL)`,
+ // Partenaires JEMS que l'équipe a choisi de suivre (1) ou de masquer (0). Sans ligne, la base clients et les affaires décident.
+ `CREATE TABLE IF NOT EXISTS cert_partners(owner TEXT PRIMARY KEY,followed INTEGER NOT NULL CHECK(followed IN (0,1)),decided_at TEXT NOT NULL,decided_by TEXT NOT NULL)`,
  // Corbeille des réinitialisations : lignes retirées, recopiées telles quelles. version 0 : référence de cert_dismissed.
  `CREATE TABLE IF NOT EXISTS cert_trash(reset_id TEXT NOT NULL,reset_at TEXT NOT NULL,reset_by TEXT NOT NULL,label TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,data_json TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,seen_at TEXT NOT NULL,seen_by TEXT NOT NULL,seen_account TEXT NOT NULL,PRIMARY KEY(reset_id,id))`,
  // Une ligne par personne. Identifiant, mot de passe et session JEMS sont chiffrés ensemble.

@@ -116,6 +116,8 @@ export function withoutOlder<R extends {reports:JemsReport[];partners:{ref:strin
  const older=(ref:string)=>newer.has(ref+'/');
  return {reading:{...reading,reports:reading.reports.filter(r=>!newer.has(ownerOf(r.ref))),partners:reading.partners.filter(p=>!older(p.ref))},kept:reading.partners.filter(p=>older(p.ref)).map(p=>p.client)};
 }
+/** L'équipe a écrit quelque chose dans ce dossier. */
+export const typedIn=(d:Dossier):boolean=>!!(d.note||d.prochaineAction||d.certificateur||d.demandeLe||d.echeance||d.reponduLe||d.pointsDemandes.length||d.historique.length);
 /** Décide de tout ce qu'un relevé change dans le suivi, sans rien écrire. */
 export function planCheck(reading:{reports:JemsReport[];partners:{ref:string;sure:boolean}[]},dossiers:StoredDossier[],dismissed:Set<string>,now:string,by:string,account:string):CheckPlan {
  const plan:CheckPlan={changes:[],seen:[],inserts:[],removals:[],proposed:[]},handled=new Map<string,Dossier>(),loose:JemsReport[]=[];

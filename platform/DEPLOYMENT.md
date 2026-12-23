@@ -38,6 +38,8 @@ Second site JEMS, Euro-MED (23 décembre 2026) : créer la table `cert_jems_acco
 
 Réinitialisation du suivi (23 décembre 2026) : créer la table `cert_trash` (même batch additif) avant de publier le Worker. Elle garde les dossiers retirés jusqu'à leur restauration ; ne pas la purger.
 
+Partenaires suivis (23 décembre 2026) : créer la table `cert_partners` (même batch additif) avant de publier le Worker. Elle garde les choix manuels « suivre » ou « masquer » ; sans choix, `certifications-clients.ts` rapproche les partenaires JEMS de la base clients, des codes d'affaires, des factures et des marchés. Aucun dossier n'est supprimé.
+
 Pour les avoirs du 15 décembre 2026, appliquer `billingCreditSchema` de `billing-credit-schema.mjs` dans un seul batch transactionnel sur `BUDGETS_DB` après les migrations précédentes et avant de publier le Worker. Vérifier auparavant la vue `billing_order_allocations` et la garde historique. Le batch remplace la vue, crée les index et protections puis retire en dernier la garde générale `billing_credit_unavailable_guard`. Vérifier les déclencheurs, les totaux des allocations et les compteurs avant et après. Aucun document métier ne doit être créé pour la vérification. Publier l’interface après le Worker. Le convertisseur Factur-X embarqué est reconstruit depuis le script statique du moteur. Le service PDF existant prend déjà en charge le type 381.
 
 Pour une reprise, conserver les protections et les réservations déjà émises. Si des avoirs ont été créés, une ancienne API qui les ignorerait fausserait les soldes. Ne revenir à l’ancienne vue et à la garde globale qu’en l’absence de tout avoir, avec la version précédente du Worker et le frontal correspondant.

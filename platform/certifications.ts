@@ -4,8 +4,9 @@ import type {Database,Environment,Reply,Statement} from './contracts';
 import {sessionIdentity} from './identity';
 import {boundedBody} from './portal';
 import {certificationTeam,inCertificationTeam} from './certification-access';
-import {applyReport,complete,fresh,isExpected,normal,ownerOf,parisDay,planCheck,recover,sameDossier,sameProject,sameReport,sites,strip,validateDossier,withoutOlder} from './certifications-domain';
+import {applyReport,complete,fresh,isExpected,normal,ownerOf,parisDay,planCheck,recover,sameClient,sameDossier,sameProject,sameReport,sites,strip,typedIn,validateDossier,withoutOlder} from './certifications-domain';
 import type {Dossier,JemsReport,Site,StoredDossier} from './certifications-domain';
+import {foundIn,partnersOf} from './certifications-clients';
 import {jemsDone,jemsLogin,jemsProjects,jemsReports,JemsError} from './certifications-jems';
 import type {JemsLink,JemsReading} from './certifications-jems';
 
@@ -48,13 +49,19 @@ const write=async(db:Database,statements:Statement[])=>await db.batch(statements
 const taken=(error:unknown)=>/UNIQUE/.test(String(error));
 const label=(d:Dossier)=>[d.projet,d.client,d.rapport].filter(Boolean).join(', ');
 
+/** Chef de file, le compte lit aussi les rapports de partenaires qui ne sont pas clients : ils ne sont ni ajoutés ni proposés. Ceux déjà suivis restent à jour. */
+async function clientsOnly(db:Database,reading:JemsReading,dossiers:StoredDossier[]){
+ const states=await partnersOf(db,[...foundIn(dossiers.filter(d=>sameProject(d.projet,reading.projet)),typedIn),...reading.partners.map(p=>({ref:p.ref+'/',projet:reading.projet,client:p.client}))]),masked=new Set(states.filter(p=>p.etat==='masque').map(p=>p.owner)),linked=new Set(dossiers.map(d=>d.jemsRef));
+ const wanted=(r:JemsReport)=>!masked.has(ownerOf(r.ref))||linked.has(r.ref)||dossiers.some(d=>!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));
+ return {reading:{...reading,reports:reading.reports.filter(wanted),partners:reading.partners.filter(p=>!masked.has(p.ref+'/'))},aside:states.filter(p=>p.etat==='masque'&&reading.partners.some(x=>x.ref+'/'===p.owner)).map(({owner,client})=>({owner,client}))};
+}
 /** Enregistre un relevé complet en une transaction. Un dossier modifié par le binôme depuis la lecture du suivi
  * garde sa version et figure dans `busy` ; les autres sont à jour. Si une référence JEMS vient d'être prise, tout est
  * annulé puis recalculé une fois sur le suivi actuel. `since` : début de la lecture, inscrit comme date du relevé. */
 async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:Site|null){
  for(let retry=false;;retry=true){
   const [rows,hidden]=await write(db,[db.prepare('SELECT * FROM cert_dossiers'),db.prepare('SELECT jems_ref FROM cert_dismissed')]);
-  const dossiers=(rows.results as unknown as Row[]).map(stored),{reading,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
+  const dossiers=(rows.results as unknown as Row[]).map(stored),{reading:whole,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),{reading,aside}=await clientsOnly(db,whole,dossiers),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
   for(const r of plan.removals)statements.push(...remove(db,r.id,r.version,me));
   const first=statements.length;for(const c of plan.changes)statements.push(updateSeen(db,c.id,c.version,c.d,now,me));
   const added=statements.length;for(const d of plan.inserts)statements.push(insert(db,randomUUID(),d,now,me));
@@ -63,7 +70,7 @@ async function applyCheck(db:Database,read:JemsReading,since:string,now:string,m
   if(main)statements.push(db.prepare(`UPDATE ${tables[main]} SET last_check_at=? WHERE email=?`).bind(now,me));
   try{
    const done=statements.length?await write(db,statements):[],kept=plan.changes.filter((_,i)=>!done[first+i].results.length);
-   return {updated:plan.changes.length-kept.length,created:done.slice(added,end).filter(r=>r.results.length).length,busy:kept.map(c=>label(c.d)),unlinked:plan.proposed,notices:[...read.notices,...newer.map(client=>`${client} : contrôlé entre-temps, le relevé le plus récent est conservé.`)]};
+   return {updated:plan.changes.length-kept.length,created:done.slice(added,end).filter(r=>r.results.length).length,busy:kept.map(c=>label(c.d)),unlinked:plan.proposed,aside,notices:[...read.notices,...newer.map(client=>`${client} : contrôlé entre-temps, le relevé le plus récent est conservé.`)]};
   }catch(error){if(!taken(error))throw error;if(retry)return fail(409,'Le suivi a changé pendant le contrôle. Aucun dossier n’a été modifié. Relancez le contrôle.');}
  }
 }
@@ -81,7 +88,7 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  if(path===''&&method==='GET'){
   const [dossiers,resets,...accounts]=await Promise.all([all(db),db.prepare('SELECT reset_id id,reset_at at,reset_by by,label,count(*) dossiers FROM cert_trash WHERE version>0 GROUP BY reset_id ORDER BY reset_at DESC LIMIT 5').all<{id:string;at:string;by:string;label:string;dossiers:number}>(),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]}`).all<Account>())]);
   const names=new Map<string,string>([[me,session.name]]);
-  return reply(200,{dossiers,me,resets:resets.results,team:certificationTeam.map(email=>{
+  return reply(200,{dossiers,me,partenaires:await partnersOf(db,foundIn(dossiers,typedIn)),resets:resets.results,team:certificationTeam.map(email=>{
    const jems=siteNames.map((site,i)=>{const a=accounts[i].results.find(x=>x.email===email);return {site,connected:!!a,lastCheckAt:a?.last_check_at||null};});
    // connected et lastCheckAt : Maritime seul, pour les pages ouvertes avant l'arrivée d'Euro-MED.
    return {email,name:names.get(email)||'',me:email===me,connected:jems[0].connected,lastCheckAt:jems[0].lastCheckAt,sites:jems};})});
@@ -103,6 +110,11 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
   merges.forEach(({d},i)=>{if(results[1+entries.length+i].results.length)completed.push(label(d));else skipped.push({dossier:label(d),raison:'modifié pendant l’import, relancez l’import'});});
   let added=0;entries.forEach(([id,d],i)=>{if(results[i+1].results.length)added++;else skipped.push({dossier:label(d),raison:before.has(id)?'déjà dans le suivi':'son rapport JEMS est déjà rattaché à un autre dossier'});});
   return reply(200,{added,completed:completed.length,skipped:skipped.length,refused:skipped,check});
+ }
+ // Suivre ou masquer un partenaire : un choix de l'équipe, qui l'emporte sur la base clients. Aucun dossier n'est modifié.
+ if(path==='/partners'&&method==='POST'){
+  const {choix}=await body(request,20000);if(!Array.isArray(choix)||!choix.length||choix.length>200||choix.some(c=>typeof c?.owner!=='string'||!/^(?:euromed-)?\d{1,12}\/\d{1,12}\/$/.test(c.owner)||typeof c.suivi!=='boolean'))return reply(400,{error:'Partenaire invalide.'});
+  await write(db,(choix as {owner:string;suivi:boolean}[]).map(c=>db.prepare('INSERT OR REPLACE INTO cert_partners VALUES(?,?,?,?)').bind(c.owner,c.suivi?1:0,now,me)));return reply(200,{ok:true});
  }
  // Réinitialisation : tout le suivi, ou un projet. Les lignes passent à la corbeille dans la même transaction que leur retrait ; les comptes JEMS restent connectés.
  if(path==='/reset'&&method==='POST'){
