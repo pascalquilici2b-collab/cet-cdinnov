@@ -8,21 +8,22 @@ assert.equal(validateMarket(m).initialDurationMonths,24);assert.throws(()=>valid
 assert.deepEqual(marketTracking(m),{orderCount:1,orderedMinor:200000,unknownAmounts:0,maximumMinor:1000000,startDate:'2026-10-01'});
 const preview=await billingPreview(),browser=await require('playwright').chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true});
 try{
- const headers={Origin:'https://app.cdinnov.eu',Authorization:'Bearer '+preview.sessions[0].token,'Content-Type':'application/json'};
+ const headers={Origin:'https://app.cdinnov.eu',Cookie:preview.sessions[0].cookie,'X-CDInnov-Request':'1','Content-Type':'application/json'};
  const response=await preview.ctx.worker.dispatchFetch('https://preview.test/budgets/markets',{method:'POST',headers,body:JSON.stringify({id:'market-test',market:m})});assert.equal(response.status,201);
  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/*',r=>r.request().url().startsWith(preview.base)?r.continue():r.abort());
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const recorded=async(id,version)=>{await page.waitForFunction(()=>document.querySelector('#mkSaveState')?.textContent.trim()==='Enregistré');assert.equal((await(await preview.ctx.call('markets/'+id,{headers})).json()).market.version,version);};
  await page.goto(preview.base);await page.evaluate(()=>setView('marches'));
- await page.getByRole('button',{name:'Ouvrir le marché M-2026',exact:true}).click();await page.getByRole('button',{name:'Fiche marché',exact:true}).click();
+ await page.locator('.mk-client-row').filter({hasText:'Client fictif'}).click();await page.getByRole('button',{name:'Ouvrir le marché M-2026',exact:true}).click();await page.getByRole('button',{name:'Fiche marché',exact:true}).click();
  await page.getByLabel('Démarrage du marché').selectOption('date');await page.locator('#mk-startDate').fill('2026-11-01');
- await page.getByLabel('Durée initiale du marché').selectOption('36');await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.getByText('Fiche enregistrée · version 2',{exact:true}).waitFor();
+ await page.getByLabel('Durée initiale du marché').selectOption('36');await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await recorded('market-test',2);
  assert.equal(await page.getByRole('progressbar',{name:'Consommation prévisionnelle par devis envoyés'}).getAttribute('value'),'0');
  await page.getByRole('button',{name:'Tarifs',exact:true}).click();await page.getByLabel('Tarif du BPU').selectOption('bpu-1');
  await page.getByRole('button',{name:'+ Frais de déplacement',exact:true}).click();assert.equal(await page.locator('[data-path="prices.1.label"]').inputValue(),'Frais de déplacement');
  page.once('dialog',d=>d.accept());await page.evaluate(()=>setView('facturier'));
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Clients',exact:true}).click();await page.getByRole('button',{name:'Ouvrir la fiche Client fictif',exact:true}).click();
  await page.getByRole('button',{name:'Créer un devis pour ce client'}).click();await page.locator('summary').filter({hasText:'Prestations'}).click();
- await page.getByRole('button',{name:'+ Ajouter depuis le catalogue'}).click();const bpu=page.getByRole('region',{name:'BPU du client'});
+ await page.getByRole('button',{name:'+ Ajouter depuis le catalogue'}).click();const bpu=page.getByRole('region',{name:'Tarifs du marché'});
  assert.match(await bpu.getByRole('combobox',{name:'Marché du client'}).innerText(),/Client fictif/);await bpu.getByRole('button',{name:/Assistance BPU/}).click();
  assert.equal(await page.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'800.00');
  assert.deepEqual(errors,[]);console.log('OK Marchés : dates/durée, suivi des BC archivés, frais, sélection BPU et reprise du tarif.');
