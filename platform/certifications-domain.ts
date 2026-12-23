@@ -59,6 +59,11 @@ export const sameProject=(a:string,b:string)=>!!compact(a)&&compact(a)===compact
 export function reportKey(label:string):{kind:'P'|'R';number:number}|null{const m=label.match(/^\s*([PR])[.\s]?(\d{1,2})\b/i);return m?{kind:m[1].toUpperCase() as 'P'|'R',number:Number(m[2])}:null;}
 const initials=once(value=>value.split(/[^\p{L}\p{N}]+/u).filter(w=>/^\p{Lu}/u.test(w)).map(w=>normal(w)[0]).join(''));
 export function sameClient(a:string,b:string):boolean{const x=plain(a),y=plain(b);if(!x||!y)return false;return x===y||(' '+x+' ').includes(' '+y+' ')||(' '+y+' ').includes(' '+x+' ')||(compact(a).length>2&&compact(a)===initials(b))||(compact(b).length>2&&compact(b)===initials(a));}
+/** Noms d'un même organisme dans les mails du pôle. JEMS peut en faire deux partenaires d'un même projet :
+ * ces noms ne servent donc qu'à proposer un dossier pour un mail, jamais au contrôle JEMS. */
+const mailAliases=[['EPCIC','EPCI de Corse','CCI','CCIC','CCI de Corse','CCI Corse'],['France Travail PACA','FT PACA'],['Département du Var','CD83','CD Var']].map(names=>new Set(names.map(compact)));
+export const sameMailName=(a:string,b:string)=>!!compact(a)&&compact(a)===compact(b);
+export const mailAliasOf=(name:string)=>mailAliases.findIndex(names=>names.has(compact(name)));
 /** « projet/partenaire/ » d'une référence JEMS. */
 export const ownerOf=(ref:string)=>ref.split('/').slice(0,2).join('/')+'/';
 /** Rattache un rapport à un dossier sans jamais deviner : un doute laisse le rapport à rattacher à la main. */

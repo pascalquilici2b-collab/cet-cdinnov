@@ -1,0 +1,138 @@
+// Relevé des demandes du pôle dans la vraie coque. Microsoft est remplacé par un faux MSAL et un faux Graph :
+// personnes, projets et textes inventés, aucune boîte réelle, aucun appel extérieur.
+import {createServer} from 'node:http';
+import {mkdir,readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {extname,join,resolve,sep} from 'node:path';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {testEnvironment,users} from '../marches/test.mjs';
+import {dashboardFixture} from './dashboard-fixture.mjs';
+import {migrateCertifications} from './certifications-schema.mjs';
+import {migrateBilling} from './billing-schema.mjs';
+import {outlookConfig} from './microsoft-outlook-config.ts';
+const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||import.meta.url),{chromium}=require('playwright');
+const root=fileURLToPath(new URL('../',import.meta.url)).replace(/[\\/]$/,''),out=process.env.PORTAL_QA||join(root,'.build/certifications-mails-ui');await mkdir(out,{recursive:true});
+delete process.env.MARCHES_TEST_WORKER;process.env.MARCHES_TEST_COMPATIBILITY_DATE='2026-06-09';
+const pm='vincenti.paulmichel@cdinnov.com';
+
+/* Module réel, seul @azure/msal-browser est remplacé. La fausse connexion ouvre une vraie fenêtre : hors d'un clic, le navigateur la bloquerait. */
+const msal=`export class PublicClientApplication{constructor(config){this.tenant=config.auth.authority.split('/').at(-1);(window.qaMsal||={popups:[],mode:''}).config=config;}async initialize(){}async clearCache(){this.account=null;}
+ async loginPopup(input){const qa=window.qaMsal;qa.popups.push({...input,active:navigator.userActivation.isActive});const w=window.open('about:blank','_blank','width=320,height=240');const fail=(errorCode,message=errorCode)=>Object.assign(new Error(message),{name:'BrowserAuthError',errorCode});if(!w||qa.mode==='blocked'){w?.close();throw fail('popup_window_error');}
+  if(qa.mode==='wait')await new Promise(done=>{qa.release=done;});w.close();if(qa.mode==='cancel')throw fail('user_cancelled');if(qa.mode==='consent')throw fail('access_denied','AADSTS90094: fictif');
+  const email=qa.mode==='other'?'autre@exemple.invalid':input.loginHint;this.account={homeAccountId:'compte-'+email,tenantId:this.tenant,username:email};return this.acquireTokenSilent(input);}
+ async acquireTokenSilent({scopes}){if(window.qaMsal.mode==='expired')throw new Error('interaction_required');return {account:this.account,accessToken:'JETON-FICTIF-'+this.account.username,scopes};}}
+export class InteractionRequiredAuthError extends Error{}`;
+const built=await build({absWorkingDir:root,entryPoints:['platform/client/certifications.tsx'],outdir:'platform',entryNames:'[name]',chunkNames:'chunks/essai-[name]-[hash]',splitting:true,bundle:true,write:false,platform:'browser',format:'esm',target:'es2022',jsx:'automatic',external:['/platform/pdf-editor-font.ttf','/marches/reader.mjs'],loader:{'.component.css':'text'},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'faux-msal',setup(b){b.onResolve({filter:/^@azure\/msal-browser$/},()=>({path:'msal',namespace:'faux'}));b.onLoad({filter:/.*/,namespace:'faux'},()=>({contents:msal}));}}]});
+const compiled=new Map(built.outputFiles.map(f=>[f.path.slice(root.length).replaceAll('\\','/'),Buffer.from(f.contents)]));
+assert.ok(!compiled.get('/platform/certifications.js').toString().includes('qaMsal'),'la connexion Microsoft est chargée à part');
+
+/* Boîte fictive. Les dates suivent le jour du test. */
+const at=(days,hour=9)=>{const d=new Date(Date.now()-days*864e5);d.setUTCHours(hour,0,0,0);return d.toISOString();},paris=v=>new Date(v).toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'}),fr=v=>paris(v).split('-').reverse().join('/'),long=v=>new Date(v).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Paris'});
+const due=at(-14),person={name:'FICTIVE Livia',address:'livia.fictive@isula.corsica'},ask=(points,intro='Après examen des dépenses, merci de bien vouloir répondre à la demande d’intégration ci-après :')=>`Bonjour,\n\n${intro}\n\n${points.map(p=>'- '+p).join('\n')}\n\nMerci de nous transmettre ces éléments sous 15 jours calendaires soit pour le ${long(due)} au plus tard.\n\nCordialement,\nLivia FICTIVE`;
+const quoted='\n\nDe : Livia FICTIVE\nEnvoyé : lundi 7 décembre 2026 10:00\nÀ : Équipe\nObjet : Demande d’intégration\n\nMerci de répondre à la demande d’intégration ci-après :\n- ANCIENNE-DEMANDE-CITEE';
+const m=(id,days,subject,body,x={})=>({id,conversationId:'fil-'+id,subject,parentFolderId:'INBOX',isDraft:false,receivedDateTime:at(days),sentDateTime:at(days),from:{emailAddress:person},sender:{emailAddress:person},toRecipients:[{emailAddress:{address:users[0]}}],ccRecipients:[],body:{contentType:'text',content:body},uniqueBody:{contentType:'text',content:body},webLink:'https://outlook.office365.com/owa/?ItemID='+id,...x});
+const inbox=()=>[
+ m('sur',8,'RE: ALFAMARE - Agence test - P5',ask(['Facture Hôtel Mirage : joindre la preuve de paiement','Fiche de temps de mars à signer'])+quoted),
+ m('ancienne',20,'Demande d’intégration - ALFAMARE - Agence test - P 5',ask(['Contrat de prestation signé'])),
+ m('alias',6,'VELA BLU - EPCI de Corse - P2',ask(['Ordre de mission manquant'])),
+ m('ambigu',5,'TRAMONTANA - CCI Corse - P1',ask(['Photo de l’affiche'])),
+ m('nouveau',4,'INTERREG MARITTIME 2021-2027_PROJET ZEPHYR DEUX_Collectivité démo_R.2',ask(['R2.22 IMPRIMERIE X : bon de commande'],'Nous avons examiné les dépenses du R.2 du projet ZEPHYR DEUX et avons réouvert le rapport pour vous permettre de procéder aux intégrations suivantes :')),
+ m('clos',30,'BOREA+ - Agence test - P3',ask(['Billet de train'])),m('certifie',10,'RE: BOREA+ - Agence test - P3','Je vous informe que les dépenses de la période 3 du projet BOREA+ sont certifiées.'+quoted,{conversationId:'fil-clos'}),
+ m('doute',3,'ALFAMARE - Agence test - P5','Les dépenses de personnel sont certifiées. Merci de compléter la demande d’intégration restante.'),
+ m('invitation',2,'Invitation au comité de pilotage ALFAMARE','Merci de vous inscrire avant le 12 janvier au plus tard.'),m('absence',2,'Réponse automatique : ALFAMARE - P5','Je suis absente.'),
+ m('exterieur',2,'ALFAMARE - Agence test - P5',ask(['PIEGE-EXTERIEUR']),{from:{emailAddress:{name:'X',address:'x@isula.corsica.exemple.invalid'}}}),m('corbeille',2,'ALFAMARE - Agence test - P5',ask(['PIEGE-CORBEILLE']),{parentFolderId:'TRASH'}),
+];
+const sentItems=()=>[m('reponse',7,'RE: ALFAMARE - Agence test - P5','Voici un premier envoi.',{conversationId:'fil-sur',parentFolderId:'SENT',from:{emailAddress:{address:users[0]}},toRecipients:[{emailAddress:{address:person.address}}]})];
+const box={mails:inbox(),sent:sentItems(),fail:new Set(),endless:false,gate:null,calls:[]};
+async function graph(route){
+ const request=route.request(),url=new URL(request.url()),method=request.method();box.calls.push([method,url.pathname]);const json=(value,status=200)=>route.fulfill({status,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',body:JSON.stringify(value)});
+ if(method!=='GET')return json({},405);const path=url.pathname.replace('/v1.0/me',''),who=request.headers().authorization?.replace('Bearer JETON-FICTIF-','');
+ if(path==='')return json({id:'profil-'+who,mail:who,userPrincipalName:who,proxyAddresses:['SMTP:'+who]});
+ const folder=path.match(/^\/mailFolders\/(\w+)$/)?.[1];if(folder)return json({id:{drafts:'DRAFTS',junkemail:'JUNK',deleteditems:'TRASH',outbox:'OUTBOX',sentitems:'SENT'}[folder],childFolderCount:0});
+ if(path==='/messages'){
+  const search=JSON.parse(url.searchParams.get('$search'));assert.match(search,/^(?:from|recipients):isula\.corsica AND (?:received|sent)>=\d{4}-\d\d-\d\d$/);assert.ok(!/body/i.test(url.searchParams.get('$select')));
+  const all=search.startsWith('from')?box.mails:box.sent,skip=Number(url.searchParams.get('$skiptoken')||0),size=box.endless?1:5,next=new URL(url);next.searchParams.set('$skiptoken',String(skip+size));
+  return json({value:all.slice(skip,skip+size).map(({body:_b,uniqueBody:_u,...x})=>x),...(skip+size<all.length||box.endless&&search.startsWith('from')?{'@odata.nextLink':next.href}:{})});
+ }
+ const id=decodeURIComponent(path.replace('/messages/',''));if(box.gate)await box.gate.promise;if(box.fail.has(id))return json({},500);return json(box.mails.find(x=>x.id===id)||{},200).catch(()=>{/* lecture arrêtée */});
+}
+
+const ctx=await testEnvironment({bindings:{JEMS_CREDENTIALS_KEY:'k'.repeat(48)}});await migrateBilling(ctx.db);await migrateCertifications(ctx.db);
+const fixture=dashboardFixture(ctx.accounts,'2026-10-19');fixture.salaries.forEach(s=>{s.photo=null;s.payslip=null;});fixture.salaries[0].email=users[0];fixture.salaries[1].email=users[1];
+Object.assign(fixture,{params:{anneeSuivi:2026,entreprise:'CDInnov test'},types:[{code:'ALIM_TRANSFO_CP',libelle:'Alimentation – Transformation CP en CET',categorie:'Alimentation',signe:1,compteCP:'Non',epargne:'Oui',monetisation:'Oui'}],mouvements:[],codesAffaires:[]});
+fixture.auth={accounts:{...ctx.accounts,[pm]:{...ctx.accounts[users[1]],name:'Binôme test'}},allowed:[...users,pm]};await ctx.setPortal(JSON.stringify(fixture));
+const boot=`state={...freshState(),...${JSON.stringify(fixture)}};cloudEnabled=()=>true;budgetsObserveClients=()=>{};budgetsSyncClients=async()=>[];budgetsApi=()=>location.origin+'/budgets';facturxWarmLogin=()=>{};authSaveCredential=async()=>{};notify=()=>{throw Error('External notifications disabled')};bootAuth();`;
+const html=(await readFile(join(root,'index.html'),'utf8')).replace(/const CLOUD_ENDPOINT\s*=\s*['"][^'"]+['"]/,'const CLOUD_ENDPOINT=location.origin').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,'').replace('\nbootAuth();',()=>'\n'+boot);assert.ok(html.includes(boot));
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'},received=[];
+const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');
+ if(/^\/(budgets|sheets|files|api\/v1)\//.test(url.pathname)){const chunks=[];for await(const b of req)chunks.push(b);const body=Buffer.concat(chunks),headers={Origin:'https://app.cdinnov.eu'};for(const k of ['cookie','x-cdinnov-request','content-type','if-match','if-none-match'])if(req.headers[k])headers[k]=req.headers[k];
+  received.push(req.url+' '+body);const r=await ctx.worker.dispatchFetch('https://test'+req.url,{method:req.method,headers,...(body.length?{body}:{})});res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));return;}
+ const name=url.pathname.endsWith('/')?url.pathname+'index.html':decodeURIComponent(url.pathname),file=resolve(root,'.'+name);if(!file.startsWith(root+sep))throw Error('outside');
+ const bytes=compiled.get(name)||(name==='/index.html'?html:await readFile(file));res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(bytes);}catch{res.writeHead(404);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://localhost:'+server.address().port;
+const seed=await ctx.login(users[0]),api=async(path,method='GET',body,version)=>{const r=await ctx.worker.dispatchFetch('https://test/api/v1/certifications'+path,{method,headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1',Cookie:seed.cookie,...(body?{'Content-Type':'application/json'}:{}),...(version?{'If-Match':String(version)}:{})},body:body&&JSON.stringify(body)});return {status:r.status,...await r.json()};};
+const start=[{id:'d-alfa',projet:'ALFAMARE',client:'Agence test',rapport:'P5',statut:'rouvert',note:'note gardée',prochaineAction:'action gardée',pointsDemandes:['Contrat de prestation signé']},{id:'d-vela',projet:'VELA.BL.U.',client:'CCIC',rapport:'P2',statut:'controle'},{id:'d-vela-2',projet:'VELA.BL.U.',client:'EPCIC',rapport:'P3',statut:'a_creer'},{id:'d-tra',projet:'TRAMONTANA',client:'CCIC',rapport:'P1',statut:'controle'},{id:'d-tra-2',projet:'TRAMONTANA',client:'EPCIC',rapport:'P1',statut:'controle'},{id:'d-borea',projet:'BOREA PLUS',client:'Agence test',rapport:'P3',statut:'envoye'}];
+const reset=async()=>{await ctx.db.prepare('DELETE FROM cert_dossiers').run();assert.equal((await api('/import','POST',{dossiers:start})).added,start.length);},dossiers=async()=>(await api('')).dossiers,one=async id=>(await dossiers()).find(d=>d.id===id);
+const browser=await chromium.launch(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{}),errors=[],logs=[];
+const open=async(email,width,dark)=>{const context=await browser.newContext({viewport:{width,height:900},locale:'fr-FR',colorScheme:dark?'dark':'light'}),page=await context.newPage();page.setDefaultTimeout(12000);
+ await context.route(url=>url.hostname!=='localhost',route=>new URL(route.request().url()).hostname==='graph.microsoft.com'?graph(route):route.abort());page.on('pageerror',e=>errors.push(e.message));page.on('console',c=>logs.push(c.text()));await page.goto(base+'/?view=certifications');
+ await page.locator('#authEmail').fill(email);await page.locator('#authEmail').press('Enter');await page.locator('#authPw').waitFor();await page.locator('#authPw').fill(ctx.password);await page.locator('#authPw').press('Enter');await page.waitForFunction(()=>AUTH_USER&&document.body.classList.contains('authed'));
+ await page.evaluate(()=>setView('certifications'));await page.locator('.cert-list>li').first().waitFor();return page;};
+const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))),shot=async(page,name)=>{await settle(page);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.cert-dialog,.cert-body')].every(e=>e.scrollWidth<=e.clientWidth)),'débordement '+name);await page.screenshot({path:join(out,name+'.png')});};
+const parts=page=>{const dialog=page.locator('.cert-dialog'),button=name=>dialog.getByRole('button',{name,exact:true}),card=text=>dialog.locator('.cert-mail',{hasText:text});return {dialog,button,card,launch:()=>page.locator('.cert-actions').getByRole('button',{name:'Relever les demandes du pôle'}).click(),connect:()=>button('Connecter Outlook et lire mes mails').click(),mode:value=>page.evaluate(v=>{window.qaMsal.mode=v;},value)};};
+try{
+ await reset();
+ {// Connexion : chaque refus est expliqué, rien n'est lu ; puis lecture, vérification et enregistrement.
+  const page=await open(users[0],1440),{dialog,button,card,launch,connect,mode}=parts(page);
+  await page.getByRole('button',{name:'Demandes du pôle 0'}).click();await page.getByText('Aucune demande du pôle en attente.').waitFor();await shot(page,'filtre-vide-1440');await page.locator('.cert-empty').getByRole('button',{name:'Relever les demandes du pôle'}).click();
+  await button('Connecter Outlook et lire mes mails').waitFor();await dialog.getByText('Rien n’y est modifié').waitFor();assert.equal(box.calls.length,0,'rien n’est lu avant le clic');await shot(page,'depart-1440');
+  for(const [value,text] of [['cancel','Connexion annulée, aucun mail n’a été lu.'],['blocked','Votre navigateur a bloqué la fenêtre de connexion Microsoft.'],['consent','Microsoft n’a pas autorisé la lecture de vos mails.'],['other','Ce compte Outlook ne correspond pas à votre session CDInnov.']]){await mode(value);await connect();await dialog.getByText(text).waitFor();if(value==='consent')await shot(page,'refus-1440');}
+  assert.ok(box.calls.every(([,path])=>path==='/v1.0/me'),'aucun mail lu avec un autre compte');
+  await mode('wait');await connect();await dialog.getByText('Connexion à Microsoft…').waitFor();await shot(page,'connexion-1440');await button('Annuler').click();await dialog.getByText('Connexion abandonnée').waitFor();
+  // Arrêt pendant la lecture.
+  await mode('');box.gate=Promise.withResolvers();await connect();await dialog.getByText(/Lecture des mails du pôle\s:\s0 sur 10/).waitFor();await shot(page,'lecture-1440');await button('Arrêter la lecture').click();await dialog.getByText('Lecture arrêtée, rien n’a été enregistré.').waitFor();box.gate.resolve();box.gate=null;
+  const popups=await page.evaluate(()=>window.qaMsal.popups);assert.ok(popups.every(p=>p.active),'fenêtre ouverte dans le clic');assert.deepEqual(popups.at(-1).scopes,['User.Read','Mail.Read']);assert.equal(await page.evaluate(()=>window.qaMsal.config.cache.cacheLocation),'memoryStorage');assert.equal(await page.evaluate(()=>window.qaMsal.config.auth.authority.split('/').at(-1)),outlookConfig.tenantId);
+  // Compte déjà connecté : plus de fenêtre.
+  await button('Lire mes mails').click();await dialog.getByText('7 demandes à vérifier').waitFor();assert.equal(await page.evaluate(()=>window.qaMsal.popups.length),popups.length);await shot(page,'demandes-1440');
+  assert.doesNotMatch(await dialog.innerText(),/PIEGE|Invitation|ANCIENNE-DEMANDE-CITEE/);assert.deepEqual(await dialog.locator('.cert-mail-head input').evaluateAll(l=>l.map(i=>i.checked)),[false,false,true,true,true,false,false]);
+  const doubt=dialog.locator('section',{has:page.getByRole('heading',{name:'À vérifier'})});assert.equal(await doubt.locator('.cert-mail').count(),1);
+  const sure=card(`Reçue le ${fr(at(8))}`);assert.equal(await sure.locator('select').inputValue(),'d-alfa');await sure.getByText(`À rendre pour le ${fr(due)}`).waitFor();await sure.getByText('2 points demandés').click();await sure.getByText('Fiche de temps de mars à signer',{exact:true}).waitFor();assert.equal(await sure.getByRole('link',{name:'Voir le mail'}).getAttribute('href'),'https://outlook.office365.com/owa/?ItemID=sur');
+  const answered=sure.getByLabel(`Vous avez répondu le ${fr(at(7))}`);assert.equal(await answered.isChecked(),false,'une réponse d’attente n’est pas une réponse complète');await shot(page,'demande-ouverte-1440');
+  assert.equal(await card('EPCI de Corse').locator('select').inputValue(),'d-vela');const unclear=card('CCI Corse');assert.equal(await unclear.locator('select').inputValue(),'');assert.deepEqual(await unclear.locator('optgroup').first().locator('option').allInnerTexts(),['TRAMONTANA, CCIC, P1','TRAMONTANA, EPCIC, P1']);await card('BOREA+').getByText(`Le pôle a annoncé la certification le ${fr(at(10))}.`).waitFor();
+  // Sans dossier choisi, l'enregistrement est refusé ; un dossier choisi coche la ligne.
+  await unclear.locator('.cert-mail-head input').check();await button('Enregistrer 4 demandes').click();assert.equal(await unclear.locator('select').evaluate(e=>e.matches(':invalid')&&e===document.activeElement),true);await unclear.locator('select').selectOption({label:'TRAMONTANA, EPCIC, P1'});
+  const fresh=card('ZEPHYR DEUX');assert.equal(await fresh.locator('select').inputValue(),'new');assert.deepEqual(await fresh.locator('.cert-mail-new input').evaluateAll(l=>l.map(i=>i.value)),['ZEPHYR DEUX','Collectivité démo','R2']);await fresh.locator('.cert-mail-head input').check();await fresh.getByLabel('Client').fill(' ');await button('Enregistrer 5 demandes').click();await fresh.getByText('Indiquez le projet, le client et le rapport').waitFor();
+  await fresh.getByLabel('Projet').fill('ALFAMARE');await fresh.getByLabel('Client').fill('Agence test');await fresh.getByLabel('Rapport (P5 ou R2)').fill('p5');await button('Enregistrer 5 demandes').click();await fresh.getByText('Ce rapport est déjà dans le suivi.').waitFor();await fresh.getByLabel('Projet').fill('ZEPHYR DEUX');await fresh.getByLabel('Client').fill('Collectivité démo');await fresh.getByLabel('Rapport (P5 ou R2)').fill('R2');await shot(page,'nouveau-dossier-1440');
+  // Le binôme modifie deux dossiers au même moment : l'un une fois, l'autre à chaque essai.
+  let vela=0;await page.route('**/certifications/dossiers/*',async route=>{const id=route.request().url().split('/').at(-1),d=await one(id);if(route.request().method()==='PUT'&&(id==='d-vela'&&!vela++||id==='d-tra-2')){const {id:_i,version,updatedAt:_a,updatedBy:_b,...body}=d;assert.equal((await api('/dossiers/'+id,'PUT',{...body,note:'note du binôme '+version},version)).status,200);}await route.continue();});
+  await button('Enregistrer 5 demandes').click();await dialog.getByText('4 demandes enregistrées dans 3 dossiers, dont 1 nouveau.').waitFor();await dialog.getByText(/TRAMONTANA, CCI Corse, période 1\s: modifiée au même moment/).waitFor();await dialog.getByText('2 demandes non cochées',{exact:false}).waitFor();await shot(page,'bilan-1440');
+  const alfa=await one('d-alfa');assert.deepEqual([alfa.note,alfa.prochaineAction,alfa.statut,alfa.demandeLe,alfa.echeance,alfa.reponduLe,alfa.certificateur],['note gardée','action gardée','rouvert',paris(at(8)),paris(due),'','FICTIVE Livia']);assert.deepEqual(alfa.pointsDemandes,['Contrat de prestation signé','Facture Hôtel Mirage : joindre la preuve de paiement','Fiche de temps de mars à signer']);assert.deepEqual(alfa.historique.map(e=>[e.date,e.qui,e.lien.split('=')[1]]),[[paris(at(20)),'FICTIVE Livia','ancienne'],[paris(at(8)),'FICTIVE Livia','sur']]);assert.ok(!JSON.stringify(alfa.historique).includes('CITEE'));
+  const conflict=await one('d-vela');assert.deepEqual([conflict.note,conflict.historique.length],['note du binôme 1',1],'la modification du binôme est gardée');assert.equal((await one('d-tra-2')).historique.length,0);const made=(await dossiers()).find(d=>d.projet==='ZEPHYR DEUX');assert.deepEqual([made.client,made.rapport,made.numero,made.statut,made.pointsDemandes],['Collectivité démo','R2','2','rouvert',['R2.22 IMPRIMERIE X : bon de commande']]);
+  await page.unroute('**/certifications/dossiers/*');await button('Revoir les demandes non enregistrées').click();await dialog.getByText('1 demande à vérifier').waitFor();await button('Enregistrer 1 demande').click();await dialog.getByText('1 demande enregistrée dans 1 dossier.').waitFor();await button('Terminer').click();await dialog.waitFor({state:'detached'});
+  await page.getByRole('button',{name:'Demandes du pôle 4'}).waitFor();assert.equal(await page.locator('.cert-list>li').count(),4);await shot(page,'filtre-1440');
+  // Seconde lecture : seules les lignes laissées de côté reviennent. La réponse peut alors être notée.
+  await launch();await button('Lire mes mails').click();await dialog.getByText('2 demandes à vérifier').waitFor();await dialog.getByText('5 demandes déjà enregistrées',{exact:false}).waitFor();await page.context().close();
+ }
+ {// Boîte du binôme : autres identifiants, autres liens, nom écrit autrement. Rien n'est proposé deux fois. Lecture incomplète annoncée.
+  box.mails=inbox().filter(x=>!['clos','certifie','doute'].includes(x.id)).map(x=>({...x,id:'pm-'+x.id,conversationId:'pm-'+x.conversationId,webLink:x.webLink+'-autre-boite',from:{emailAddress:{...x.from.emailAddress,name:x.from.emailAddress.name==='X'?'X':'Livia Fictive'}},receivedDateTime:x.receivedDateTime.replace(':00.000Z',':08Z')}));box.sent=[];
+  const page=await open(pm,390,true),{dialog,button,launch,connect,mode}=parts(page);await launch();await button('Connecter Outlook et lire mes mails').waitFor();await shot(page,'depart-390-sombre');await dialog.getByLabel('Mails reçus depuis').selectOption('30');await connect();await dialog.getByText('Aucune nouvelle demande du pôle depuis 30 jours.').waitFor();await dialog.getByText('5 demandes déjà enregistrées',{exact:false}).waitFor();await shot(page,'aucune-390-sombre');
+  await reset();box.fail.add('pm-alias');box.endless=true;await button('Changer la période').click();await button('Lire mes mails').click();await dialog.getByText('4 demandes à vérifier').waitFor();await dialog.getByText('1 mail n’a pas pu être lu').waitFor();await dialog.getByText('Limite de lecture atteinte').waitFor();await shot(page,'demandes-390-sombre');
+  await dialog.locator('.cert-mail',{hasText:'ZEPHYR'}).scrollIntoViewIfNeeded();await shot(page,'nouveau-390-sombre');for(const mail of box.mails)box.fail.add(mail.id);await button('Relire mes mails').click();await button('Lire mes mails').click();await dialog.getByText('La lecture Outlook n’a pas abouti. Réessayez.').waitFor();box.fail.clear();box.endless=false;
+  // Connexion Microsoft périmée : le bouton repasse par la fenêtre de connexion.
+  await mode('expired');await button('Lire mes mails').click();await dialog.getByText('Votre connexion Outlook doit être renouvelée.').waitFor();await mode('');await connect();await dialog.getByText('5 demandes à vérifier').waitFor();await page.context().close();
+ }
+ {// Réponse complète cochée, réponse perdue après l'enregistrement, session expirée, et autres largeurs.
+  box.mails=inbox();box.sent=sentItems();await reset();const page=await open(users[0],1024),{dialog,button,card,launch,connect}=parts(page);await shot(page,'barre-1024');await launch();await connect();await dialog.getByText('7 demandes à vérifier').waitFor();await shot(page,'demandes-1024');
+  await card(`Reçue le ${fr(at(8))}`).getByLabel(/^Vous avez répondu/).check();await card('EPCI de Corse').locator('.cert-mail-head input').uncheck();await card('ZEPHYR').locator('.cert-mail-head input').check();
+  // Le serveur enregistre, mais la réponse se perd : l'état est relu, rien n'est doublé.
+  let lost=0;await page.route('**/certifications/dossiers',async route=>{if(lost++)return route.continue();await route.fetch();await route.abort();});await button('Enregistrer 3 demandes').click();await dialog.getByText('3 demandes enregistrées dans 2 dossiers, dont 1 nouveau.').waitFor();
+  const all=await dossiers();assert.equal(all.filter(d=>d.projet==='ZEPHYR DEUX').length,1);assert.equal(all.find(d=>d.projet==='ZEPHYR DEUX').historique.length,1);assert.equal(all.find(d=>d.id==='d-alfa').reponduLe,paris(at(7)));await button('Terminer').click();await page.getByRole('button',{name:'Demandes du pôle 1'}).waitFor();
+  await launch();await button('Lire mes mails').click();await dialog.getByText(/demandes à vérifier/).waitFor();await page.context().clearCookies();await button('Enregistrer 1 demande').click();await page.locator('#cdi-session-dialog').waitFor();await dialog.getByText(/Votre session CDInnov a expiré/).waitFor();assert.equal((await one('d-vela')).historique.length,0);await page.context().close();
+  for(const [width,dark] of [[1440,true],[1024,true],[390,false]]){const view=await open(users[0],width,dark),p=parts(view);await shot(view,'barre-'+width+(dark?'-sombre':''));await p.launch();await p.connect();await p.dialog.getByText(/demandes à vérifier/).waitFor();await p.card('CCI Corse').getByText('1 point demandé').click();await shot(view,'demandes-'+width+(dark?'-sombre':'-clair'));
+   const kept=await view.evaluate(()=>JSON.stringify([{...localStorage},{...sessionStorage},location.href]));assert.doesNotMatch(kept,/IMPRIMERIE|FICTIVE|JETON|TRAMONTANA/,'aucun contenu de mail conservé dans le navigateur');await view.context().close();}
+ }
+ assert.ok(box.calls.length>50);assert.ok(box.calls.every(([method])=>method==='GET'),'la boîte n’est jamais modifiée');assert.ok(!received.some(r=>/JETON-FICTIF|PIEGE|CITEE|ItemID=invitation/.test(r)),'rien d’autre que les demandes validées ne part vers le serveur');assert.ok(!logs.some(l=>/JETON|IMPRIMERIE|FICTIVE/.test(l)));
+ assert.deepEqual(errors,[]);console.log('Relevé des demandes du pôle vérifié.');
+}catch(e){let i=0;for(const c of browser.contexts())for(const p of c.pages())await p.screenshot({path:join(out,'echec-'+(i++)+'.png')}).catch(()=>{});console.log(errors);throw e;}finally{await browser.close();server.close();await ctx.worker.dispose();}

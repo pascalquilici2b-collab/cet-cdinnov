@@ -528,3 +528,14 @@ test('file hints are derived only from scoped visible text and legible Microsoft
  assert.doesNotMatch(JSON.stringify(source),/https?:|sharepoint|secret-|Invisible|RapportVoisin|ANCIEN|⟦/i);
  assert.ok(h.calls.every(call=>call.url.origin==='https://graph.microsoft.com'&&call.url.pathname.startsWith('/v1.0/me')));
 });
+
+test('the shared reader keeps the same guards: own connection, GET /me only, bounded pages, no result after a session switch',async t=>{
+ const signal=new AbortController().signal,search=outlook=>{const ids=[];return outlook.search('from:example.test','id',{pages:2,size:25},items=>ids.push(...items.map(item=>item.id))).then(limited=>({ids,limited}));};
+ const h=await fixture(t,{page:url=>{const n=Number(url.searchParams.get('$skiptoken')||0),next=new URL(url);next.searchParams.set('$skiptoken',String(n+1));return Response.json({value:[message('M'+n)],...(n<9?{'@odata.nextLink':next.href}:{})});}});
+ await assert.rejects(h.api.readOutlook(h.transport,search,signal,60000),/Connectez votre compte/);assert.equal(h.calls.length,0);
+ await h.connect();assert.deepEqual(await h.api.readOutlook(h.transport,search,signal,60000),{ids:['M0','M1'],limited:true});
+ await h.api.readOutlook(h.transport,async outlook=>{assert.deepEqual([...outlook.excluded].sort(),['DRAFTS','JUNK','OUTBOX','TRASH','TRASH-CHILD']);assert.equal(outlook.sent,'SENT');assert.ok(!JSON.stringify(outlook).includes('TOKEN'));for(const path of ['/users/bob/messages','/me/../users/bob','https://evil.test/me'])await assert.rejects(outlook.get(path),/non autorisée/);},signal,60000);
+ const outside=await fixture(t,{page:()=>Response.json({value:[],'@odata.nextLink':'https://graph.microsoft.com/v1.0/users/bob/messages?$search=x'})});await outside.connect();await assert.rejects(outside.api.readOutlook(outside.transport,search,signal,60000),/Pagination/);
+ const switched=await fixture(t,{page:(_,__,control)=>{control.setUser(bob);return Response.json({value:[message('STALE')]});}});await switched.connect();await assert.rejects(switched.api.readOutlook(switched.transport,search,signal,60000),{code:'REPORT_SESSION_CHANGED'});
+ const stopped=new AbortController(),cancelled=await fixture(t,{page:()=>{stopped.abort();return Response.json({value:[]});}});await cancelled.connect();await assert.rejects(cancelled.api.readOutlook(cancelled.transport,search,stopped.signal,60000),{name:'AbortError'});
+});

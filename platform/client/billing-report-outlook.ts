@@ -111,6 +111,18 @@ export async function disconnectReportOutlook(transport:Transport):Promise<void>
  const state=states.get(transport);if(!state)return;const account=state.connection?.account;state.revision++;state.connection=undefined;
  if(account)await ms.client.clearCache({account});
 }
+/** Verifies the CDInnov session, the token and the mailbox owner before any message is read. */
+async function openMailbox(transport:Transport,signal:AbortSignal){
+ const {client}=ms;await reportOutlookConnection(transport);signal.throwIfAborted();const state=states.get(transport)!,revision=state.revision,connection=state.connection;
+ if(!connection)throw new Error('Connectez votre compte Outlook pour rechercher vos échanges.');
+ await guard(transport,state,revision,signal);
+ let authentication:AuthenticationResult;
+ try{authentication=await abortable(client.acquireTokenSilent({scopes:[...outlookReportScopes],account:connection.account}),signal);}catch{signal.throwIfAborted();throw new Error('Votre connexion Outlook doit être renouvelée. Reconnectez votre compte Microsoft.');}
+ await guard(transport,state,revision,signal);
+ const owner=await identity(transport,state,revision,authentication,signal);
+ if(owner.profileId!==connection.profileId||owner.account.homeAccountId!==connection.account.homeAccountId){state.connection=undefined;throw changed();}
+ return {state,revision,owner,token:authentication.accessToken};
+}
 const linkPattern=/\b(?:https?:\/\/|ftp:\/\/|file:\/\/|www\.)[^\s<>"«»“”]+/gi;
 const fileType=/\.(?:pdf|docx|xlsx|csv|txt)$/i;
 const linkPlaceholder='[lien masqué]';
@@ -181,6 +193,29 @@ async function mailFolders(transport:Transport,state:State,revision:number,token
   for(;;){if(++requests>20)throw new Error('Trop de sous-dossiers Outlook pour exclure sûrement la corbeille et les brouillons.');const page=await graph<{value:Folder[];'@odata.nextLink'?:string}>(transport,state,revision,token,path,signal);if(!Array.isArray(page.value)||page.value.length>50)throw new Error('Dossiers Outlook invalides.');for(const child of page.value){if(typeof child.id!=='string'||!child.id)throw new Error('Dossier Outlook invalide.');if(!excluded.has(child.id)){excluded.add(child.id);if(child.childFolderCount)queue.push(child);}}if(!page['@odata.nextLink'])break;path=nextPage(page['@odata.nextLink'],endpoint);}
  }
  return {excluded,sent};
+}
+export interface OutlookReader {
+ aliases:ReadonlySet<string>;
+ /** Drafts, junk, outbox and deleted folders, descendants included. */
+ excluded:ReadonlySet<string>;sent:string;signal:AbortSignal;
+ get<T>(path:string):Promise<T>;
+ /** Follows every page of a $search on /me/messages; true when the page limit left results unread. */
+ search<T>(query:string,select:string,limit:{pages:number;size:number},onPage:(items:T[])=>void):Promise<boolean>;
+}
+/** Same guarded, read-only access for another screen: GET /me only, session and
+ * account checked around every request, no token handed to the caller. */
+export async function readOutlook<T>(transport:Transport,read:(outlook:OutlookReader)=>Promise<T>,callerSignal:AbortSignal,maximum:number):Promise<T>{
+ const signal=AbortSignal.any([callerSignal,ms.signal,AbortSignal.timeout(maximum)]);
+ const {state,revision,owner,token}=await openMailbox(transport,signal),get=<V>(path:string)=>graph<V>(transport,state,revision,token,path,signal);
+ const {excluded,sent}=await mailFolders(transport,state,revision,token,signal);
+ return read({aliases:owner.aliases,excluded,sent,signal,get,search:async<V>(query:string,select:string,limit:{pages:number;size:number},onPage:(items:V[])=>void)=>{
+  const endpoint='/me/messages',search=JSON.stringify(query);let path=endpoint+'?'+new URLSearchParams({'$search':search,'$select':select,'$top':String(limit.size)});
+  for(let page=1;;page++){
+   const result=await get<{value:V[];'@odata.nextLink'?:string}>(path);if(!Array.isArray(result.value)||result.value.length>limit.size)throw new Error('Résultats Outlook invalides.');
+   onPage(result.value);if(!result['@odata.nextLink'])return false;if(page>=limit.pages)return true;
+   path=nextPage(result['@odata.nextLink'],endpoint,search);
+  }
+ }});
 }
 function folderPriority(name:string,reference?:string){
  if(reference)return 0;
@@ -255,7 +290,7 @@ async function sourceId(owner:string,id:string){const bytes=await crypto.subtle.
  * Limits are explicit: two date-filtered streams, four pages each, forty bodies.
  */
 export async function searchReportOutlook(transport:Transport,input:ReportSearchScope,callerSignal?:AbortSignal,onProgress?:(progress:ReportOutlookProgress)=>void,onWarning?:(message:string)=>void):Promise<ReportSource[]>{
- const {client,signal:lifetime}=ms;
+ const {signal:lifetime}=ms;
  const finalSignal=callerSignal?AbortSignal.any([callerSignal,lifetime]):lifetime;
  const scope=validateReportSearchScope(input),deadline=AbortSignal.timeout(60000),signal=AbortSignal.any([finalSignal,deadline]);
  let pages=0,metadataRequests=0,readCount=0,sourceCount=0,total:number|undefined;
@@ -266,16 +301,9 @@ export async function searchReportOutlook(transport:Transport,input:ReportSearch
   try{onProgress?.({phase,pages,candidates,read:readCount,sources:sourceCount,...(total!==undefined?{total}:{}),...(stream?{stream}:{})});}catch{}
   signal.throwIfAborted();
  };
- progress('identity');await reportOutlookConnection(transport);signal.throwIfAborted();const state=states.get(transport)!,revision=state.revision,connection=state.connection;
- if(!connection)throw new Error('Connectez votre compte Outlook pour rechercher vos échanges.');
- await guard(transport,state,revision,signal);
- let authentication:AuthenticationResult;
- try{authentication=await abortable(client.acquireTokenSilent({scopes:[...outlookReportScopes],account:connection.account}),signal);}catch{signal.throwIfAborted();throw new Error('Votre connexion Outlook doit être renouvelée. Reconnectez votre compte Microsoft.');}
- await guard(transport,state,revision,signal);
- const owner=await identity(transport,state,revision,authentication,signal);
- if(owner.profileId!==connection.profileId||owner.account.homeAccountId!==connection.account.homeAccountId){state.connection=undefined;throw changed();}
+ progress('identity');const {state,revision,owner,token}=await openMailbox(transport,signal);
  progress('folders');
- const token=authentication.accessToken,{excluded,sent}=await mailFolders(transport,state,revision,token,signal),candidates=new Map<string,Message>();
+ const {excluded,sent}=await mailFolders(transport,state,revision,token,signal),candidates=new Map<string,Message>();
  progress('search');
  const terms=searchTerms(scope),select='id,subject,parentFolderId,isDraft,receivedDateTime,sentDateTime,from,sender,toRecipients,ccRecipients,conversationId,hasAttachments';
  const direction=(message:Message):'sent'|'received'=>message.parentFolderId===sent||owner.aliases.has(normalize(message.sender?.emailAddress?.address||''))?'sent':'received';
