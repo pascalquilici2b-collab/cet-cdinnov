@@ -136,7 +136,7 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  if(path==='/reset/undo'&&method==='POST'){
   const data=await body(request,2000),reset=typeof data.id==='string'?data.id:'';
   for(let retry=false;;retry=true){
-   const [trash,current]=await write(db,[db.prepare('SELECT * FROM cert_trash WHERE reset_id=? ORDER BY id').bind(reset),db.prepare('SELECT * FROM cert_dossiers')]);if(!trash.results.length)return reply(404,{error:'Cette réinitialisation a déjà été restaurée.'});
+   const [trash,current]=await write(db,[db.prepare('SELECT * FROM cert_trash WHERE reset_id=? ORDER BY id').bind(reset),db.prepare('SELECT * FROM cert_dossiers')]);if(!trash.results.length)return reply(404,{error:'Ce suivi a déjà été restauré.'});
    const existing=(current.results as unknown as Row[]).map(stored),merged=new Map<string,Dossier>(),statements:Statement[]=[];let restored=0;
    for(const r of trash.results as unknown as Row[]){
     if(!r.version){statements.push(db.prepare('INSERT OR IGNORE INTO cert_dismissed VALUES(?,?,?)').bind(JSON.parse(r.data_json).ref,r.updated_at,r.updated_by));continue;}

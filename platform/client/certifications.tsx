@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {CalendarClock,Check,ChevronDown,ChevronRight,Eye,EyeOff,History,LoaderCircle,Lock,MonitorCheck,Plus,RotateCcw,Search,Trash2,Unplug,Upload,UserRound,UsersRound,X} from 'lucide-react';
+import {CalendarClock,Check,ChevronDown,ChevronRight,Ellipsis,Eye,EyeOff,History,LoaderCircle,Lock,MonitorCheck,Plus,RotateCcw,Search,Trash2,Unplug,Upload,UserRound,UsersRound,X} from 'lucide-react';
 import {daysTo,isExpected,matchesSearch,openRequest,ownerOf,reportKey,sameProject,siteOf,sites,statuses,toWrite,typedIn,upcoming,urgency} from '../certifications-domain';
 import type {Dossier,JemsReport,Site,Status,StoredDossier} from '../certifications-domain';
 import type {Partner} from '../certifications-clients';
@@ -14,7 +14,7 @@ interface Member {email:string;name:string;me:boolean;sites:SiteState[]}
 interface Reset {id:string;at:string;by:string;label:string;dossiers:number}
 interface Data {dossiers:StoredDossier[];me:string;team:Member[];/** Dernières réinitialisations, encore restaurables. */resets?:Reset[];/** Partenaires JEMS du suivi : client, à vérifier, ou masqué. */partenaires?:Partner[]}
 interface Result {site:Site;projet:string;found:boolean;updated:number;created:number;calendar:boolean;partners:{client:string;reports:number}[];unlinked:JemsReport[];/** Lus, mais ce ne sont pas des clients. */aside?:{owner:string;client:string}[];account:string;notices:string[];busy:string[];error?:string;/** Réponse non reçue : le résultat n'est pas connu. */lost?:boolean}
-type Panel={kind:'edit';dossier:StoredDossier|null}|{kind:'accounts'}|{kind:'reset'}|{kind:'partners'}|{kind:'check';other:boolean}|null;
+type Panel={kind:'edit';dossier:StoredDossier|null}|{kind:'accounts'}|{kind:'remove'}|{kind:'restore'}|{kind:'partners'}|{kind:'check';other:boolean}|null;
 class ApiError extends Error{constructor(message:string,readonly status:number,readonly code?:string){super(message);}}
 
 const order:Status[]=['a_creer','rouvert','brouillon','envoye','controle','certifie'];
@@ -67,12 +67,21 @@ const Spin=()=><LoaderCircle className="cert-spin" size={18} aria-hidden/>;
 const regain=(to:()=>HTMLElement|null|undefined)=>setTimeout(()=>{if(document.activeElement===document.body)to()?.focus({preventScroll:true});});
 const Logo=()=><img className="cert-logo" src={jemsLogo} width="82" height="18" alt="Jems"/>;
 /** Bouton de contrôle et ses deux choix de compte. */
+/** Menu ouvert sous un bouton : il se ferme au clic à l'extérieur, au clavier ou après un choix, et le clavier revient au bouton. */
+function useMenu(){
+ const [open,setOpen]=useState(false),box=useRef<HTMLDivElement>(null),back=()=>{setOpen(false);box.current?.querySelector('button')?.focus();};
+ useEffect(()=>{if(!open)return;const out=(e:Event)=>{if(!box.current?.contains(e.target as Node))setOpen(false);},key=(e:KeyboardEvent)=>{if(e.key==='Escape')back();};document.addEventListener('pointerdown',out);document.addEventListener('focusin',out);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',out);document.removeEventListener('focusin',out);document.removeEventListener('keydown',key);};},[open]);
+ return {open,box,toggle:()=>setOpen(o=>!o),pick:(action:()=>void)=>{back();action();}};
+}
 function CheckButton({me,disabled,choose}:{me:string;disabled:boolean;choose:(other:boolean)=>void}){
- const [open,setOpen]=useState(false),box=useRef<HTMLDivElement>(null);
- useEffect(()=>{if(!open)return;const out=(e:Event)=>{if(!box.current?.contains(e.target as Node))setOpen(false);},key=(e:KeyboardEvent)=>{if(e.key==='Escape'){setOpen(false);box.current?.querySelector('button')?.focus();}};document.addEventListener('pointerdown',out);document.addEventListener('focusin',out);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',out);document.removeEventListener('focusin',out);document.removeEventListener('keydown',key);};},[open]);
- const pick=(other:boolean)=>{setOpen(false);box.current?.querySelector('button')?.focus();choose(other);};
- return <div className="cert-check" ref={box}><button className="jems" aria-label="Faire le check sur JEMS" aria-expanded={open} disabled={disabled} onClick={()=>setOpen(o=>!o)}>Faire le check sur <Logo/><ChevronDown size={17} aria-hidden/></button>
-  {open&&<div className="cert-menu"><button onClick={()=>pick(false)}><UserRound size={20} aria-hidden/><span>Compte principal<small>{me}</small></span></button><button onClick={()=>pick(true)}><UsersRound size={20} aria-hidden/><span>Un autre compte<small>Saisir ses identifiants</small></span></button></div>}</div>;
+ const {open,box,toggle,pick}=useMenu();
+ return <div className="cert-check" ref={box}><button className="jems" aria-label="Faire le check sur JEMS" aria-expanded={open} disabled={disabled} onClick={toggle}>Faire le check sur <Logo/><ChevronDown size={17} aria-hidden/></button>
+  {open&&<div className="cert-menu"><button onClick={()=>pick(()=>choose(false))}><UserRound size={20} aria-hidden/><span>Compte principal<small>{me}</small></span></button><button onClick={()=>pick(()=>choose(true))}><UsersRound size={20} aria-hidden/><span>Un autre compte<small>Saisir ses identifiants</small></span></button></div>}</div>;
+}
+function MoreButton({remove,restore}:{/** Absents quand il n'y a rien à supprimer ou à restaurer. */remove?:()=>void;restore?:()=>void}){
+ const {open,box,toggle,pick}=useMenu();
+ return <div className="cert-more" ref={box}><button className="cert-icon" aria-label="Autres actions" title="Autres actions" aria-expanded={open} onClick={toggle}><Ellipsis size={20} aria-hidden/></button>
+  {open&&<div className="cert-menu">{remove&&<button onClick={()=>pick(remove)}><Trash2 size={20} aria-hidden/><span>Supprimer le suivi<small>Tout, ou par projet</small></span></button>}{restore&&<button onClick={()=>pick(restore)}><RotateCcw size={20} aria-hidden/><span>Restaurer<small>Un suivi supprimé</small></span></button>}</div>}</div>;
 }
 function Dialog({title,children,onClose,busy,wide}:{title:string;children:React.ReactNode;onClose:(outside?:boolean)=>boolean|void;busy?:boolean;wide?:boolean}){
  const ref=useRef<HTMLDialogElement>(null),opened=useRef(0),down=useRef(false);
@@ -267,21 +276,28 @@ function PartnersDialog({data,close,choose}:{data:Data;close:()=>void;choose:(ow
  </div></Dialog>;
 }
 /** Vider un projet ou tout le suivi, et restaurer. Le bouton rouge dit exactement ce qui sera retiré. */
-function ResetDialog({data,close,reset,undo}:{data:Data;close:()=>void;reset:(projet:string|undefined,count:number)=>Promise<void>;undo:(r:Reset)=>Promise<void>}){
+function RemoveDialog({data,close,remove}:{data:Data;close:()=>void;remove:(projet:string|undefined,count:number)=>Promise<void>}){
  const projects=useMemo(()=>{const list:string[]=[];for(const d of data.dossiers)if(!list.some(p=>sameProject(p,d.projet)))list.push(d.projet);return list.sort((a,b)=>a.localeCompare(b));},[data]);
- const [scope,setScope]=useState<''|'projet'|'tout'>(''),[projet,setProjet]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),resets=data.resets||[];
+ const [scope,setScope]=useState<''|'projet'|'tout'>(''),[projet,setProjet]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const chosen=scope==='tout'?data.dossiers:scope==='projet'&&projet?data.dossiers.filter(d=>sameProject(d.projet,projet)):[],typed=chosen.filter(typedIn).length,masked=maskedIn(data),unseen=chosen.filter(d=>d.jemsRef&&masked.has(ownerOf(d.jemsRef))).length;
- const run=async(key:string,work:()=>Promise<void>)=>{if(busy)return;setBusy(key);setError('');try{await work();}catch(e){setError((e as Error).message);setBusy('');}};
- return <Dialog title="Réinitialiser le suivi" busy={!!busy} onClose={close}><div className="cert-body">
-  {!!data.dossiers.length&&<><fieldset className="cert-reset" disabled={!!busy}><legend>Que voulez-vous vider ?</legend>
-   <label><input type="radio" name="reinitialiser" checked={scope==='projet'} onChange={()=>setScope('projet')}/><span>Un projet</span></label>
-   {scope==='projet'&&<select aria-label="Projet à vider" value={projet} onChange={e=>setProjet(e.target.value)}><option value="">Choisir un projet</option>{projects.map(p=><option key={p} value={p}>{p}</option>)}</select>}
-   <label><input type="radio" name="reinitialiser" checked={scope==='tout'} onChange={()=>setScope('tout')}/><span>Tout le suivi</span></label></fieldset>
-  <p className="muted">Le suivi est commun à toute l’équipe. Rien ne change sur JEMS, et vos connexions JEMS sont conservées. Un nouveau check JEMS relira ensuite les rapports.</p></>}
-  {!!chosen.length&&<p role="status"><b>{plural(chosen.length,'dossier')}</b> {chosen.length>1?'seront retirés':'sera retiré'}{typed?`, dont ${typed} avec des notes ou des échanges`:', sans note ni échange'}{unseen?`, y compris ${plural(unseen,'dossier masqué','dossiers masqués')} de partenaires qui ne sont pas vos clients`:''}. Vous pourrez les restaurer ici.</p>}
+ const run=async()=>{if(busy||!chosen.length)return;setBusy(true);setError('');try{await remove(scope==='projet'?projet:undefined,chosen.length);}catch(e){setError((e as Error).message);setBusy(false);}};
+ return <Dialog title="Supprimer le suivi" busy={busy} onClose={close}><div className="cert-body">
+  <fieldset className="cert-reset" disabled={busy}><legend>Que voulez-vous supprimer ?</legend>
+   <label><input type="radio" name="supprimer" checked={scope==='tout'} onChange={()=>setScope('tout')}/><span>Tout</span></label>
+   <label><input type="radio" name="supprimer" checked={scope==='projet'} onChange={()=>setScope('projet')}/><span>Par projet</span></label>
+   {scope==='projet'&&<select aria-label="Projet à supprimer" value={projet} onChange={e=>setProjet(e.target.value)}><option value="">Choisir un projet</option>{projects.map(p=><option key={p} value={p}>{p}</option>)}</select>}</fieldset>
+  <p className="muted">Le suivi est commun à toute l’équipe. Rien ne change sur JEMS, et vos connexions JEMS sont conservées. Un nouveau check JEMS relira ensuite les rapports.</p>
+  {!!chosen.length&&<p role="status"><b>{plural(chosen.length,'dossier')}</b> {chosen.length>1?'seront supprimés':'sera supprimé'}{typed?`, dont ${typed} avec des notes ou des échanges`:', sans note ni échange'}{unseen?`, y compris ${plural(unseen,'dossier masqué','dossiers masqués')} de partenaires qui ne sont pas vos clients`:''}. Vous pourrez les restaurer depuis le menu «&nbsp;⋯&nbsp;».</p>}
   {error&&<p className="cert-error" role="alert">{error}</p>}
-  {!!resets.length&&<section><h3>Réinitialisations récentes</h3><ul className="cert-plain cert-resets">{resets.map(r=><li key={r.id}><span><b>{r.label}</b> <small className="muted">{plural(r.dossiers,'dossier')}, le {stamp(r.at)} par {r.by===data.me?'vous':short(r.by)}</small></span><button type="button" aria-disabled={!!busy} onClick={()=>void run(r.id,()=>undo(r))}>{busy===r.id&&<Spin/>}Restaurer</button></li>)}</ul></section>}
-  {!!data.dossiers.length&&<footer><button type="button" className="danger" aria-disabled={!!busy||!chosen.length} onClick={()=>{if(chosen.length)void run('reset',()=>reset(scope==='projet'?projet:undefined,chosen.length));}}>{busy==='reset'?<Spin/>:<RotateCcw size={17} aria-hidden/>}{busy==='reset'?'Réinitialisation…':chosen.length?`Retirer ${plural(chosen.length,'dossier')}`:'Réinitialiser'}</button><button type="button" className="quiet" disabled={!!busy} onClick={close}>Annuler</button></footer>}
+  <footer><button type="button" className="danger" aria-disabled={busy||!chosen.length} onClick={()=>void run()}>{busy?<Spin/>:<Trash2 size={17} aria-hidden/>}{busy?'Suppression…':chosen.length?`Supprimer ${plural(chosen.length,'dossier')}`:'Supprimer'}</button><button type="button" className="quiet" disabled={busy} onClick={close}>Annuler</button></footer>
+ </div></Dialog>;
+}
+function RestoreDialog({data,close,undo}:{data:Data;close:()=>void;undo:(r:Reset)=>Promise<void>}){
+ const [busy,setBusy]=useState(''),[error,setError]=useState(''),resets=data.resets||[];
+ const run=async(r:Reset)=>{if(busy)return;setBusy(r.id);setError('');try{await undo(r);}catch(e){setError((e as Error).message);setBusy('');}};
+ return <Dialog title="Restaurer un suivi supprimé" busy={!!busy} onClose={close}><div className="cert-body">
+  {error&&<p className="cert-error" role="alert">{error}</p>}
+  {resets.length?<><p className="muted">Les dossiers reviennent avec leurs notes et leurs échanges.</p><ul className="cert-plain cert-resets">{resets.map(r=><li key={r.id}><span><b>{r.label}</b> <small className="muted">{plural(r.dossiers,'dossier')}, le {stamp(r.at)} par {r.by===data.me?'vous':short(r.by)}</small></span><button type="button" aria-label={'Restaurer '+r.label} aria-disabled={!!busy} onClick={()=>void run(r)}>{busy===r.id&&<Spin/>}Restaurer</button></li>)}</ul></>:<p>Il n’y a plus rien à restaurer.</p>}
  </div></Dialog>;
 }
 /** Filtres gardés dans l'onglet, un jeu par personne ; la coque les efface à la déconnexion. Rien n'est écrit dans l'adresse de la page. */
@@ -334,7 +350,7 @@ function Certifications({baseUrl,user,isActive,getSession,send=fetch}:Certificat
  return <div className="certifications" ref={root} tabIndex={-1}>
   <input ref={file} type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f);}}/>
   <div className="cert-top"><ul className="cert-team">{data.team.map(m=><li key={m.email}><b>{m.me?'Vous':short(m.email)}</b> <span>{summary(m.sites)}</span>{m.me&&(m.sites.some(s=>s.connected)?<button className="link" onClick={()=>setPanel({kind:'accounts'})}>Gérer</button>:<button className="link" onClick={()=>setPanel({kind:'check',other:false})}>Connecter</button>)}</li>)}</ul>
-   <div className="cert-actions"><CheckButton me={data.me} disabled={false} choose={other=>setPanel({kind:'check',other})}/><button onClick={()=>setPanel({kind:'edit',dossier:null})}><Plus size={18} aria-hidden/>Ajouter</button><MailButton open={()=>setMailing(true)}/>{!!data.dossiers.length&&importButton('Importer')}{!!(data.dossiers.length||data.resets?.length)&&<button onClick={()=>setPanel({kind:'reset'})}><RotateCcw size={18} aria-hidden/>Réinitialiser</button>}</div></div>
+   <div className="cert-actions"><CheckButton me={data.me} disabled={false} choose={other=>setPanel({kind:'check',other})}/><button onClick={()=>setPanel({kind:'edit',dossier:null})}><Plus size={18} aria-hidden/>Ajouter</button><MailButton open={()=>setMailing(true)}/>{!!data.dossiers.length&&importButton('Importer')}{!!(data.dossiers.length||data.resets?.length)&&<MoreButton remove={data.dossiers.length?()=>setPanel({kind:'remove'}):undefined} restore={data.resets?.length?()=>setPanel({kind:'restore'}):undefined}/>}</div></div>
   {error&&<div className="cert-note" data-tone="warn" role="alert"><Unplug size={20} aria-hidden/><div><b>La liste n’a pas pu être actualisée.</b><p>{error}</p>{retryButton}</div></div>}
   {imported&&<div className="cert-note" data-tone={imported.failed?'warn':undefined} role={imported.failed?'alert':'status'}><Upload size={20} aria-hidden/><div><b>{imported.title}</b><ul className="cert-plain">{imported.lines.map((x,i)=><li key={i}>{x}</li>)}</ul><button onClick={()=>setImported(null)}>Fermer</button></div></div>}
   {!data.dossiers.length?<div className="cert-empty"><p>Aucun dossier pour le moment. Importez votre suivi actuel, ou faites un check sur JEMS pour récupérer vos rapports.</p>{importButton('Importer un fichier')}</div>:<>
@@ -350,7 +366,8 @@ function Certifications({baseUrl,user,isActive,getSession,send=fetch}:Certificat
   <div className="cert-toast" role="status">{message&&<span key={message}><Check size={18} aria-hidden/>{message}{masked&&<button onClick={clear}>Tout afficher</button>}</span>}</div>
   {mailing&&<MailRequests Dialog={Dialog} transport={mailbox} api={api} refresh={load} close={()=>{setMailing(false);home();}}/>}
   {panel?.kind==='edit'&&<Edit dossier={panel.dossier} clients={clients} close={()=>{setPanel(null);const d=panel.dossier;if(d&&hides(d))say(`${d.projet} est toujours dans le suivi.`,true);void load();}} latest={async id=>{const next=await api('') as Data;setData(next);return next.dossiers.find(x=>x.id===id)||null;}} save={async(d,from)=>{const {id:_i,version:_v,updatedAt:_a,updatedBy:_b,...body}=d as StoredDossier;const saved=(from?await api('/dossiers/'+from.id,'PUT',body,from.version):await api('/dossiers','POST',body)).dossier as StoredDossier;await done(upcoming(body,now())?`Dossier enregistré dans les rapports à venir. Il rejoindra la liste principale le ${day(after(body.finPeriode))}, une fois sa période terminée.`:'Dossier enregistré.',saved);}} remove={async from=>{await api('/dossiers/'+from.id,'DELETE',undefined,from.version);await done('Dossier supprimé.');}}/>}
-  {panel?.kind==='reset'&&<ResetDialog data={data} close={()=>{setPanel(null);home();}} reset={async(projet,count)=>{try{const x=await api('/reset','POST',{...(projet===undefined?{}:{projet}),dossiers:count}) as {label:string;removed:number};await done(`${projet===undefined?'Suivi réinitialisé':x.label+' réinitialisé'}\u00a0: ${plural(x.removed,'dossier retiré','dossiers retirés')}. Restaurable avec «\u00a0Réinitialiser\u00a0».`);}catch(e){if([404,409].includes((e as ApiError).status))await load();throw e;}}} undo={async x=>{try{const y=await api('/reset/undo','POST',{id:x.id}) as {restored:number;completed:number};await done([y.restored&&plural(y.restored,'dossier restauré','dossiers restaurés'),y.completed&&plural(y.completed,'dossier complété','dossiers complétés')+' avec les notes d’avant'].filter(Boolean).join(', ')+'.');}catch(e){if([404,409].includes((e as ApiError).status))await load();throw e;}}}/>}
+  {panel?.kind==='remove'&&<RemoveDialog data={data} close={()=>{setPanel(null);home();}} remove={async(projet,count)=>{try{const x=await api('/reset','POST',{...(projet===undefined?{}:{projet}),dossiers:count}) as {label:string;removed:number};await done(`${projet===undefined?'Suivi supprimé':'Suivi de '+x.label+' supprimé'}\u00a0: ${plural(x.removed,'dossier')}. Restaurable depuis le menu «\u00a0⋯\u00a0».`);}catch(e){if([404,409].includes((e as ApiError).status))await load();throw e;}}}/>}
+  {panel?.kind==='restore'&&<RestoreDialog data={data} close={()=>{setPanel(null);home();}} undo={async x=>{try{const y=await api('/reset/undo','POST',{id:x.id}) as {restored:number;completed:number};await done([y.restored&&plural(y.restored,'dossier restauré','dossiers restaurés'),y.completed&&plural(y.completed,'dossier complété','dossiers complétés')+' avec les notes d’avant'].filter(Boolean).join(', ')+'.');}catch(e){if([404,409].includes((e as ApiError).status))await load();throw e;}}}/>}
   {panel?.kind==='partners'&&<PartnersDialog data={data} close={()=>{setPanel(null);home();}} choose={(owner,suivi)=>choose([{owner,suivi}])}/>}
   {panel?.kind==='accounts'&&<Accounts me={data.me} state={mine.sites} close={()=>setPanel(null)} connect={async(site,credentials)=>{await api('/jems/account','PUT',{...credentials,site});}} disconnect={async site=>{await api('/jems/account?site='+site,'DELETE');}} refresh={load}/>}
   {panel?.kind==='check'&&<JemsCheck key={String(panel.other)} choose={choose} data={data} other={panel.other} known={[...new Set(data.dossiers.map(d=>d.jemsCompte).filter(c=>c&&c!==data.me))]} active={isActive} close={()=>{setPanel(null);void load();}} connect={async(site,credentials)=>{if(panel.other)return (await api('/jems/session','POST',{...credentials,site})).token;await api('/jems/account','PUT',{...credentials,site});}} refresh={load} projects={(site,token)=>api('/jems/projects','POST',token?{token}:{site})} run={async({site,projet},token,step)=>{const who=token?{token}:{site};let r=await api('/jems/check','POST',{projet,...who});while(r.suite){if(!isActive())throw new ApiError('Contrôle interrompu.',0);step(`${plural(r.read,'partenaire lu','partenaires lus')} sur ${r.total}`);r=await api('/jems/check','POST',{projet,...who,suite:r.suite});}return {...r,projet,site};}} link={async(report,dossierId,account)=>{await api('/jems/link','POST',{report,dossierId,account});await load();}}/>}

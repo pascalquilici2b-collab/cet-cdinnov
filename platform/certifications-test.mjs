@@ -367,7 +367,7 @@ try{
   assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/dossiers/'+again.id,{method:'PUT',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json','If-Match':String(version),Cookie:a.cookie},body:JSON.stringify({...body,note:'note récente'})})).status,200);
   const back=await(await call(a,'/reset/undo','POST',{id:done.id})).json();assert.ok(back.completed>=1);
   const after=await list(),same=after.filter(d=>d.jemsRef==='10/20/31');assert.equal(same.length,1);assert.equal(same[0].note,'note récente');assert.equal(same[0].prochaineAction,linked.prochaineAction);assert.deepEqual(same[0].pointsDemandes,linked.pointsDemandes);
-  assert.ok(same[0].historique.some(e=>e.qui==='Avant la réinitialisation'&&e.texte.includes(linked.note)));for(const e of linked.historique)assert.ok(same[0].historique.some(x=>x.texte===e.texte));
+  assert.ok(same[0].historique.some(e=>e.qui==='Avant la suppression'&&e.texte.includes(linked.note)));for(const e of linked.historique)assert.ok(same[0].historique.some(x=>x.texte===e.texte));
   assert.equal(new Set(after.filter(d=>d.jemsRef).map(d=>d.jemsRef)).size,after.filter(d=>d.jemsRef).length);assert.ok(after.some(d=>d.note==='à garder'));
  });
  await check('Restauration : un rapport attendu, créé entre-temps, n’est pas doublé',async()=>{

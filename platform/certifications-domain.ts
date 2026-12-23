@@ -95,7 +95,7 @@ export const sameReport=(old:Dossier,dossiers:StoredDossier[]):StoredDossier|und
 export function recover(now:Dossier,old:Dossier,resetDay:string):Dossier {
  const next=complete(now,old)||{...now},lost=([['note','Note'],['prochaineAction','Prochaine action'],['certificateur','Certificateur'],['demandeLe','Demande reçue le'],['echeance','Réponse attendue le'],['reponduLe','Répondu le']] as const).filter(([k])=>old[k]&&old[k]!==next[k]).map(([k,name])=>name+' : '+old[k]);
  const add=<T,>(a:T[],b:T[])=>{const known=new Set(a.map(x=>JSON.stringify(x)));return [...a,...b.filter(x=>!known.has(JSON.stringify(x)))];};
- return {...next,pointsDemandes:add(next.pointsDemandes,old.pointsDemandes),historique:add(next.historique,[...old.historique,...(lost.length?[{date:resetDay,qui:'Avant la réinitialisation',texte:lost.join('\n')}]:[])])};
+ return {...next,pointsDemandes:add(next.pointsDemandes,old.pointsDemandes),historique:add(next.historique,[...old.historique,...(lost.length?[{date:resetDay,qui:'Avant la suppression',texte:lost.join('\n')}]:[])])};
 }
 /** Rapproche tout un relevé. Deux rapports possibles pour un même dossier restent à rattacher à la main. */
 export function matchReports(reports:JemsReport[],dossiers:StoredDossier[]):{report:JemsReport;dossier:StoredDossier|null}[] {
