@@ -35,7 +35,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),limit=240_000;
-const platform=`release certifications identity portal portal-employee-access security-access session-security
+const platform=`release certifications certifications-mails identity portal portal-employee-access security-access session-security
  frontend-security auth-response account-access account-roles business dashboard finance personnel record
  leave-accrual project-activity projects-effective-clients market-client-filter document-engine-wake
  document-ocr document-ocr-pdf facturx-integrity ai-benchmark ai-truncation
@@ -61,7 +61,7 @@ const platform=`release certifications identity portal portal-employee-access se
  mission-profiles modules-documents rh rh-document-files rh-lifecycle rh-lifecycle-race rh-missions-domain
  rh-payment-pdf rh-stamping-capacity stamping-ai-security stamping-filenames stamping-layout-ai
  stamping-portal stamping-zip
- frontend-artifact identity-browser certifications-browser browser session-startup-browser session-ui-browser
+ frontend-artifact identity-browser certifications-browser certifications-mails-browser browser session-startup-browser session-ui-browser
  facturx-session-browser personnel-browser leave-permissions-ui modules-clients
  markets-contract-setup-ui mission-letters-ui outlook-compose-ui client-rh-space-ui
  billing-additional-references-ui billing-attention-ui billing-business-code-invoices-ui

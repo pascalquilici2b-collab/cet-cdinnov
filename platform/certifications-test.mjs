@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
 import {testEnvironment,users} from '../marches/test.mjs';
-import {migrateCertifications} from './certifications-schema.mjs';
-import {applyReport,expectedReports,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
+import {migrateCertifications as migrateTracking} from './certifications-schema.mjs';
+import {migrateBilling} from './billing-schema.mjs';
+import {seedBusinessDocument} from './business-migration.mjs';
+import {classify,sameBody} from './certifications-clients.ts';
+import {applyReport,expectedReports,fresh,sameReport,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
 
 delete process.env.MARCHES_TEST_WORKER;process.env.MARCHES_TEST_COMPATIBILITY_DATE='2026-06-09';
+// La rubrique lit aussi la base clients et les affaires, installées avant elle.
+const migrateCertifications=async db=>{await migrateBilling(db);await migrateTracking(db);};
 let checks=0;const check=async(name,fn)=>{await fn();console.log('OK '+name);checks++;};
 const base={projet:'Alpha',client:'Client Démo',rapport:'P3',statut:'envoye',transmisLe:'2026-10-01'};
 const report={ref:'10/20/30',projet:'ALPHA',client:'Client Demo',numero:2,periode:3,statut:'certifie',envoyeLe:'2026-10-02',certifieLe:'2026-11-05'};
@@ -24,6 +29,23 @@ await check('Jems fait foi pour le statut, le reste est conservé',()=>{
  const d=validateDossier({...base,note:'à garder',demandeLe:'2026-10-20'});assert.ok(openRequest(d));
  const seen=applyReport(d,report,'2026-12-22T00:00:00Z',users[0],'x@jems.invalid');assert.equal(seen.statut,'certifie');assert.equal(seen.certifieLe,'2026-11-05');assert.equal(seen.note,'à garder');assert.equal(seen.demandeLe,'2026-10-20');assert.equal(seen.jemsCompte,'x@jems.invalid');assert.ok(!openRequest(seen));
  const back=applyReport(seen,{...report,statut:'rouvert'},'x',users[0],'y');assert.equal(back.statut,'rouvert');assert.equal(back.certifieLe,'');assert.ok(openRequest(back));
+});
+
+await check('Clients reconnus malgré les sigles, sans confondre deux organismes',()=>{
+ for(const [a,b] of [['OER','OER - OFFICE DES EAUX DE LA ROCHE'],['ES PACA','EMPLOI SERVICE PACA'],['CD Nord','Conseil Départemental du Nord'],['PP6 EPXYZ','EPXYZ'],['CCI V','CCI Vallée'],['CCI de VALLEE','CCI Vallée'],['ABRI Ville','PRESTATAIRE/CENTRALE ABRI VILLE']])assert.ok(sameBody(a,b),a+' = '+b);
+ for(const [a,b] of [['CD 07','CD Nord'],['CD Nord','CCI du Nord'],['PN ALTO','PN BASSO'],['','x'],['de la','de la']])assert.ok(!sameBody(a,b),a+' ≠ '+b);
+ assert.ok(sameBody('RVS','ROUGE VERT SAS'));assert.ok(!sameBody('RVS','ROUGE VERT SAS',false),'un sigle seul ne suffit pas');
+});
+await check('Chef de file : seuls les clients sont suivis, projet par projet',()=>{
+ const p=(id,projet,client,saisi)=>({owner:`1/${id}/`,projet,client,saisi}),clients=[{names:['Office des eaux','ODE']},{names:['Département du Nord','Conseil départemental du Nord']},{names:['Chambre du littoral','CDL','Établissement du littoral','EDL']}],deals=[{client:'ODE - OFFICE DES EAUX',text:'AMO PROJ-MAB'},{client:'CABINET/CENTRALE CD NORD',text:'AMO PROJ GEO'},{client:'OFFICE DES EAUX - PROJ GEO',text:''},{client:'EMPLOI SERVICE SUD',text:'MISSION'}];
+ const see=(rows,choices=new Map(),c=clients)=>classify(rows,c,deals,choices).map(x=>x.etat);
+ assert.deepEqual(see([p(1,'PROJ-MAB','ODE'),p(2,'PROJ-MAB','CD Nord'),p(3,'PROJ-MAB','PARCO ALTO'),p(4,'PROJ-GEO','CD Nord'),p(5,'Proj.Geo','ODE'),p(6,'PROJ-GEO','GEOPARCO')]),['suivi','verifier','masque','suivi','suivi','masque']);
+ // Aucun partenaire du projet n'a de trace : un client reste suivi. Deux noms du même client ne s'opposent pas.
+ assert.deepEqual(see([p(1,'NEUF','CDL'),p(2,'NEUF','EDL'),p(3,'NEUF','ES Sud'),p(4,'NEUF','INCONNU')]),['suivi','suivi','suivi','masque']);
+ // Mêmes initiales qu'une affaire sans rapport : ce n'est pas un client.
+ assert.deepEqual(classify([p(1,'PROJ-MAB','RVS')],clients,[{client:'ROUGE VERT SAS',text:'AMO'}],new Map()).map(x=>x.etat),['masque']);
+ assert.deepEqual(see([p(1,'PROJ-MAB','PARCO ALTO',true)]),['verifier'],'déjà annoté : jamais masqué sans demander');
+ assert.deepEqual(see([p(1,'PROJ-MAB','ODE'),p(2,'PROJ-MAB','PARCO ALTO')],new Map([['1/1/',false],['1/2/',true]])),['masque','suivi']);
 });
 
 await check('Rapports attendus d’après le calendrier du projet',()=>{
@@ -235,6 +257,23 @@ try{
  await check('Contrôles simultanés sans doublon',async()=>{
   await reset();calendar();await call(a,'/dossiers','POST',D);J.reports[20]=[rep(30,1,'Certified',3)];const both=await Promise.all([run(a),run(b)]);assert.deepEqual(both.map(r=>r.status),[200,200]);assert.deepEqual((await list()).map(d=>d.jemsRef).sort(),['10/20/30','10/20/P4','10/20/P5']);
  });
+ await check('Partenaires non clients : ni ajoutés, ni proposés, et réversibles',async()=>{
+  await reset();const code=(id,client,label)=>({id,code1:26,code2:Number(id.slice(1)),label,client,montantHT:1}),names=async()=>{const x=await(await call(a)).json();return [x.dossiers.map(d=>d.client).sort(),Object.fromEntries(x.partenaires.map(p=>[p.client,p.etat]))];};
+  J.partners=[{id:20,abbreviation:'Client Demo'},{id:21,abbreviation:'PARCO ALTO'},{id:22,abbreviation:'CD Nord'},{id:23,abbreviation:'PARCO BASSO'}];for(const id of [20,21,22,23])J.reports[id]=[rep(id*10,1,'Submitted',3)];
+  // Base clients vide : rien ne permet de trancher, tout est proposé comme avant.
+  assert.equal((await run()).unlinked.length,4);await call(a,'/dossiers','POST',{...D,client:'PARCO ALTO',jemsRef:'10/21/210'});assert.deepEqual((await(await call(a)).json()).partenaires,[]);
+  await seedBusinessDocument(two.db,'budgets',{clients:[{id:'c1',name:'Client Demo'},{id:'c2',name:'Conseil Départemental du Nord'}]},1);await two.setPortal(JSON.stringify({auth:{accounts,allowed:Object.keys(accounts)},codesAffaires:[code('c1','Client Demo','AMO ALPHA')]}));
+  assert.deepEqual(await names(),[['PARCO ALTO'],{'PARCO ALTO':'masque'}],'gardé en base, masqué à l’écran');J.reports[21]=[rep(210,1,'Certified',3)];
+  let r=await run();assert.deepEqual(r.unlinked.map(x=>x.client),['Client Demo','CD Nord']);assert.deepEqual(r.aside.map(p=>p.client).sort(),['PARCO ALTO','PARCO BASSO']);assert.equal((await list())[0].statut,'certifie','un dossier masqué reste à jour');
+  await call(a,'/jems/link','POST',{report:r.unlinked[0],dossierId:'',account:''});await call(a,'/jems/link','POST',{report:r.unlinked[1],dossierId:'',account:''});assert.deepEqual((await names())[1],{'PARCO ALTO':'masque','Client Demo':'suivi','CD Nord':'verifier'});
+  const choose=(choix,who=a)=>call(who,'/partners','POST',{choix});for(const bad of [[],null,[{owner:'10/21',suivi:true}],[{owner:'10/21/',suivi:1}],[{owner:"x'/1/",suivi:true}]])assert.equal((await choose(bad)).status,400);
+  const lines=await history();assert.equal((await choose([{owner:'10/22/',suivi:false},{owner:'10/23/',suivi:true}],b)).status,200);assert.equal(await history(),lines,'aucun dossier modifié');assert.equal((await names())[1]['CD Nord'],'masque','choix commun à l’équipe');
+  r=await run();assert.deepEqual(r.unlinked.map(x=>x.client),['PARCO BASSO']);assert.deepEqual(r.aside.map(p=>p.client).sort(),['CD Nord','PARCO ALTO']);
+  // Un rapport attendu d'un partenaire masqué n'entre pas au suivi ; une fois suivi de nouveau, il y entre.
+  calendar();r=await run();assert.ok(!(await list()).some(d=>d.jemsRef.startsWith('10/22/P')));await choose([{owner:'10/22/',suivi:true}]);await run();assert.ok((await list()).some(d=>d.jemsRef.startsWith('10/22/P')));
+  // Annoté par l'équipe : on demande, on ne masque pas.
+  const d=(await(await call(a)).json()).dossiers.find(x=>x.client==='PARCO ALTO');await call(a,'/dossiers/'+d.id,'PUT',{...d,note:'à surveiller'},d.version);assert.equal((await names())[1]['PARCO ALTO'],'verifier');
+ });
  await check('Compte réinitialisé, retiré ou recréé : connexion JEMS effacée',async()=>{
   const connected=async()=>(await rows('SELECT email FROM cert_jems_accounts ORDER BY email')).map(r=>r.email);assert.deepEqual(await connected(),[users[0],pm]);
   let r=await raw(a,'portal/accounts','POST',{email:pm,action:'reset'});assert.equal(r.status,200);const {token}=await r.json();assert.deepEqual(await connected(),[users[0]]);
@@ -305,6 +344,35 @@ try{
   const now=(await list()).find(d=>d.id===m.id);assert.deepEqual([now.statut,now.jemsRef,now.numero,now.note,now.prochaineAction,now.historique.length,now.pointsDemandes.length,now.version],['envoye','10/20/31',m.numero,row.note,'relancer',1,1,m.version+1]);assert.equal(now.jemsVuLe,m.jemsVuLe);
   r=await(await call(a,'/import','POST',{dossiers:[{...row,note:'autre note'}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[0,0,1]);assert.equal((await list()).find(d=>d.id===m.id).note,row.note,'une saisie n’est pas remplacée');
   r=await(await call(a,'/import','POST',{dossiers:[{...row,id:'l-1'},{...row,id:'l-2',note:'autre'}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[0,0,2]);assert.ok(count>=1);
+ });
+ await check('Réinitialiser un projet, puis restaurer : notes, versions et rapports masqués reviennent',async()=>{
+  const reset=(b,who=a)=>call(who,'/reset','POST',b),undo=id=>call(a,'/reset/undo','POST',{id}),state=async()=>(await(await call(a)).json()),plain=list=>list.map(({version:_v,updatedAt:_a,updatedBy:_b,...d})=>d).sort((x,y)=>x.id.localeCompare(y.id));
+  await call(a,'/dossiers','POST',{projet:'Autre projet',client:'Client Z',rapport:'P1',statut:'envoye',note:'à garder'});
+  await three.db.prepare("INSERT OR IGNORE INTO cert_dismissed VALUES('10/20/P7','2026-12-01T08:00:00Z',?)").bind(users[0]).run();
+  await three.db.prepare("INSERT OR IGNORE INTO cert_dismissed VALUES('99/20/P7','2026-12-01T08:00:00Z',?)").bind(users[0]).run();
+  const hidden=async()=>(await three.db.prepare('SELECT jems_ref FROM cert_dismissed ORDER BY jems_ref').all()).results.map(r=>r.jems_ref),before=plain(await list()),masks=await hidden(),alpha=before.filter(d=>d.projet.toLowerCase()==='alpha').length;
+  assert.ok(alpha>0&&alpha<before.length);assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/reset',{method:'POST',body:'{}'})).status>=401,true);
+  assert.equal((await reset({projet:'  ',dossiers:1})).status,400);assert.equal((await reset({projet:'Inconnu',dossiers:1})).status,404);assert.equal((await reset({projet:'ALPHA',dossiers:alpha+1})).status,409);assert.deepEqual(plain(await list()),before,'aucun refus ne retire rien');
+  const done=await(await reset({projet:'alpha',dossiers:alpha})).json();assert.equal(done.removed,alpha);
+  let now=await state();assert.deepEqual(now.dossiers.map(d=>d.projet),before.filter(d=>d.projet.toLowerCase()!=='alpha').map(d=>d.projet));assert.deepEqual([now.resets[0].id,now.resets[0].dossiers,now.resets[0].by],[done.id,alpha,users[0]]);
+  assert.ok(!(await hidden()).includes('10/20/P7')&&(await hidden()).includes('99/20/P7'),'seul ce projet redevient lisible');assert.ok(now.team.find(t=>t.me).sites.every(x=>x.connected),'connexions JEMS conservées');
+  assert.deepEqual(await(await undo(done.id)).json(),{restored:alpha,completed:0});assert.deepEqual(plain(await list()),before);assert.deepEqual(await hidden(),masks);
+  assert.equal((await undo(done.id)).status,404);assert.deepEqual((await state()).resets,[]);
+ });
+ await check('Réinitialiser tout, relire JEMS, puis restaurer : aucun doublon, aucune saisie perdue',async()=>{
+  const before=await list(),linked=before.find(d=>d.jemsRef==='10/20/31');assert.ok(linked.note);
+  const done=await(await call(b,'/reset','POST',{dossiers:before.length})).json();assert.equal(done.removed,before.length);assert.deepEqual(await list(),[]);assert.equal((await call(a,'/reset','POST',{dossiers:0})).status,404);
+  const found=(await(await checkOn('maritime')).json()).unlinked;for(const report of found)await call(a,'/jems/link','POST',{report});
+  const again=(await list()).find(d=>d.jemsRef==='10/20/31');assert.equal(again.note,'');const {id:_i,version,updatedAt:_a,updatedBy:_b,...body}=again;
+  assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/dossiers/'+again.id,{method:'PUT',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json','If-Match':String(version),Cookie:a.cookie},body:JSON.stringify({...body,note:'note récente'})})).status,200);
+  const back=await(await call(a,'/reset/undo','POST',{id:done.id})).json();assert.ok(back.completed>=1);
+  const after=await list(),same=after.filter(d=>d.jemsRef==='10/20/31');assert.equal(same.length,1);assert.equal(same[0].note,'note récente');assert.equal(same[0].prochaineAction,linked.prochaineAction);assert.deepEqual(same[0].pointsDemandes,linked.pointsDemandes);
+  assert.ok(same[0].historique.some(e=>e.qui==='Avant la réinitialisation'&&e.texte.includes(linked.note)));for(const e of linked.historique)assert.ok(same[0].historique.some(x=>x.texte===e.texte));
+  assert.equal(new Set(after.filter(d=>d.jemsRef).map(d=>d.jemsRef)).size,after.filter(d=>d.jemsRef).length);assert.ok(after.some(d=>d.note==='à garder'));
+ });
+ await check('Restauration : un rapport attendu, créé entre-temps, n’est pas doublé',async()=>{
+  const d=(id,jemsRef,rapport)=>({...fresh({ref:jemsRef,projet:'A',client:'C',numero:1,periode:4,statut:'envoye',envoyeLe:'',certifieLe:''},'C'),id,jemsRef,rapport}),created=d('n','10/20/40','P4');
+  assert.equal(sameReport(d('o','10/20/P4','P4'),[created]),created);assert.equal(sameReport(d('o','10/20/P5','P5'),[created]),undefined);assert.equal(sameReport(d('o','10/21/P4','P4'),[created]),undefined);assert.equal(sameReport(d('o','10/20/39','P4'),[created]),undefined);
  });
  await check('Compte principal avec une autre adresse JEMS sur un site',async()=>{
   assert.equal((await call(a,'/jems/account','PUT',{site:'euromed',password:S.password.euromed,username:' '})).status,400);

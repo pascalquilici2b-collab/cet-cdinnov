@@ -11,7 +11,7 @@ export type Site=keyof typeof sites;
 /** Les références Maritime gardent leur forme d'origine ; les autres commencent par le nom du site, car deux sites réutilisent les mêmes numéros. */
 export const refPrefix=(site:Site)=>site==='maritime'?'':site+'-';
 export const siteOf=(ref:string):Site|null=>!ref?null:ref.startsWith('euromed-')?'euromed':'maritime';
-export interface Exchange {date:string;qui:string;texte:string;lien?:string}
+export interface Exchange {date:string;/** « 14:32 », heure de Paris, quand le mail est connu. */heure?:string;qui:string;texte:string;lien?:string}
 export interface Dossier {
  projet:string;client:string;rapport:string;certificateur:string;statut:Status;
  transmisLe:string;demandeLe:string;echeance:string;reponduLe:string;certifieLe:string;
@@ -46,7 +46,7 @@ export function validateDossier(input:unknown):Dossier {
   const item={date:String(e?.date??''),qui:String(e?.qui??''),texte:String(e?.texte??''),lien:String(e?.lien??'')};
   // Un texte trop long est refusé, jamais coupé sans le dire.
   if(item.qui.length>200)bad('Nom trop long dans un échange (200 caractères au maximum).');if(item.texte.length>20000)bad('Texte trop long dans un échange (20 000 caractères au maximum).');
-  return {date:/^\d{4}-\d\d-\d\d$/.test(item.date)?item.date:'',qui:item.qui,texte:item.texte,...(/^https:\/\//.test(item.lien)&&item.lien.length<2000?{lien:item.lien}:{})};
+  return {date:/^\d{4}-\d\d-\d\d$/.test(item.date)?item.date:'',...(/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(e?.heure??''))?{heure:String(e.heure)}:{}),qui:item.qui,texte:item.texte,...(/^https:\/\//.test(item.lien)&&item.lien.length<2000?{lien:item.lien}:{})};
  });
  return out as unknown as Dossier;
 }
@@ -59,6 +59,11 @@ export const sameProject=(a:string,b:string)=>!!compact(a)&&compact(a)===compact
 export function reportKey(label:string):{kind:'P'|'R';number:number}|null{const m=label.match(/^\s*([PR])[.\s]?(\d{1,2})\b/i);return m?{kind:m[1].toUpperCase() as 'P'|'R',number:Number(m[2])}:null;}
 const initials=once(value=>value.split(/[^\p{L}\p{N}]+/u).filter(w=>/^\p{Lu}/u.test(w)).map(w=>normal(w)[0]).join(''));
 export function sameClient(a:string,b:string):boolean{const x=plain(a),y=plain(b);if(!x||!y)return false;return x===y||(' '+x+' ').includes(' '+y+' ')||(' '+y+' ').includes(' '+x+' ')||(compact(a).length>2&&compact(a)===initials(b))||(compact(b).length>2&&compact(b)===initials(a));}
+/** Noms d'un même organisme dans les mails du pôle. JEMS peut en faire deux partenaires d'un même projet :
+ * ces noms ne servent donc qu'à proposer un dossier pour un mail, jamais au contrôle JEMS. */
+const mailAliases=[['EPCIC','EPCI de Corse','CCI','CCIC','CCI de Corse','CCI Corse'],['France Travail PACA','FT PACA'],['Département du Var','CD83','CD Var']].map(names=>new Set(names.map(compact)));
+export const sameMailName=(a:string,b:string)=>!!compact(a)&&compact(a)===compact(b);
+export const mailAliasOf=(name:string)=>mailAliases.findIndex(names=>names.has(compact(name)));
 /** « projet/partenaire/ » d'une référence JEMS. */
 export const ownerOf=(ref:string)=>ref.split('/').slice(0,2).join('/')+'/';
 /** Rattache un rapport à un dossier sans jamais deviner : un doute laisse le rapport à rattacher à la main. */
@@ -84,6 +89,14 @@ export function complete(dossier:Dossier,row:Dossier):Dossier|null {
  if(!next.historique.length&&row.historique.length){next.historique=row.historique;changes=true;}
  return changes?next:null;
 }
+/** Même rapport JEMS qu'avant une réinitialisation, y compris quand le rapport attendu a été créé depuis. */
+export const sameReport=(old:Dossier,dossiers:StoredDossier[]):StoredDossier|undefined=>!old.jemsRef?undefined:dossiers.find(d=>d.jemsRef===old.jemsRef)||dossiers.find(d=>!!d.jemsRef&&ownerOf(d.jemsRef)===ownerOf(old.jemsRef)&&isExpected(d.jemsRef)!==isExpected(old.jemsRef)&&periodOf(d)!==null&&periodOf(d)===periodOf(old));
+/** Rend à un dossier relu sur JEMS les saisies d'avant la réinitialisation. Une saisie plus récente reste ; l'ancienne est alors gardée dans les échanges. */
+export function recover(now:Dossier,old:Dossier,resetDay:string):Dossier {
+ const next=complete(now,old)||{...now},lost=([['note','Note'],['prochaineAction','Prochaine action'],['certificateur','Certificateur'],['demandeLe','Demande reçue le'],['echeance','Réponse attendue le'],['reponduLe','Répondu le']] as const).filter(([k])=>old[k]&&old[k]!==next[k]).map(([k,name])=>name+' : '+old[k]);
+ const add=<T,>(a:T[],b:T[])=>{const known=new Set(a.map(x=>JSON.stringify(x)));return [...a,...b.filter(x=>!known.has(JSON.stringify(x)))];};
+ return {...next,pointsDemandes:add(next.pointsDemandes,old.pointsDemandes),historique:add(next.historique,[...old.historique,...(lost.length?[{date:resetDay,qui:'Avant la réinitialisation',texte:lost.join('\n')}]:[])])};
+}
 /** Rapproche tout un relevé. Deux rapports possibles pour un même dossier restent à rattacher à la main. */
 export function matchReports(reports:JemsReport[],dossiers:StoredDossier[]):{report:JemsReport;dossier:StoredDossier|null}[] {
  const found=reports.map(report=>({report,dossier:matchReport(report,dossiers)}));
@@ -108,6 +121,8 @@ export function withoutOlder<R extends {reports:JemsReport[];partners:{ref:strin
  const older=(ref:string)=>newer.has(ref+'/');
  return {reading:{...reading,reports:reading.reports.filter(r=>!newer.has(ownerOf(r.ref))),partners:reading.partners.filter(p=>!older(p.ref))},kept:reading.partners.filter(p=>older(p.ref)).map(p=>p.client)};
 }
+/** L'équipe a écrit quelque chose dans ce dossier. */
+export const typedIn=(d:Dossier):boolean=>!!(d.note||d.prochaineAction||d.certificateur||d.demandeLe||d.echeance||d.reponduLe||d.pointsDemandes.length||d.historique.length);
 /** Décide de tout ce qu'un relevé change dans le suivi, sans rien écrire. */
 export function planCheck(reading:{reports:JemsReport[];partners:{ref:string;sure:boolean}[]},dossiers:StoredDossier[],dismissed:Set<string>,now:string,by:string,account:string):CheckPlan {
  const plan:CheckPlan={changes:[],seen:[],inserts:[],removals:[],proposed:[]},handled=new Map<string,Dossier>(),loose:JemsReport[]=[];
