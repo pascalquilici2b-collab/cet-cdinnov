@@ -5,6 +5,12 @@ export type JemsStatus=keyof typeof jemsStatuses;
 /** « Pas encore créé » vient du calendrier des rapports du projet, pas d'un statut Jems. */
 export const statuses={a_creer:'Rapport pas encore créé',...jemsStatuses} as const;
 export type Status=keyof typeof statuses;
+/** Sites JEMS suivis : chaque programme a le sien, avec ses propres comptes et ses propres numéros. */
+export const sites={maritime:{name:'Maritime'},euromed:{name:'Euro-MED'}} as const;
+export type Site=keyof typeof sites;
+/** Les références Maritime gardent leur forme d'origine ; les autres commencent par le nom du site, car deux sites réutilisent les mêmes numéros. */
+export const refPrefix=(site:Site)=>site==='maritime'?'':site+'-';
+export const siteOf=(ref:string):Site|null=>!ref?null:ref.startsWith('euromed-')?'euromed':'maritime';
 export interface Exchange {date:string;qui:string;texte:string;lien?:string}
 export interface Dossier {
  projet:string;client:string;rapport:string;certificateur:string;statut:Status;
@@ -114,8 +120,8 @@ export function planCheck(reading:{reports:JemsReport[];partners:{ref:string;sur
 /** Nouveau dossier à partir d'un rapport JEMS. */
 export const fresh=(r:JemsReport,client:string):Dossier=>validateDossier({projet:r.projet,client,rapport:r.periode?'P'+r.periode:'R'+r.numero,statut:'envoye'});
 export const strip=({id:_id,version:_v,updatedAt:_a,updatedBy:_b,...d}:StoredDossier):Dossier=>d;
-/** Référence d'un rapport attendu mais pas encore créé : projet/partenaire/P<période>. */
-export const isExpected=(ref:string)=>/^\d+\/\d+\/P\d+$/.test(ref);
+/** Référence d'un rapport attendu mais pas encore créé : projet/partenaire/P<période>, précédée du site s'il y a lieu. */
+export const isExpected=(ref:string)=>/^(?:euromed-)?\d+\/\d+\/P\d+$/.test(ref);
 /** Un rapport à créer n'apparaît qu'une fois sa période terminée. */
 export const upcoming=(d:Dossier,today:string)=>d.statut==='a_creer'&&d.finPeriode>=today;
 export const daysTo=(date:string,today:string)=>Math.round((Date.parse(date)-Date.parse(today))/864e5);

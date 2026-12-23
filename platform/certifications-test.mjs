@@ -244,3 +244,55 @@ try{
  });
  console.log(checks+' contrôles réussis.');
 }finally{await two.worker.dispose();}
+
+// Deux sites JEMS : mêmes adresses, mêmes numéros internes, comptes et mots de passe séparés.
+const S={down:'',logins:[],status:{maritime:'Submitted',euromed:'Certified'},password:{maritime:'mot-maritime',euromed:'mot-euromed'},partners:1};
+const bySite=async request=>{const u=new URL(request.url),site={'https://jems.interreg-marittimo.eu':'maritime','https://jems.interreg-euro-med.eu':'euromed'}[u.origin];assert.ok(site,'site inattendu : '+u.origin);
+ if(S.down===site)return new Response('panne',{status:503});
+ if(u.pathname==='/api/auth/login'){const b=await request.json();S.logins.push(site);return b.password===S.password[site]?Response.json({id:1},{headers:{'Set-Cookie':'JSESSIONID='+site+'; Path=/'}}):Response.json({},{status:401});}
+ if(request.headers.get('cookie')!=='JSESSIONID='+site)return Response.json({},{status:401});
+ const ids=Array.from({length:S.partners},(_,i)=>20+i),partner=Number(u.pathname.match(/byPartnerId\/(\d+)$/)?.[1]);
+ if(partner)return Response.json({content:[{id:partner+11,reportNumber:2,status:S.status[site],firstSubmission:'2026-10-02T08:00:00Z',controlEnd:'2026-11-05T10:00:00Z',periodDetail:{number:3}}]});
+ return ({'/api/project/mine/unpaged':()=>Response.json([{id:10,customIdentifier:'X1',acronym:'ALPHA'},{id:11,customIdentifier:'X2',acronym:site==='maritime'?'SEUL MARITIME':'SEUL EUROMED'}]),
+  '/api/project/10/versions':()=>Response.json([{version:'1.0',status:'CONTRACTED',createdAt:'2026-01-02T00:00:00Z'}]),
+  '/api/project/10/contracting/reporting':()=>Response.json([{type:'Both',periodNumber:3,date:'2020-04-16',linkedSubmittedProjectReportNumbers:[]},{type:'Both',periodNumber:4,date:'2020-10-16',linkedSubmittedProjectReportNumbers:[]}]),
+  '/api/project/10/contracting/monitoring/periods':()=>Response.json([{number:3,endDate:'2020-01-31'},{number:4,endDate:'2020-07-31'}]),
+  '/api/project/report/partner/listPartners/byProjectId/10':()=>Response.json(ids.map(id=>({id,abbreviation:'Client '+id})))}[u.pathname]||(()=>new Response('',{status:404})))();};
+const three=await testEnvironment({outboundService:bySite,bindings:{JEMS_CREDENTIALS_KEY:'k'.repeat(48)}});
+try{
+ await migrateCertifications(three.db);const accounts={...three.accounts,[pm]:{...three.accounts[users[1]],name:'Binôme test'}};await three.setPortal(JSON.stringify({auth:{accounts,allowed:Object.keys(accounts)}}));
+ const a=await three.login(users[0]),b=await three.login(pm),call=(who,path='',method='GET',body)=>three.worker.dispatchFetch('https://test/api/v1/certifications'+path,{method,headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1',Cookie:who.cookie,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)});
+ const connect=(site,password=S.password[site],who=a)=>call(who,'/jems/account','PUT',{password,site}),checkOn=(site,more={},who=a)=>call(who,'/jems/check','POST',{projet:'ALPHA',site,...more}),list=async()=>(await(await call(a)).json()).dossiers,mine=async()=>(await(await call(a)).json()).team.find(t=>t.me);
+ await check('Deux sites JEMS : chaque compte est connecté, refusé et retiré séparément',async()=>{
+  assert.equal((await connect('ailleurs','x')).status,400);assert.equal((await connect('maritime')).status,200);assert.deepEqual((await mine()).sites,[{site:'maritime',connected:true,lastCheckAt:null},{site:'euromed',connected:false,lastCheckAt:null}]);
+  let r=await checkOn('euromed');assert.equal(r.status,409);assert.match((await r.json()).error,/Euro-MED/);
+  S.logins=[];assert.equal((await connect('euromed',S.password.maritime)).status,422);assert.deepEqual(S.logins,['euromed'],'un seul essai, sur le bon site');assert.ok((await mine()).sites[0].connected,'Maritime reste connecté');
+  assert.equal((await connect('euromed')).status,200);assert.ok((await mine()).sites.every(s=>s.connected));
+  // Une connexion Maritime recopiée dans la table Euro-MED ne se déchiffre pas.
+  await three.db.prepare('INSERT INTO cert_jems_accounts_euromed SELECT ?,sealed,session_sealed,session_expires,connected_at,last_check_at FROM cert_jems_accounts WHERE email=?').bind(pm,users[0]).run();assert.equal((await checkOn('euromed',{},b)).status,409);await call(b,'/jems/account?site=euromed','DELETE');
+ });
+ await check('Deux sites JEMS : projets et rapports de mêmes numéros jamais confondus',async()=>{
+  const projects=async site=>(await(await call(a,'/jems/projects','POST',{site})).json()).projects.map(p=>p.projet);assert.deepEqual(await projects('maritime'),['ALPHA','SEUL MARITIME']);assert.deepEqual(await projects('euromed'),['ALPHA','SEUL EUROMED']);
+  const m=await(await checkOn('maritime')).json(),e=await(await checkOn('euromed')).json();assert.deepEqual([m.site,e.site],['maritime','euromed']);
+  assert.deepEqual([m,e].map(r=>r.unlinked.map(u=>u.ref)),[['10/20/31','10/20/P4'],['euromed-10/20/31','euromed-10/20/P4']]);
+  for(const r of [m,e])assert.equal((await call(a,'/jems/link','POST',{report:r.unlinked[0]})).status,201);
+  // Le rapport attendu entre au suivi du bon site, et un nouveau contrôle ne change que le sien.
+  assert.equal((await(await checkOn('euromed')).json()).created,1);assert.deepEqual((await list()).map(d=>[d.jemsRef,d.statut]).sort(),[['10/20/31','envoye'],['euromed-10/20/31','certifie'],['euromed-10/20/P4','a_creer']]);
+  S.status.euromed='ReOpenCertified';assert.equal((await(await checkOn('euromed')).json()).updated,1);assert.equal((await list()).find(d=>d.jemsRef==='10/20/31').statut,'envoye');
+  const {sites}=await mine();assert.ok(sites[1].lastCheckAt>=sites[0].lastCheckAt);
+  const expected=(await list()).find(d=>d.jemsRef==='euromed-10/20/P4');assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/dossiers/'+expected.id,{method:'DELETE',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1',Cookie:a.cookie,'If-Match':String(expected.version)}})).status,200);assert.equal((await(await checkOn('euromed')).json()).created,0,'supprimé à la main, pas recréé');
+ });
+ await check('Deux sites JEMS : une panne ou une lecture en cours sur l’un n’atteint pas l’autre',async()=>{
+  S.down='euromed';assert.equal((await checkOn('euromed')).status,502);assert.equal((await checkOn('maritime')).status,200);S.down='';
+  const session=await(await call(b,'/jems/session','POST',{username:'autre@jems.invalid',password:S.password.euromed,site:'euromed'})).json();assert.equal(session.site,'euromed');
+  assert.equal((await(await checkOn('maritime',{token:session.token},b)).json()).site,'euromed','un jeton ne vaut que pour son site');
+  S.partners=15;const {suite}=await(await checkOn('maritime')).json();assert.ok(suite);assert.equal((await checkOn('euromed',{suite})).status,409);assert.equal((await checkOn('maritime',{suite})).status,200);S.partners=1;
+ });
+ await check('Deux sites JEMS : page ouverte avant l’arrivée d’Euro-MED, puis compte retiré',async()=>{
+  const r=await(await call(a,'/jems/check','POST',{projet:'ALPHA'})).json();assert.equal(r.site,'maritime');
+  assert.equal((await call(a,'/jems/account','DELETE')).status,200);assert.deepEqual((await mine()).sites.map(s=>s.connected),[false,true]);
+  await connect('maritime',undefined,b);await connect('euromed',undefined,b);const left=async()=>Promise.all(['cert_jems_accounts','cert_jems_accounts_euromed'].map(async t=>(await three.db.prepare(`SELECT count(*) n FROM ${t} WHERE email=?`).bind(pm).first()).n));assert.deepEqual(await left(),[1,1]);
+  assert.equal((await three.worker.dispatchFetch('https://test/api/v1/portal/accounts',{method:'POST',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json',Cookie:a.cookie},body:JSON.stringify({email:pm,action:'reset'})})).status,200);assert.deepEqual(await left(),[0,0]);
+ });
+ console.log(checks+' contrôles réussis, deux sites compris.');
+}finally{await three.worker.dispose();}

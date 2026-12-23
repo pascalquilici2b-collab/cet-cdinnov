@@ -11,6 +11,7 @@ export const certificationsSchema=[
  // Rapports attendus supprimés à la main : un contrôle ne les remet pas dans le suivi.
  `CREATE TABLE IF NOT EXISTS cert_dismissed(jems_ref TEXT PRIMARY KEY,dismissed_at TEXT NOT NULL,dismissed_by TEXT NOT NULL)`,
  // Une ligne par personne. Identifiant, mot de passe et session JEMS sont chiffrés ensemble.
- `CREATE TABLE IF NOT EXISTS cert_jems_accounts(email TEXT PRIMARY KEY,sealed TEXT NOT NULL,session_sealed TEXT,session_expires INTEGER,connected_at TEXT NOT NULL,last_check_at TEXT)`
+ // Une table par site JEMS : Maritime (la première), puis Euro-MED.
+ ...['cert_jems_accounts','cert_jems_accounts_euromed'].map(name=>`CREATE TABLE IF NOT EXISTS ${name}(email TEXT PRIMARY KEY,sealed TEXT NOT NULL,session_sealed TEXT,session_expires INTEGER,connected_at TEXT NOT NULL,last_check_at TEXT)`)
 ];
 export async function migrateCertifications(db){await db.batch(certificationsSchema.map(sql=>db.prepare(sql)));}

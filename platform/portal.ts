@@ -15,8 +15,8 @@ const object=(v:unknown):v is Document=>!!v&&typeof v==='object'&&!Array.isArray
 const same=equalRecordValue;
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const employee=(p:Document,email:string)=>employeeDirectory(p.salaries).get(email);
-/** Un compte réinitialisé, retiré ou recréé ne garde pas la connexion JEMS de son titulaire. Sans effet, et sans erreur, si la rubrique n'est pas installée. */
-const forgetJems=async(env:Environment,email:string)=>{try{await env.BUDGETS_DB.withSession('first-primary').prepare('DELETE FROM cert_jems_accounts WHERE email=?').bind(email).run();}catch{}};
+/** Un compte réinitialisé, retiré ou recréé ne garde aucune connexion JEMS de son titulaire. Sans effet, et sans erreur, si la rubrique n'est pas installée. */
+const forgetJems=async(env:Environment,email:string)=>{for(const table of ['cert_jems_accounts','cert_jems_accounts_euromed'])try{await env.BUDGETS_DB.withSession('first-primary').prepare(`DELETE FROM ${table} WHERE email=?`).bind(email).run();}catch{}};
 const own=(r:Document,mat:string|undefined)=>!!mat&&r?.matricule===mat;
 const pick=(o:Document,keys:string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]));
 

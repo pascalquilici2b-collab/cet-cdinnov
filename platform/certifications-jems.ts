@@ -1,23 +1,23 @@
-/** Lecture seule de JEMS (programme Interreg Maritime). Les adresses et les noms de champs
- * sont ceux qu'utilise l'interface web de JEMS (relevés le 22 décembre 2026). Interact ne
+/** Lecture seule de JEMS, pour les programmes Interreg Maritime et Euro-MED. Les adresses et les noms de champs
+ * sont ceux qu'utilise l'interface web de JEMS (relevés sur Maritime le 22 décembre 2026 et comparés sur Euro-MED le 23). Interact ne
  * publie pas ce contrat : toute réponse inattendue arrête le contrôle sans rien modifier. */
-import type {Deadline,JemsReport,JemsStatus} from './certifications-domain';
-import {expectedReports,parisDay,sameProject} from './certifications-domain';
-const origin='https://jems.interreg-marittimo.eu';
+import type {Deadline,JemsReport,JemsStatus,Site} from './certifications-domain';
+import {expectedReports,parisDay,refPrefix,sameProject} from './certifications-domain';
+const origins:Record<Site,string>={maritime:'https://jems.interreg-marittimo.eu',euromed:'https://jems.interreg-euro-med.eu'};
 export class JemsError extends Error{readonly kind:'credentials'|'session'|'format'|'unavailable';constructor(kind:JemsError['kind']){super('JEMS : '+kind);this.kind=kind;}}
 const reportStatus:Record<string,JemsStatus>={Draft:'brouillon',Submitted:'envoye',ReOpenSubmittedLast:'rouvert',ReOpenSubmittedLimited:'rouvert',InControl:'controle',ReOpenInControlLast:'rouvert',ReOpenInControlLimited:'rouvert',Certified:'certifie',ReOpenCertified:'rouvert'};
 type Json=Record<string,any>;
 /** Limites d'une requête du navigateur (60 s) et d'un appel du Worker (50 sous-requêtes, 10 ms de calcul). */
 export const pace={parallel:4,partners:12,stepMs:20000,callMs:15000,totalMs:50000,maxPartners:200};
 /** Session JEMS et heure limite commune à tous les appels de la requête en cours. */
-export interface JemsLink {cookie:string;started:number}
-async function send(started:number,path:string,init:RequestInit={}):Promise<Response>{
+export interface JemsLink {site:Site;cookie:string;started:number}
+async function send({site,started}:{site:Site;started:number},path:string,init:RequestInit={}):Promise<Response>{
  const left=started+pace.totalMs-Date.now();if(left<=0)throw new JemsError('unavailable');
- try{return await fetch(origin+path,{...init,redirect:'manual',signal:AbortSignal.timeout(Math.min(pace.callMs,left))});}catch{throw new JemsError('unavailable');}
+ try{return await fetch(origins[site]+path,{...init,redirect:'manual',signal:AbortSignal.timeout(Math.min(pace.callMs,left))});}catch{throw new JemsError('unavailable');}
 }
 async function json(response:Response):Promise<any>{try{return await response.json();}catch(error){throw new JemsError(error instanceof SyntaxError?'format':'unavailable');}}
-export async function jemsLogin(credentials:{username:string;password:string},started=Date.now()):Promise<string>{
- const response=await send(started,'/api/auth/login',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({email:credentials.username,password:credentials.password})});
+export async function jemsLogin(site:Site,credentials:{username:string;password:string},started=Date.now()):Promise<string>{
+ const response=await send({site,started},'/api/auth/login',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({email:credentials.username,password:credentials.password})});
  if(response.status>=500||response.status===429)throw new JemsError('unavailable');
  if(!response.ok)throw new JemsError(response.status<400?'format':'credentials');
  const user=await json(response);if(!(user?.id>0))throw new JemsError('credentials');
@@ -26,7 +26,7 @@ export async function jemsLogin(credentials:{username:string;password:string},st
 }
 /** undefined : lecture facultative refusée à ce compte. */
 async function read(link:JemsLink,path:string,optional=false):Promise<any>{
- const response=await send(link.started,path,{headers:{Accept:'application/json',Cookie:link.cookie}});
+ const response=await send(link,path,{headers:{Accept:'application/json',Cookie:link.cookie}});
  if(response.status===401)throw new JemsError('session');
  if(optional&&(response.status===403||response.status===404))return undefined;
  if(response.status>=500||response.status===429)throw new JemsError('unavailable');
@@ -72,7 +72,7 @@ async function openProject(link:JemsLink,r:JemsReading):Promise<void>{
 }
 async function readPartner(link:JemsLink,r:JemsReading,{pid,deadlines}:{pid:number;deadlines:Deadline[]|null},partner:Partner,today:string):Promise<{opened:OpenedPartner;reports:JemsReport[];notice:string}|null>{
  const page=await read(link,`/api/project/report/partner/byPartnerId/${partner.id}?page=0&size=100&sort=id,desc`,true);if(page===undefined)return null;
- const rows=list(page?.content),lost=page.content.length-rows.length,more=Math.max(0,(Number(page.totalElements)||0)-page.content.length)||(Number(page.totalPages)>1?1:0),{client}=partner,ref=`${pid}/${partner.id}`;
+ const rows=list(page?.content),lost=page.content.length-rows.length,more=Math.max(0,(Number(page.totalElements)||0)-page.content.length)||(Number(page.totalPages)>1?1:0),{client}=partner,ref=`${refPrefix(link.site)}${pid}/${partner.id}`;
  const reports:JemsReport[]=[],mine:{numero:number;periode:number|null}[]=[];
  for(const row of rows){
   const statut=Object.hasOwn(reportStatus,String(row.status))?reportStatus[row.status]:null;if(!statut)throw new JemsError('format');
