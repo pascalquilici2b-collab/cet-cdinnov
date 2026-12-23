@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {CalendarClock,Check,ChevronDown,ChevronRight,History,LoaderCircle,Lock,MonitorCheck,Plus,Search,Trash2,Unplug,Upload,UserRound,UsersRound,X} from 'lucide-react';
+import {CalendarClock,Check,ChevronDown,ChevronRight,Eye,EyeOff,History,LoaderCircle,Lock,MonitorCheck,Plus,Search,Trash2,Unplug,Upload,UserRound,UsersRound,X} from 'lucide-react';
 import {daysTo,isExpected,matchesSearch,openRequest,ownerOf,reportKey,sameProject,siteOf,sites,statuses,toWrite,upcoming,urgency} from '../certifications-domain';
 import type {Dossier,JemsReport,Site,Status,StoredDossier} from '../certifications-domain';
 import {jemsIcons,jemsLogo,warningIcon} from './jems-brand';
@@ -107,37 +107,45 @@ const sited=(e:unknown,site:Site)=>{const {message,status}=e as ApiError;return 
 function SitePick({picked,change,disabled}:{picked:Site[];change:(next:Site[])=>void;disabled?:boolean}){
  return <fieldset className="cert-sites" disabled={disabled}><legend>Sites JEMS</legend>{siteNames.map(s=><label key={s}><input type="checkbox" checked={picked.includes(s)} onChange={e=>change(siteNames.filter(x=>x===s?e.target.checked:picked.includes(x)))}/>{siteName(s)}</label>)}</fieldset>;
 }
-/** Mot de passe des sites à connecter. Un seul essai par site et par envoi : JEMS bloque un compte après plusieurs échecs. */
-function Connect({need,errors,ask,known=[],busy,primary,submit}:{need:Site[];errors:string[];/** Demande aussi l'adresse du compte. */ask?:boolean;known?:string[];busy:boolean;primary:boolean;submit:(passwords:Record<Site,string>,username:string)=>Promise<void>}){
- const [same,setSame]=useState(true),form=useRef<HTMLFormElement>(null),one=need.length>1&&same,sent=useRef(false);
- // Refus : seuls les mots de passe des sites restants sont redemandés.
- useEffect(()=>{if(sent.current&&!busy){const left=form.current!.querySelectorAll<HTMLInputElement>('[type=password]');left.forEach(i=>{i.value='';});left[0]?.focus();}sent.current=busy;},[busy]);
+/** Mot de passe envoyé exactement comme saisi, avec un bouton pour le relire : une faute de frappe est une cause fréquente de refus. */
+function Secret({name,label,busy,invalid}:{name:string;label:string;busy:boolean;invalid:boolean}){
+ const [shown,setShown]=useState(false),id='cert-'+name;
+ // Remasqué dès l'envoi.
+ useEffect(()=>{if(busy)setShown(false);},[busy]);
  // JEMS et CDInnov partagent le même site et souvent la même adresse. Vérifié dans Chromium : « new-password » propose de remplacer le mot de passe CDInnov,
  // et un identifiant « JEMS … » distinct préremplit ensuite la connexion CDInnov avec le mot de passe JEMS. « one-time-code » n'enregistre et ne remplace rien.
- const password=(name:string,label:string)=><Field key={name} label={label} wide><input name={name} required type="password" autoComplete="one-time-code" aria-describedby={errors.length?'cert-login-error':undefined} maxLength={500}/></Field>;
- return <form className="cert-connect" ref={form} onSubmit={async e=>{e.preventDefault();if(busy)return;const data=new FormData(e.currentTarget),value=(name:string)=>String(data.get(name)||'');
-   await submit(Object.fromEntries(need.map(s=>[s,value(one?'jems-mot-de-passe':'jems-mot-de-passe-'+s)])) as Record<Site,string>,value('jems-compte').trim());}}>
+ return <div className="cert-field wide"><label htmlFor={id}>{label}</label><div className="cert-secret"><input id={id} name={name} data-secret="" required type={shown?'text':'password'} autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={invalid?'cert-login-error':undefined} maxLength={500}/><button type="button" className="cert-icon" aria-label={shown?'Masquer le mot de passe':'Afficher le mot de passe'} onMouseDown={e=>e.preventDefault()} onClick={()=>setShown(v=>!v)}>{shown?<EyeOff size={19} aria-hidden/>:<Eye size={19} aria-hidden/>}</button></div></div>;
+}
+interface Credentials {username:string;password:string}
+/** Identifiants des sites à connecter. Un seul essai par site et par envoi : JEMS bloque un compte après plusieurs échecs. */
+function Connect({need,errors,email,known,once,busy,primary,submit}:{need:Site[];errors:string[];/** Adresse proposée pour chaque site. */email:(site:Site)=>string;known?:string[];/** Identifiants non enregistrés. */once?:boolean;busy:boolean;primary:boolean;submit:(credentials:Record<Site,Credentials>)=>Promise<void>}){
+ const [same,setSame]=useState(true),[emails,setEmails]=useState(()=>Object.fromEntries(siteNames.map(s=>[s,email(s)])) as Record<Site,string>),form=useRef<HTMLFormElement>(null),one=need.length>1&&same,sent=useRef(false);
+ // Refus : seuls les sites restants sont redemandés, avec l'adresse déjà saisie.
+ useEffect(()=>{if(sent.current&&!busy){const left=form.current!.querySelectorAll<HTMLInputElement>('[data-secret]');left.forEach(i=>{i.value='';});left[0]?.focus();}sent.current=busy;},[busy]);
+ const fields=(of:Site[],name:string,suffix:string)=><React.Fragment key={suffix}><Field label={'Adresse e-mail '+name} wide><input name={'jems-compte'+suffix} required type="email" autoComplete="off" spellCheck={false} maxLength={254} list={known&&'cert-accounts'} aria-describedby={errors.length?'cert-login-error':undefined} value={emails[of[0]]} onChange={e=>setEmails(x=>({...x,...Object.fromEntries(of.map(s=>[s,e.target.value]))}))}/></Field><Secret name={'jems-mot-de-passe'+suffix} label={'Mot de passe '+name} busy={busy} invalid={!!errors.length}/></React.Fragment>;
+ return <form className="cert-connect" ref={form} onSubmit={e=>{e.preventDefault();if(busy)return;const data=new FormData(e.currentTarget),all=Object.fromEntries(need.map(s=>[s,{username:emails[one?need[0]:s].trim(),password:String(data.get('jems-mot-de-passe'+(one?'':'-'+s))||'')}])) as Record<Site,Credentials>;
+   setEmails(x=>({...x,...Object.fromEntries(need.map(s=>[s,all[s].username]))}));void submit(all);}}>
   <span className="cert-brand"><img src={jemsLogo} width="164" height="36" alt="Jems"/></span>
-  <div className="cert-grid">{ask&&<><Field label="Adresse e-mail" wide><input name="jems-compte" required type="email" autoComplete="off" spellCheck={false} maxLength={254} list="cert-accounts"/></Field><datalist id="cert-accounts">{known.map(k=><option key={k} value={k}/>)}</datalist></>}
-   {one?password('jems-mot-de-passe','Mot de passe JEMS'):need.map(s=>password('jems-mot-de-passe-'+s,'Mot de passe '+siteName(s)))}
-   {need.length>1&&<label className="cert-same"><input type="checkbox" checked={same} onChange={e=>setSame(e.target.checked)}/>Même mot de passe pour les deux</label>}</div>
+  <div className="cert-grid">{known&&<datalist id="cert-accounts">{known.map(k=><option key={k} value={k}/>)}</datalist>}
+   {one?fields(need,'JEMS',''):need.map(s=>fields([s],siteName(s),'-'+s))}
+   {need.length>1&&<label className="cert-same"><input type="checkbox" checked={same} onChange={e=>setSame(e.target.checked)}/>Mêmes identifiants pour les deux</label>}</div>
   {!!errors.length&&<div className="cert-error" id="cert-login-error" role="alert">{[...new Set(errors)].map(x=><p key={x}>{x}</p>)}</div>}
-  <div className="cert-note"><Lock size={20} aria-hidden/><p>{ask?'Ces identifiants servent à ce contrôle seulement. Le mot de passe n’est pas enregistré.':'À faire une seule fois par site. Vos accès sont chiffrés sur le serveur CDInnov et votre binôme ne peut pas s’en servir.'} L’application lit les rapports, elle ne modifie rien sur JEMS.</p></div>
+  <div className="cert-note"><Lock size={20} aria-hidden/><p>{once?'Ces identifiants servent à ce contrôle seulement. Le mot de passe n’est pas enregistré.':'À faire une seule fois par site. Vos accès sont chiffrés sur le serveur CDInnov et votre binôme ne peut pas s’en servir.'} L’application lit les rapports, elle ne modifie rien sur JEMS.</p></div>
   <div><button className={primary?'primary':undefined} aria-disabled={busy}>{busy&&<Spin/>}{busy?'Connexion à JEMS…':'Connexion'}</button></div></form>;
 }
-/** Au doigt, le clavier de l'écran ne s'ouvre pas tout seul. */
-const readyToType=(area:HTMLElement|null)=>{if(matchMedia('(pointer:fine)').matches)area?.querySelector<HTMLInputElement>('[name=jems-compte],[type=password]')?.focus();};
+/** Premier champ vide. Au doigt, le clavier de l'écran ne s'ouvre pas tout seul. */
+const readyToType=(area:HTMLElement|null)=>{if(matchMedia('(pointer:fine)').matches)[...area?.querySelectorAll<HTMLInputElement>('.cert-connect input:not([type=checkbox])')||[]].find(i=>!i.value)?.focus();};
 
 /** Comptes JEMS de la personne connectée, site par site. */
-function Accounts({me,state,connect,disconnect,refresh,close}:{refresh:()=>Promise<void>;me:string;state:SiteState[];connect:(site:Site,password:string)=>Promise<unknown>;disconnect:(site:Site)=>Promise<void>;close:()=>void}){
+function Accounts({me,state,connect,disconnect,refresh,close}:{refresh:()=>Promise<void>;me:string;state:SiteState[];connect:(site:Site,credentials:Credentials)=>Promise<unknown>;disconnect:(site:Site)=>Promise<void>;close:()=>void}){
  const missing=state.filter(s=>!s.connected).map(s=>s.site),[picked,setPicked]=useState(siteNames),[errors,setErrors]=useState<string[]>([]),[busy,setBusy]=useState<Site|'connect'|''>(''),area=useRef<HTMLDivElement>(null),need=missing.length>1?picked:missing;
  const run=async(what:Site|'connect',list:Site[],action:(site:Site)=>Promise<unknown>)=>{setBusy(what);setErrors([]);const failed=await Promise.all(list.map(site=>action(site).then(()=>'',e=>sited(e,site))));await refresh();setErrors(failed.filter(Boolean));setBusy('');};
  useEffect(()=>readyToType(area.current),[]);
  useEffect(()=>{if(!busy)regain(()=>area.current);},[busy]);
- return <Dialog title="Comptes JEMS" onClose={close} busy={!!busy}><div className="cert-body" ref={area} tabIndex={-1}><p className="muted">Compte utilisé&nbsp;: <b>{me}</b></p>
+ return <Dialog title="Comptes JEMS" onClose={close} busy={!!busy}><div className="cert-body" ref={area} tabIndex={-1}>
   <ul className="cert-accounts" aria-live="polite">{state.map(s=><li key={s.site}><div><b>{siteName(s.site)}</b><small>{!s.connected?'Non connecté':s.lastCheckAt?'Connecté, contrôlé le '+stamp(s.lastCheckAt):'Connecté, pas encore contrôlé'}</small></div>{s.connected&&<button className="quiet" aria-label={'Déconnecter '+siteName(s.site)} aria-disabled={!!busy} onClick={()=>{if(!busy)void run(s.site,[s.site],disconnect);}}>{busy===s.site?<Spin/>:<Unplug size={17} aria-hidden/>}Déconnecter</button>}</li>)}</ul>
   {missing.length>1&&<SitePick picked={picked} change={setPicked} disabled={!!busy}/>}
-  {need.length?<Connect need={need} errors={errors} busy={busy==='connect'} primary submit={async passwords=>{await run('connect',need,site=>connect(site,passwords[site]));}}/>:!!errors.length&&<p className="cert-error" role="alert">{errors.join(' ')}</p>}
+  {need.length?<Connect need={need} errors={errors} email={()=>me} busy={busy==='connect'} primary submit={async all=>{await run('connect',need,site=>connect(site,all[site]));}}/>:!!errors.length&&<p className="cert-error" role="alert">{errors.join(' ')}</p>}
  </div></Dialog>;
 }
 
@@ -146,13 +154,13 @@ interface Project {projet:string;followed:boolean}
 interface Access {state:'needs'|'loading'|'ready'|'down';token?:string;projects?:Project[];error?:string}
 interface Target {site:Site;projet:string}
 const at=(t:Target)=>`${t.projet} (${sites[t.site].name})`,keyOf=(t:Target)=>t.site+'/'+t.projet;
-function JemsCheck({data,other,known,connect,refresh,projects,run,link,close,active}:{refresh:()=>Promise<void>;data:Data;other:boolean;known:string[];/** Renvoie le jeton d'un autre compte. */connect:(site:Site,password:string,username:string)=>Promise<string|undefined>;projects:(site:Site,token?:string)=>Promise<{projet:string}[]>;run:(t:Target,token:string|undefined,step:(text:string)=>void)=>Promise<Result>;link:(r:JemsReport,id:string,account:string)=>Promise<void>;close:()=>void;active:()=>boolean}){
+function JemsCheck({data,other,known,connect,refresh,projects,run,link,close,active}:{refresh:()=>Promise<void>;data:Data;other:boolean;known:string[];/** Renvoie le jeton d'un autre compte. */connect:(site:Site,credentials:Credentials)=>Promise<string|undefined>;projects:(site:Site,token?:string)=>Promise<{projects:{projet:string}[];account:string}>;run:(t:Target,token:string|undefined,step:(text:string)=>void)=>Promise<Result>;link:(r:JemsReport,id:string,account:string)=>Promise<void>;close:()=>void;active:()=>boolean}){
  const connected=(s:Site)=>!other&&!!data.team.find(m=>m.me)!.sites.find(x=>x.site===s)?.connected;
- const [picked,setPicked]=useState(lastChoice),[access,setAccess]=useState<Partial<Record<Site,Access>>>({}),[account,setAccount]=useState(other?'':data.me),[connecting,setConnecting]=useState(false),[chosen,setChosen]=useState(new Set<string>()),[results,setResults]=useState<Result[]|null>(null),[plan,setPlan]=useState<Target[]>([]),[current,setCurrent]=useState<Target|null>(null),[step,setStep]=useState(''),[error,setError]=useState(''),[blocked,setBlocked]=useState<{site:Site;text:string;login:boolean}[]>([]),[adding,setAdding]=useState(false),[linked,setLinked]=useState<Record<string,string>>({}),stop=useRef(false),[stopping,setStopping]=useState(false),area=useRef<HTMLDivElement>(null),body=useRef<HTMLDivElement>(null);
+ const [picked,setPicked]=useState(lastChoice),[access,setAccess]=useState<Partial<Record<Site,Access>>>({}),[accounts,setAccounts]=useState<Partial<Record<Site,string>>>({}),[connecting,setConnecting]=useState(false),[chosen,setChosen]=useState(new Set<string>()),[results,setResults]=useState<Result[]|null>(null),[plan,setPlan]=useState<Target[]>([]),[current,setCurrent]=useState<Target|null>(null),[step,setStep]=useState(''),[error,setError]=useState(''),[blocked,setBlocked]=useState<{site:Site;text:string;login:boolean}[]>([]),[adding,setAdding]=useState(false),[linked,setLinked]=useState<Record<string,string>>({}),stop=useRef(false),[stopping,setStopping]=useState(false),area=useRef<HTMLDivElement>(null),body=useRef<HTMLDivElement>(null);
  const of=(s:Site):Access=>access[s]||{state:connected(s)?'loading':'needs'},put=(s:Site,a:Access)=>setAccess(x=>({...x,[s]:a}));
  const read=async(site:Site,token?:string)=>{put(site,{state:'loading',token});try{
-   const list=(await projects(site,token)).filter((p,i,l)=>l.findIndex(x=>sameProject(x.projet,p.projet))===i).map(({projet})=>({projet,followed:data.dossiers.some(d=>sameProject(d.projet,projet)&&(siteOf(d.jemsRef)||site)===site)})).sort((a,b)=>Number(b.followed)-Number(a.followed)||a.projet.localeCompare(b.projet));
-   put(site,{state:'ready',token,projects:list});setChosen(c=>new Set([...c,...list.filter(p=>p.followed).map(p=>keyOf({site,projet:p.projet}))]));
+   const answer=await projects(site,token),list=answer.projects.filter((p,i,l)=>l.findIndex(x=>sameProject(x.projet,p.projet))===i).map(({projet})=>({projet,followed:data.dossiers.some(d=>sameProject(d.projet,projet)&&(siteOf(d.jemsRef)||site)===site)})).sort((a,b)=>Number(b.followed)-Number(a.followed)||a.projet.localeCompare(b.projet));
+   setAccounts(x=>({...x,[site]:answer.account}));put(site,{state:'ready',token,projects:list});setChosen(c=>new Set([...c,...list.filter(p=>p.followed).map(p=>keyOf({site,projet:p.projet}))]));
   }catch(e){const login=(e as ApiError).code==='jems_login';put(site,{state:login?'needs':'down',token:login?undefined:token,error:sited(e,site)});}};
  // Un site coché et déjà connecté est lu une seule fois ; un échec n'est jamais relancé tout seul.
  useEffect(()=>{for(const s of picked)if(!access[s]&&connected(s))void read(s);},[picked]);
@@ -162,10 +170,12 @@ function JemsCheck({data,other,known,connect,refresh,projects,run,link,close,act
  useEffect(()=>{if(results)regain(()=>area.current);},[!!results,!!current]);
  const pick=(next:Site[])=>{setPicked(next);if(next.length)try{localStorage.setItem(choiceKey,JSON.stringify(next));}catch{/* choix non gardé */}};
  const need=picked.filter(s=>of(s).state==='needs'),open=picked.filter(s=>of(s).state==='ready'),list=(s:Site)=>of(s).projects||[],has=(s:Site,projet:string)=>list(s).some(p=>sameProject(p.projet,projet));
- const signIn=async(passwords:Record<Site,string>,username:string)=>{setConnecting(true);const who=account||username;
-  const answers=await Promise.all(need.map(site=>connect(site,passwords[site],who).then(token=>({site,token,error:''}),e=>({site,token:undefined,error:sited(e,site)}))));
-  for(const a of answers)if(a.error)put(a.site,{state:'needs',error:a.error});else{setAccount(who);void read(a.site,a.token);}
+ const signIn=async(all:Record<Site,Credentials>)=>{setConnecting(true);
+  const answers=await Promise.all(need.map(site=>connect(site,all[site]).then(token=>({site,token,error:''}),e=>({site,token:undefined,error:sited(e,site)}))));
+  for(const a of answers)if(a.error)put(a.site,{state:'needs',error:a.error});else{setAccounts(x=>({...x,[a.site]:all[a.site].username}));void read(a.site,a.token);}
   setConnecting(false);void refresh();};
+ // Une seule adresse le plus souvent ; sinon, celle de chaque site.
+ const shownFor=results?siteNames.filter(s=>plan.some(t=>t.site===s)):open,distinct=new Set(shownFor.map(s=>accounts[s])),who=distinct.size>1?shownFor.map(s=>`${accounts[s]} (${sites[s].name})`):[...distinct].filter(Boolean);
  const next=()=>regain(()=>area.current?.closest('dialog')?.querySelector<HTMLElement>('.cert-loose button,footer .primary'));
  /** Projets cochés, puis liste figée pendant le contrôle : un site qui se déconnecte n'en retire pas. */
  const todo:Target[]=results?plan:open.flatMap(site=>list(site).map(p=>({site,projet:p.projet}))).filter(t=>chosen.has(keyOf(t)));
@@ -192,10 +202,10 @@ function JemsCheck({data,other,known,connect,refresh,projects,run,link,close,act
    :!rows.length?<p>Ce compte n’a accès à aucun projet sur {siteName(site)}.</p>
    :<><label className="cert-all"><input type="checkbox" checked={mine===rows.length} ref={el=>{if(el)el.indeterminate=mine>0&&mine<rows.length;}} onChange={e=>tick(rows.map(p=>p.projet),e.target.checked)}/><span>Tout sélectionner<span className="cert-sr"> sur {siteName(site)}</span></span></label>
     <ul className="cert-projects">{rows.map(({projet,followed})=><li key={projet}><label><input type="checkbox" checked={chosen.has(keyOf({site,projet}))} onChange={e=>tick([projet],e.target.checked)}/><b>{projet}</b><span>{followed?[...new Set(data.dossiers.filter(d=>sameProject(d.projet,projet)&&(siteOf(d.jemsRef)||site)===site).map(d=>d.client))].map(c=><Client key={c} name={c}/>):<small>Pas encore suivi</small>}</span></label></li>)}</ul></>}</section>;};
- return <Dialog title="Faire le check sur JEMS" onClose={outside=>{if(outside&&loose.length&&!confirm(`Fermer\u00a0? ${plural(loose.length,'rapport')} ${loose.length>1?'restent':'reste'} à ajouter ou à rattacher.`))return false;close();}} busy={!!current||adding||connecting} wide><div className="cert-form"><div className="cert-body cert-scroll" ref={body} tabIndex={-1}>{account&&<p className="muted">Compte utilisé&nbsp;: <b>{account}</b></p>}
+ return <Dialog title="Faire le check sur JEMS" onClose={outside=>{if(outside&&loose.length&&!confirm(`Fermer\u00a0? ${plural(loose.length,'rapport')} ${loose.length>1?'restent':'reste'} à ajouter ou à rattacher.`))return false;close();}} busy={!!current||adding||connecting} wide><div className="cert-form"><div className="cert-body cert-scroll" ref={body} tabIndex={-1}>{!!who.length&&<p className="muted">{who.length>1?'Comptes utilisés':'Compte utilisé'}&nbsp;: <b>{who.join(', ')}</b></p>}
   {!results?<><SitePick picked={picked} change={pick} disabled={connecting}/>
    {!picked.length&&<p>Cochez au moins un site.</p>}
-   {!!need.length&&<Connect need={need} errors={need.flatMap(s=>of(s).error||[])} ask={other&&!account} known={known} busy={connecting} primary={!open.length} submit={signIn}/>}
+   {!!need.length&&<Connect need={need} errors={need.flatMap(s=>of(s).error||[])} email={s=>accounts[s]||(other?'':data.me)} known={other?known:undefined} once={other} busy={connecting} primary={!open.length} submit={signIn}/>}
    {picked.filter(s=>!need.includes(s)).map(section)}
    {!!absent.length&&<p className="muted">Pas sur ce compte&nbsp;: {absent.join(', ')}.</p>}</>
   :<><div role="status" ref={area} tabIndex={-1}><progress max={todo.length} value={all.length} aria-label="Avancement"/>{current?<p>{`Lecture de ${current.projet} sur ${siteName(current.site)}\u00a0: ${all.length+1} sur ${todo.length}${step?', '+step:''}`}</p>:used.map(s=><p key={s}>{total(s)}</p>)}</div>
@@ -273,8 +283,8 @@ function Certifications({baseUrl,user,isActive,getSession,send=fetch}:Certificat
   {!!coming.length&&<section className="cert-later"><button className="link" aria-expanded={later} onClick={()=>setLater(v=>!v)}>{later?'Masquer':'Voir'} {plural(coming.length,'rapport')} à venir</button>{later&&<ul className="cert-list">{coming.map(line)}</ul>}</section>}</>}
   <div className="cert-toast" role="status">{message&&<span key={message}><Check size={18} aria-hidden/>{message}{masked&&<button onClick={clear}>Tout afficher</button>}</span>}</div>
   {panel?.kind==='edit'&&<Edit dossier={panel.dossier} clients={clients} close={()=>{setPanel(null);const d=panel.dossier;if(d&&hides(d))say(`${d.projet} est toujours dans le suivi.`,true);void load();}} latest={async id=>{const next=await api('') as Data;setData(next);return next.dossiers.find(x=>x.id===id)||null;}} save={async(d,from)=>{const {id:_i,version:_v,updatedAt:_a,updatedBy:_b,...body}=d as StoredDossier;const saved=(from?await api('/dossiers/'+from.id,'PUT',body,from.version):await api('/dossiers','POST',body)).dossier as StoredDossier;await done(upcoming(body,now())?`Dossier enregistré dans les rapports à venir. Il rejoindra la liste principale le ${day(after(body.finPeriode))}, une fois sa période terminée.`:'Dossier enregistré.',saved);}} remove={async from=>{await api('/dossiers/'+from.id,'DELETE',undefined,from.version);await done('Dossier supprimé.');}}/>}
-  {panel?.kind==='accounts'&&<Accounts me={data.me} state={mine.sites} close={()=>setPanel(null)} connect={async(site,password)=>{await api('/jems/account','PUT',{password,site});}} disconnect={async site=>{await api('/jems/account?site='+site,'DELETE');}} refresh={load}/>}
-  {panel?.kind==='check'&&<JemsCheck key={String(panel.other)} data={data} other={panel.other} known={[...new Set(data.dossiers.map(d=>d.jemsCompte).filter(c=>c&&c!==data.me))]} active={isActive} close={()=>{setPanel(null);void load();}} connect={async(site,password,username)=>{if(panel.other)return (await api('/jems/session','POST',{username,password,site})).token;await api('/jems/account','PUT',{password,site});}} refresh={load} projects={async(site,token)=>(await api('/jems/projects','POST',token?{token}:{site})).projects} run={async({site,projet},token,step)=>{const who=token?{token}:{site};let r=await api('/jems/check','POST',{projet,...who});while(r.suite){if(!isActive())throw new ApiError('Contrôle interrompu.',0);step(`${plural(r.read,'partenaire lu','partenaires lus')} sur ${r.total}`);r=await api('/jems/check','POST',{projet,...who,suite:r.suite});}return {...r,projet,site};}} link={async(report,dossierId,account)=>{await api('/jems/link','POST',{report,dossierId,account});await load();}}/>}
+  {panel?.kind==='accounts'&&<Accounts me={data.me} state={mine.sites} close={()=>setPanel(null)} connect={async(site,credentials)=>{await api('/jems/account','PUT',{...credentials,site});}} disconnect={async site=>{await api('/jems/account?site='+site,'DELETE');}} refresh={load}/>}
+  {panel?.kind==='check'&&<JemsCheck key={String(panel.other)} data={data} other={panel.other} known={[...new Set(data.dossiers.map(d=>d.jemsCompte).filter(c=>c&&c!==data.me))]} active={isActive} close={()=>{setPanel(null);void load();}} connect={async(site,credentials)=>{if(panel.other)return (await api('/jems/session','POST',{...credentials,site})).token;await api('/jems/account','PUT',{...credentials,site});}} refresh={load} projects={(site,token)=>api('/jems/projects','POST',token?{token}:{site})} run={async({site,projet},token,step)=>{const who=token?{token}:{site};let r=await api('/jems/check','POST',{projet,...who});while(r.suite){if(!isActive())throw new ApiError('Contrôle interrompu.',0);step(`${plural(r.read,'partenaire lu','partenaires lus')} sur ${r.total}`);r=await api('/jems/check','POST',{projet,...who,suite:r.suite});}return {...r,projet,site};}} link={async(report,dossierId,account)=>{await api('/jems/link','POST',{report,dossierId,account});await load();}}/>}
  </div>;
 }
 export function mountCertifications(element:HTMLElement,props:CertificationsProps){const root=createRoot(element);root.render(<Certifications {...props}/>);return {dispose:()=>root.unmount()};}
