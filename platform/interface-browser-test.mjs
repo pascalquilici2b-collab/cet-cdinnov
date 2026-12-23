@@ -12,8 +12,8 @@ try{
  await context.route('**/*',route=>route.request().url().startsWith(preview.base)||route.request().url().startsWith('data:')?route.continue():route.abort());
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(preview.base);await page.waitForFunction(()=>!!window.CDIPlatform);
  await page.evaluate(async()=>{cloudURL=()=>location.origin+'/api/v1/portal';cloudEnabled=()=>true;await cloudLoad({discard:true});setView('dashboard');});
- await page.locator('.db-today strong').waitFor();await page.evaluate(()=>document.fonts.ready);
- assert.ok(await page.locator('.db-today strong').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=26));
+ await page.locator('.db-calendar-tile>strong').waitFor();await page.evaluate(()=>document.fonts.ready);
+ assert.ok(await page.locator('.db-calendar-tile>strong').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=26));
  assert.equal(await page.evaluate(()=>document.fonts.check('600 30px Poppins')),true);
  assert.equal(await page.locator('#syncPill').getAttribute('data-state'),'ok');assert.equal(await page.locator('#syncIcon svg').count(),1);
  assert.match(await page.locator('.sheets-nav-symbol').getAttribute('src'),/cdinnov-sheets-symbol/);
@@ -38,9 +38,9 @@ try{
  await page.locator('#agendaBalances').click();await page.locator('[data-react-agenda="balances"]').waitFor();
  for(const width of [1024,768,390,320]){await page.setViewportSize({width,height:920});await checkViewport();}
  await page.screenshot({path:new URL('agenda-balances-mobile.png',out).pathname.slice(1),fullPage:true});
- await page.evaluate(()=>setView('dashboard'));await page.locator('.db-today').waitFor();await checkViewport();await page.screenshot({path:new URL('dashboard-mobile.png',out).pathname.slice(1),fullPage:true});
+ await page.evaluate(()=>setView('dashboard'));await page.locator('.db-calendar-tile').waitFor();await checkViewport();await page.screenshot({path:new URL('dashboard-mobile.png',out).pathname.slice(1),fullPage:true});
  await page.evaluate(async()=>{await authSetRole('calendini.matthieu@cdinnov.com','admin');await authSetRole('quilici.pascal@cdinnov.com','collaborator');});
- await page.locator('.db-today').waitFor();assert.equal(await page.evaluate(()=>isAdmin(AUTH_USER)),false);
+ await page.locator('.db-calendar-tile').waitFor();assert.equal(await page.evaluate(()=>isAdmin(AUTH_USER)),false);
  assert.equal(await page.locator('.nav-item[data-view="facturier"]').isVisible(),false);assert.equal(await page.evaluate(()=>state.factures.length),0);
  assert.equal(await page.evaluate(()=>movAccess),'001','former admin retains their own employee folder');
  assert.deepEqual(errors,[]);await writeFile(new URL('ui-checks.json',out),JSON.stringify({checked:['Poppins date','light/dark dashboard','cloud state','green Sheets symbol','grant/revoke via real Worker','self-demotion clears private views','top-right leave actions','portraits','footprints','mobile overflow'],errors},null,2));console.log('OK interface, role controls, agenda toolbar, light/dark and mobile checks');

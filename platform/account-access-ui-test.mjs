@@ -10,7 +10,7 @@ const preview=await billingPreview({outboundService:async()=>new Response(sample
 try{
  const portalSeed=JSON.parse((await preview.ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);
  await preview.ctx.setPortal(JSON.stringify({params:{anneeSuivi:2026},types:[],mouvements:[],...portalSeed}));
- const {create}=await quoteFixtureTools(preview.ctx,preview.sessions[0].token);
+ const {create}=await quoteFixtureTools(preview.ctx,preview.sessions[0].cookie);
  await create(quoteFixture('Devis de contrôle des couleurs'),false);
  const context=await browser.newContext({viewport:{width:1500,height:1000},locale:'fr-FR'});
  await context.route('**/*',r=>r.request().url().startsWith(preview.base+'/')||/^(blob:|data:)/.test(r.request().url())?r.continue():r.abort());
@@ -44,7 +44,7 @@ try{
  for(const control of await dialog.getByRole('switch').all())await control.uncheck();
  await dialog.getByRole('button',{name:'Enregistrer les accès'}).click();await expect(dialog).toHaveCount(0);
  let account=await preview.ctx.db.prepare('SELECT data_json FROM portal_accounts WHERE map_key=?').bind(users[1]).first();assert.ok(Object.values(JSON.parse(account.data_json).access).every(v=>v===false));
- const staff=await context.newPage();staff.on('pageerror',e=>errors.push(e.message));await staff.goto(preview.base+'/?consultant=1');
+ const staffContext=await browser.newContext({viewport:{width:1500,height:1000},locale:'fr-FR'});await staffContext.route('**/*',route=>route.request().url().startsWith(preview.base)||route.request().url().startsWith('data:')?route.continue():route.abort());const staff=await staffContext.newPage();staff.on('pageerror',e=>errors.push(e.message));await staff.goto(preview.base+'/?consultant=1');
  await staff.evaluate(async()=>{cloudEnabled=()=>true;cloudURL=()=>location.origin+'/api/v1/portal';portalClean='';await cloudLoad({discard:true});});
  await expect(staff.getByText('Aucune rubrique n’est activée pour ce compte.')).toBeVisible();
  await expect(staff.locator('.nav-item[data-view="facturier"]')).toBeHidden();await expect(staff.locator('#cdiSheetsLink')).toBeHidden();
