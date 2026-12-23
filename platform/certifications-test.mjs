@@ -77,7 +77,7 @@ try{
   assert.equal((await call(a,'/import','POST',{dossiers:[{...base,id:'d-1'},{projet:'x'}]})).status,400);assert.equal((await(await call(a)).json()).dossiers.length,0);
   const heavy=Array.from({length:60},()=>({date:'2026-10-02',qui:'Pôle',texte:'a'.repeat(2000)}));const big=await call(a,'/dossiers','POST',{...base,projet:'Lourd',historique:heavy});assert.equal(big.status,201);await call(a,'/dossiers/'+(await big.json()).dossier.id,'DELETE',undefined,1);
   const rows={dossiers:[{...base,id:'d-1'},{...base,id:'d-2',rapport:'P4'}]};
-  assert.deepEqual(await(await call(a,'/import','POST',rows)).json(),{added:2,skipped:0,refused:[],check:[]});const again=await(await call(b,'/import','POST',rows)).json();assert.deepEqual([again.added,again.skipped,again.refused.map(r=>r.raison)],[0,2,['déjà dans le suivi','déjà dans le suivi']]);
+  assert.deepEqual(await(await call(a,'/import','POST',rows)).json(),{added:2,completed:0,skipped:0,refused:[],check:[]});const again=await(await call(b,'/import','POST',rows)).json();assert.deepEqual([again.added,again.skipped,again.refused.map(r=>r.raison)],[0,2,['déjà dans le suivi','déjà dans le suivi']]);
  });
  await check('Contrôle impossible sans compte JEMS connecté',async()=>{assert.equal((await call(a,'/jems/check','POST',{projet:'Alpha'})).status,409);});
  const check1=(who,projet='Alpha',token)=>call(who,'/jems/check','POST',{projet,token}),account=(who,password)=>call(who,'/jems/account','PUT',{password});
@@ -295,6 +295,16 @@ try{
   [status,r]=await attempt(()=>new Response('<html>Access denied</html>',{status:403}));assert.equal(status,502);assert.match(r.error,/bloqué.*403.*pas en cause/);assert.ok(!r.error.includes('html'));
   [status,r]=await attempt(json(401,{code:'<b>x</b> '+pm}));assert.equal(status,422);assert.ok(!r.error.includes('<b>')&&!r.error.includes(pm),'texte distant jamais recopié');
   assert.equal((await three.db.prepare('SELECT count(*) n FROM cert_jems_accounts WHERE email=?').bind(pm).first()).n,0);
+ });
+ await check('Import après un premier contrôle : les notes complètent les dossiers, sans doublon',async()=>{
+  const before=await list(),count=before.length,m=before.find(d=>d.jemsRef==='10/20/31'),row={projet:'Alpha',client:'client 20',rapport:'P3',statut:'brouillon',note:'note tirée des mails',prochaineAction:'relancer',historique:[{date:'2026-12-01',qui:'Pôle',texte:'Pièces demandées'}],pointsDemandes:['Fiche de paie']};
+  // Le même rapport existe sur les deux sites : le doute n'est jamais tranché, la ligne reste à part.
+  let r=await(await call(a,'/import','POST',{dossiers:[row]})).json();assert.deepEqual([r.added,r.completed],[1,0]);
+  await three.db.prepare("DELETE FROM cert_dossiers WHERE json_extract(data_json,'$.jemsRef')<>'10/20/31'").run();
+  r=await(await call(a,'/import','POST',{dossiers:[row,{...row,rapport:'P9',note:''}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[1,1,0]);
+  const now=(await list()).find(d=>d.id===m.id);assert.deepEqual([now.statut,now.jemsRef,now.numero,now.note,now.prochaineAction,now.historique.length,now.pointsDemandes.length,now.version],['envoye','10/20/31',m.numero,row.note,'relancer',1,1,m.version+1]);assert.equal(now.jemsVuLe,m.jemsVuLe);
+  r=await(await call(a,'/import','POST',{dossiers:[{...row,note:'autre note'}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[0,0,1]);assert.equal((await list()).find(d=>d.id===m.id).note,row.note,'une saisie n’est pas remplacée');
+  r=await(await call(a,'/import','POST',{dossiers:[{...row,id:'l-1'},{...row,id:'l-2',note:'autre'}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[0,0,2]);assert.ok(count>=1);
  });
  await check('Compte principal avec une autre adresse JEMS sur un site',async()=>{
   assert.equal((await call(a,'/jems/account','PUT',{site:'euromed',password:S.password.euromed,username:' '})).status,400);

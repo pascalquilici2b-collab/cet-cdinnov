@@ -69,6 +69,21 @@ export function matchReport(report:JemsReport,dossiers:StoredDossier[]):StoredDo
  const candidates=dossiers.filter(d=>{if(d.jemsRef||!sameProject(d.projet,report.projet)||!sameClient(d.client,report.client))return false;const key=reportKey(d.rapport);return !!key&&(key.kind==='P'?key.number===report.periode:key.number===report.numero);});
  return candidates.length===1?candidates[0]:null;
 }
+/** Dossier déjà relevé sur JEMS que décrit une ligne d'import : même projet, même client, même rapport. Un doute ne rattache rien. */
+export function sameDossier(row:Dossier,dossiers:StoredDossier[]):StoredDossier|null {
+ const key=reportKey(row.rapport);if(!key||row.jemsRef)return null;
+ const found=dossiers.filter(d=>d.jemsRef&&sameProject(d.projet,row.projet)&&sameClient(d.client,row.client)&&(key.kind==='P'?periodOf(d)===key.number:d.numero===String(key.number))&&(!row.numero||!d.numero||row.numero===d.numero));
+ return found.length===1?found[0]:null;
+}
+const typed=['certificateur','demandeLe','echeance','reponduLe','prochaineAction','note'] as const;
+/** Complète un dossier relevé sur JEMS avec les notes et échanges importés. Seuls les champs vides sont remplis : ni le statut JEMS, ni une saisie ne sont remplacés. */
+export function complete(dossier:Dossier,row:Dossier):Dossier|null {
+ const next={...dossier};let changes=false;
+ for(const k of typed)if(!next[k]&&row[k]){next[k]=row[k];changes=true;}
+ if(!next.pointsDemandes.length&&row.pointsDemandes.length){next.pointsDemandes=row.pointsDemandes;changes=true;}
+ if(!next.historique.length&&row.historique.length){next.historique=row.historique;changes=true;}
+ return changes?next:null;
+}
 /** Rapproche tout un relevé. Deux rapports possibles pour un même dossier restent à rattacher à la main. */
 export function matchReports(reports:JemsReport[],dossiers:StoredDossier[]):{report:JemsReport;dossier:StoredDossier|null}[] {
  const found=reports.map(report=>({report,dossier:matchReport(report,dossiers)}));
