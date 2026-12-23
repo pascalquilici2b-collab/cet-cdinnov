@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -25,7 +26,7 @@ try{
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Devis',exact:true}).click();await page.getByRole('button',{name:'Créer une autre facture',exact:true}).click();dialog=page.getByRole('dialog',{name:'Facturer le devis',exact:true});
  await expect(dialog.locator('.bill-invoice-selection-existing')).toContainText('Facture brouillon');await expect(dialog.locator('.bill-invoice-selection-existing')).toContainText('Semestre 5');await expect(dialog.getByRole('button',{name:'Périodes à facturer',exact:true})).toContainText('Semestre 6');await expect(dialog.getByRole('button',{name:'Créer la facture',exact:true})).toBeDisabled();
  await dialog.getByLabel('Quantité à facturer — '+data.lines[0].description,{exact:true}).fill('10');await page.evaluate(()=>CDITheme.set('dark'));await dialog.screenshot({path:out+'/partial-dark.png'});await page.evaluate(()=>CDITheme.set('light'));await dialog.screenshot({path:out+'/partial-light.png'});
- await page.setViewportSize({width:390,height:844});await dialog.screenshot({path:out+'/partial-mobile.png'});assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+ await page.setViewportSize({width:390,height:844});await dialog.screenshot({path:out+'/partial-mobile.png'});await ui.ok(()=>dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
  await dialog.getByRole('button',{name:'Créer la facture',exact:true}).click();await expect(dialog).not.toBeVisible();await expect(page.locator('.bill-document-number')).toHaveText('Brouillon');
  const updated=await(await q.call('/documents/'+quote.id)).json();assert.equal(updated.quote.invoices.length,2);assert.deepEqual(updated.quote.invoices.map(i=>i.periods[0]).sort(),['S5','S6']);assert.ok(updated.quote.invoices.every(i=>i.netMinor==='750000'));
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Devis',exact:true}).click();await page.getByRole('button',{name:'Ouvrir '+data.title,exact:true}).click();await page.getByRole('button',{name:'Résumé',exact:true}).click();await expect(page.getByRole('button',{name:'Ouvrir la facture brouillon Semestre 5',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Ouvrir la facture brouillon Semestre 6',exact:true})).toBeVisible();

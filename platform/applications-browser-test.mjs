@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve,join,extname,sep} from 'node:path';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import * as XLSX from 'xlsx';
 import {applyRecordChanges} from './record-changes.ts';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
@@ -25,13 +26,13 @@ const server=createServer(async(req,res)=>{try{let pathname=new URL(req.url,'htt
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'msedge'}),headless:true}),errors=[],checks=[];
 async function audit(page,frame,name,width){
- await page.setViewportSize({width,height:1000});await page.waitForTimeout(120);
- const result=await frame.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,font:getComputedStyle(document.body).fontFamily,icons:[...document.querySelectorAll('svg.lucide,svg.cdi-icon')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({name:e.getAttribute('class'),w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height})).filter(e=>e.w>34||e.h>34)}));
- checks.push({name,...result});assert.ok(result.scroll<=result.width+1,`${name} overflow at ${width}: ${result.scroll}`);assert.deepEqual(result.icons,[],`${name} oversized icons at ${width}`);assert.match(result.font,/Inter Variable/);
+ await page.setViewportSize({width,height:1000});await ui.painted(page);
+ const result=await ui.until(async()=>{const result=await frame.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,font:getComputedStyle(document.body).fontFamily,icons:[...document.querySelectorAll('svg.lucide,svg.cdi-icon')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({name:e.getAttribute('class'),w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height})).filter(e=>e.w>34||e.h>34)}));
+ assert.ok(result.scroll<=result.width+1,`${name} overflow at ${width}: ${result.scroll}`);assert.deepEqual(result.icons,[],`${name} oversized icons at ${width}`);assert.match(result.font,/Inter Variable/);return result;});checks.push({name,...result});
  if([1920,390].includes(width)){
   await page.screenshot({path:join(out,`${name}-${width}.png`),fullPage:false,timeout:30000});
-  await frame.evaluate(()=>CDITheme.set('dark'));await page.waitForTimeout(80);
-  assert.equal(await frame.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await frame.evaluate(()=>CDITheme.set('dark'));
+  await ui.equal(()=>frame.evaluate(()=>document.documentElement.dataset.theme),'dark');
   await page.screenshot({path:join(out,`${name}-dark-${width}.png`),fullPage:false,timeout:30000});
   const surfaces=await frame.evaluate(()=>[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>80&&r.height>25&&s.visibility!=='hidden'&&/^rgb\(2[3-5]\d, 2[3-5]\d, 2[3-5]\d\)$/.test(s.backgroundColor)}).map(e=>({tag:e.tagName,cls:e.className,style:e.getAttribute('style'),color:getComputedStyle(e).color})).slice(0,100));
   await writeFile(join(out,`${name}-dark-surfaces.json`),JSON.stringify(surfaces,null,2));
@@ -46,8 +47,8 @@ try{
  for(const width of [2560,1920,1024,768,390,320])await audit(page,budget,'budgets-projets',width);
  await page.setViewportSize({width:1920,height:1000});await frame.getByRole('button',{name:'Ouvrir le projet PROJET 1',exact:true}).click();
  await frame.locator('[role=tab]').first().waitFor();const tabs=await frame.locator('[role=tab]').evaluateAll(ns=>ns.map(n=>({name:n.textContent,value:n.getAttribute('id')})));await writeFile(join(out,'budget-tabs.json'),JSON.stringify(tabs,null,2));
- for(const width of [1920,768,390,320]){await page.setViewportSize({width,height:1000});for(const tab of tabs){await frame.locator('[role=tab]').filter({hasText:tab.name}).click();await audit(page,budget,'budgets-'+tab.name.replace(/[^a-zA-Z]/g,'').slice(0,20),width);}}
- assert.deepEqual(await page.evaluate(()=>window.workspace),workspace,'Viewing all budget tabs does not mutate workspace');
+ for(const width of [1920,768,390,320]){await page.setViewportSize({width,height:1000});for(const tab of tabs){const entry=frame.locator('[role=tab]').filter({hasText:tab.name});await entry.click();await ui.equal(()=>entry.getAttribute('aria-selected'),'true');await audit(page,budget,'budgets-'+tab.name.replace(/[^a-zA-Z]/g,'').slice(0,20),width);}}
+ await ui.deepEqual(()=>page.evaluate(()=>window.workspace),workspace,'Viewing all budget tabs does not mutate workspace');
  await page.setViewportSize({width:390,height:1000});
  await frame.getByRole('button',{name:'Exporter le budget prévisionnel'}).click();
  await frame.getByLabel('Année de l’export client').selectOption('2026');
@@ -108,9 +109,9 @@ try{
  await saved(()=>page.getByRole('button',{name:'Sauvegarder puis restaurer',exact:true}).click());
  await page.locator('.home-hero').waitFor();assert.deepEqual(sheetState.sheets,backup.sheets);assert.deepEqual(sheetState.dashboards,backup.dashboards);
  await page.setViewportSize({width:390,height:1000});await page.locator('.cdi-app-home').click();await page.locator('.home-hero').waitFor();assert.ok(page.url().endsWith('#/home'));
- await page.locator('[data-theme-toggle]').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
- await page.reload();await page.locator('.home-hero').waitFor();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
- await page.locator('[data-theme-toggle]').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+ await page.locator('[data-theme-toggle]').click();await ui.equal(()=>page.locator('html').getAttribute('data-theme'),'dark');
+ await page.reload();await page.locator('.home-hero').waitFor();await ui.equal(()=>page.locator('html').getAttribute('data-theme'),'dark');
+ await page.locator('[data-theme-toggle]').click();await ui.equal(()=>page.locator('html').getAttribute('data-theme'),'light');
  assert.deepEqual(sheetState.customMetadata,fixture.customMetadata);assert.deepEqual(sheetState.sheets[0].customMetadata,fixture.sheets[0].customMetadata);assert.deepEqual(sheetState.sheets[0].rows[0].formats,fixture.sheets[0].rows[0].formats);
  assert.deepEqual(errors,[]);await writeFile(join(out,'applications-checks.json'),JSON.stringify({checks,errors,writes},null,2));console.log('PASS: budget tabs and Excel export, Smartsheet login/home/table/Gantt/board/calendar, edit-save-reload preserving cells and columns; widths 320–2560, bounded icons and local font.');
 }catch(error){console.error(error);throw error}finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

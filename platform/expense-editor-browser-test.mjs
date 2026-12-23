@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
@@ -145,7 +146,7 @@ try {
     await option.locator('.cdi-icon-wrap svg').waitFor();
     await option.click();
     await trigger.filter({hasText: label}).locator('.cdi-icon-wrap svg').waitFor();
-    assert.equal(await page.locator('#nfl-cat-'+index).inputValue(), label);
+    await ui.equal(()=>page.locator('#nfl-cat-'+index).inputValue(),label);
   }
 
   async function checkActions(page, number, desktop) {
@@ -154,18 +155,20 @@ try {
     const actions = row.locator('.finance-actions button');
     await actions.first().waitFor();
     await page.evaluate(() => document.fonts.ready);
-    const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
+    await ui.until(async () => { const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
       const {top, left, right} = button.getBoundingClientRect();
       return {top, left, right, name:button.getAttribute('aria-label')};
     }));
     assert.deepEqual(boxes.map(box => box.name), ['Exporter PDF', 'Dupliquer', 'Modifier', 'Supprimer']);
-    assert.ok(boxes.every(box => Math.abs(box.top - boxes[0].top) < 1));
-    assert.ok(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(boxes.every(box => Math.abs(box.top - boxes[0].top) < 1)); });
+    await ui.ok(()=>table.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     if (desktop) {
       const heading = table.getByRole('columnheader', {name:'Actions', exact:true});
-      const {x, width} = await heading.boundingBox();
-      assert.equal(await heading.evaluate(el => getComputedStyle(el).textAlign), 'center');
-      assert.ok(Math.abs((boxes[0].left + boxes[3].right) / 2 - (x + width / 2)) < 1);
+      await ui.equal(()=>heading.evaluate(el => getComputedStyle(el).textAlign),'center');
+      await ui.until(async () => {
+        const title = await heading.boundingBox(), first = await actions.first().boundingBox(), last = await actions.nth(3).boundingBox();
+        assert.ok(title && first && last && Math.abs((first.x + last.x + last.width) / 2 - (title.x + title.width / 2)) < 1);
+      });
     }
   }
 
@@ -187,10 +190,10 @@ try {
   await page.waitForFunction(() => document.activeElement?.textContent === 'Envoyé');
   await page.keyboard.press('Enter');
   await status.locator('.expense-status.is-sent').waitFor();
-  assert.equal(await editor.locator('#nfStatut').inputValue(), 'Envoyé');
+  await ui.equal(()=>editor.locator('#nfStatut').inputValue(),'Envoyé');
   await status.click();
   await page.getByRole('option', {name: 'Brouillon', exact: true}).click();
-  assert.equal(await editor.locator('#nfStatut').inputValue(), 'Brouillon');
+  await ui.equal(()=>editor.locator('#nfStatut').inputValue(),'Brouillon');
   const subject = 'Mission de vérification fictive';
   const subjectField = editor.locator('#nfObjet');
   await subjectField.fill(subject);
@@ -198,16 +201,18 @@ try {
   const employee = editor.getByRole('combobox', {name: 'Salarié', exact: true});
   await employee.click();
   const alex = page.getByRole('option', {name: 'Alex Consultant', exact: true});
-  assert.equal(await alex.locator('img').getAttribute('src'), portrait);
+  await ui.equal(()=>alex.locator('img').getAttribute('src'),portrait);
   const initials = page.getByRole('option', {name: 'Robin Projet', exact: true}).locator('.finance-person-avatar');
   await initials.filter({hasText: 'RP'}).waitFor();
-  assert.equal(await initials.textContent(), 'RP');
+  await ui.equal(()=>initials.textContent(),'RP');
   await alex.click();
-  assert.match(await employee.innerText(), /Alex Consultant/);
+  await ui.match(()=>employee.innerText(),/Alex Consultant/);
   await employee.locator('img').waitFor();
-  const photoBox = await employee.locator('img').boundingBox();
-  assert.ok(photoBox.width <= 40 && Math.abs(photoBox.width - photoBox.height) < 1);
-  assert.doesNotMatch(await editor.innerText(), /Matricule/i);
+  await ui.until(async () => {
+    const photoBox = await employee.locator('img').boundingBox();
+    assert.ok(photoBox && photoBox.width <= 40 && Math.abs(photoBox.width - photoBox.height) < 1);
+  });
+  await ui.doesNotMatch(()=>editor.innerText(),/Matricule/i);
 
   const picker = editor.getByRole('combobox', {name: 'Ajouter un projet', exact: true});
   const selected = editor.getByRole('list', {name: 'Projets sélectionnés', exact: true});
@@ -219,26 +224,29 @@ try {
   };
   await chooseProject(/Projet Boréal/);
   await picker.click();
-  assert.equal(await page.getByRole('option', {name: /Ancien projet|Projet Boréal/}).count(), 0);
+  await page.getByRole('listbox').waitFor();
+  await ui.equal(()=>page.getByRole('option', {name: /Ancien projet|Projet Boréal/}).count(),0);
   await page.keyboard.press('Escape');
   await page.getByRole('listbox').waitFor({state: 'hidden'});
   await picker.click();
-  // The outside-click listener is installed just after the list is displayed: a click a few milliseconds later is no user gesture.
+  // The outside-click listener is installed by a zero-delay timer queued while the list is displayed: timers run in order, so ours fires after it.
   await page.getByRole('listbox').waitFor();
   await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents === 'none');
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+  await page.evaluate(() => new Promise(done => setTimeout(done)));
   await page.mouse.click(5, 5);
   await page.getByRole('listbox').waitFor({state: 'hidden'});
   await chooseProject(/Projet Austral/);
-  assert.deepEqual(await selected.locator('li span').allTextContents(), ['Projet Boréal', 'Projet Austral']);
+  await ui.deepEqual(()=>selected.locator('li span').allTextContents(),['Projet Boréal', 'Projet Austral']);
   await editor.getByRole('button', {name: 'Retirer Projet Austral', exact: true}).click();
-  assert.deepEqual(await selected.locator('li span').allTextContents(), ['Projet Boréal']);
+  await ui.deepEqual(()=>selected.locator('li span').allTextContents(),['Projet Boréal']);
   await chooseProject(/Projet Austral/);
   await page.mouse.click(5, 5);
   await page.keyboard.press('Escape');
   await subjectField.press('Enter');
-  assert.equal(await subjectField.inputValue(), subject);
-  assert.equal(await page.locator('#financeRoot tbody tr').filter({hasText: subject}).count(), 0);
+  await ui.painted(page);
+  await editor.waitFor();
+  await ui.equal(()=>subjectField.inputValue(),subject);
+  await ui.equal(()=>page.locator('#financeRoot tbody tr').filter({hasText: subject}).count(),0);
 
   const dismissClose = page.waitForEvent('dialog').then(async dialog => {
     assert.equal(dialog.type(), 'confirm');
@@ -246,17 +254,17 @@ try {
   });
   await editor.getByRole('button', {name: 'Fermer', exact: true}).last().click();
   await dismissClose;
-  assert.equal(await subjectField.inputValue(), subject);
+  await ui.equal(()=>subjectField.inputValue(),subject);
 
   await editor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
   await editor.locator('#nfSign').waitFor();
-  assert.doesNotMatch(await editor.innerText(), /Signez à la main/);
+  await ui.doesNotMatch(()=>editor.innerText(),/Signez à la main/);
   const category = editor.locator('#nfl-category-1');
   await category.click();
   const menu = page.getByRole('listbox');
   await menu.waitFor();
-  assert.equal(await menu.getByRole('option').count(), 15);
-  assert.equal(await menu.locator('[role="option"] .finance-category-icon svg').count(), 15);
+  await ui.equal(()=>menu.getByRole('option').count(),15);
+  await ui.equal(()=>menu.locator('[role="option"] .finance-category-icon svg').count(),15);
   await page.getByRole('option', {name: 'Location véhicule', exact: true}).press('Enter');
   await category.filter({hasText: 'Location véhicule'}).waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'nfl-category-1');
@@ -264,9 +272,9 @@ try {
   await editor.locator('#nfl-montant-1').fill('42.50');
   await editor.locator('#nfl-desc-1').fill('Déjeuner de test');
   await editor.locator('#nfLieu').fill('Bastia');
-  assert.equal(await editor.locator('#nfSal').inputValue(), '004');
-  assert.deepEqual(await selected.locator('li span').allTextContents(), ['Projet Boréal', 'Projet Austral']);
-  assert.equal(await subjectField.inputValue(), subject);
+  await ui.equal(()=>editor.locator('#nfSal').inputValue(),'004');
+  await ui.deepEqual(()=>selected.locator('li span').allTextContents(),['Projet Boréal', 'Projet Austral']);
+  await ui.equal(()=>subjectField.inputValue(),subject);
 
   await editor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
   await chooseCategory(page, 2, 'Frais kilométriques');
@@ -278,22 +286,22 @@ try {
   await addStop.click();
   await editor.locator('#nfl-stop-2-1').fill('Furiani');
   await editor.getByRole('button', {name: 'Monter l’étape 2', exact: true}).click();
-  assert.equal(await editor.locator('#nfl-stop-2-0').inputValue(), 'Furiani');
+  await ui.equal(()=>editor.locator('#nfl-stop-2-0').inputValue(),'Furiani');
   await addStop.click();
   await editor.locator('#nfl-stop-2-2').fill('Ponte Leccia');
   await editor.getByRole('button', {name: 'Retirer l’étape 3', exact: true}).click();
-  assert.equal(await editor.locator('#nfl-stop-2-2').count(), 0);
+  await ui.equal(()=>editor.locator('#nfl-stop-2-2').count(),0);
   await editor.locator('#nfl-ar-2').check();
   await editor.getByRole('button', {name: 'Calculer les km', exact: true}).click();
   await page.waitForFunction(() => document.getElementById('nfl-km-2')?.value === '120');
   assert.deepEqual(routeRequests, [['Bastia', 'Furiani', 'Borgo', 'Corte'].map(name => routeCoordinates[name].join(','))]);
-  assert.equal(await editor.locator('#nfl-montant-2').inputValue(), '63.48');
+  await ui.equal(()=>editor.locator('#nfl-montant-2').inputValue(),'63.48');
   await editor.locator('#nfl-stop-2-0').fill('Ponte Leccia');
   await page.waitForFunction(() => document.getElementById('nfl-km-2')?.value === '0');
-  assert.equal(await editor.locator('#nfl-montant-2').inputValue(), '0');
+  await ui.equal(()=>editor.locator('#nfl-montant-2').inputValue(),'0');
   await editor.locator('#nfl-km-2').fill('122');
   await editor.locator('#nfl-stop-2-0').fill('Furiani');
-  assert.equal(await editor.locator('#nfl-km-2').inputValue(), '122');
+  await ui.equal(()=>editor.locator('#nfl-km-2').inputValue(),'122');
   await editor.getByRole('button', {name: 'Calculer les km', exact: true}).click();
   await page.waitForFunction(() => document.getElementById('nfl-km-2')?.value === '120');
 
@@ -306,7 +314,7 @@ try {
   assert.equal(mapsUrl.searchParams.get('destination'), 'Bastia');
   assert.deepEqual(mapsUrl.searchParams.get('waypoints').split('|'), ['Furiani', 'Borgo', 'Corte', 'Borgo', 'Furiani']);
   await maps.close();
-  assert.equal(await subjectField.inputValue(), subject);
+  await ui.equal(()=>subjectField.inputValue(),subject);
 
   await editor.getByRole('button', {name: 'Aperçu', exact: true}).click();
   await page.locator('#nfPreviewRoot').waitFor();
@@ -324,10 +332,10 @@ try {
   assert.match(pdf, /Furiani[\s\S]*Borgo[\s\S]*Corte/);
   assert.match(pdf, /120 km/);
   await page.getByRole('button', {name: 'Retour', exact: true}).click();
-  assert.equal(await subjectField.inputValue(), subject);
-  assert.equal(await editor.locator('#nfl-desc-1').inputValue(), 'Déjeuner de test');
-  assert.equal(await editor.locator('#nfl-stop-2-1').inputValue(), 'Borgo');
-  assert.deepEqual(await selected.locator('li span').allTextContents(), ['Projet Boréal', 'Projet Austral']);
+  await ui.equal(()=>subjectField.inputValue(),subject);
+  await ui.equal(()=>editor.locator('#nfl-desc-1').inputValue(),'Déjeuner de test');
+  await ui.equal(()=>editor.locator('#nfl-stop-2-1').inputValue(),'Borgo');
+  await ui.deepEqual(()=>selected.locator('li span').allTextContents(),['Projet Boréal', 'Projet Austral']);
 
   const receipt = new jsPDF();
   receipt.text('JUSTIFICATIF FICTIF', 15, 20);
@@ -347,12 +355,12 @@ try {
   await page.getByRole('link', {name: 'Télécharger', exact: true}).click();
   assert.deepEqual(await readFile(await (await receiptDownload).path()), receiptBytes);
   await page.getByRole('button', {name: 'Retour à la note', exact: true}).click();
-  assert.equal(await editor.locator('#nfObjet').inputValue(), subject);
+  await ui.equal(()=>editor.locator('#nfObjet').inputValue(),subject);
   await page.waitForFunction(()=>document.activeElement?.id==='nfl-view-receipt-1');
 
   const synced = page.waitForResponse(response => response.url().endsWith('/api/v1/portal') && response.request().method() === 'PATCH');
   await editor.getByRole('button', {name: 'Enregistrer', exact: true}).click();
-  assert.equal((await synced).status(), 200);
+  await ui.equal(async()=>(await synced).status(),200);
   await editor.waitFor({state: 'detached'});
   const response = await test.worker.dispatchFetch('https://test/api/v1/portal', {headers: {Origin: 'https://app.cdinnov.eu', Cookie: admin.cookie}});
   assert.equal(response.status, 200);
@@ -372,22 +380,22 @@ try {
   await checkActions(mobile, saved.numero, false);
   const mobileEditor = mobile.locator('[data-react-editor="expense"]');
   await mobile.getByRole('button', {name: 'N°' + saved.numero, exact: true}).click();
-  assert.equal(await mobileEditor.locator('#nfObjet').inputValue(), subject);
+  await ui.equal(()=>mobileEditor.locator('#nfObjet').inputValue(),subject);
   await mobileEditor.getByRole('combobox', {name: 'Statut', exact: true}).click();
   await mobile.getByRole('option', {name: 'Envoyé', exact: true}).locator('.expense-status svg').waitFor();
-  assert.equal(await mobile.getByRole('option', {name: 'Payée', exact: true}).count(), 0);
+  await ui.equal(()=>mobile.getByRole('option', {name: 'Payée', exact: true}).count(),0);
   await mobile.keyboard.press('Escape');
-  assert.equal(await mobileEditor.locator('#nfStatut').inputValue(), 'Brouillon');
-  assert.match(await mobileEditor.locator('.finance-locked-person').innerText(), /Alex Consultant/);
+  await ui.equal(()=>mobileEditor.locator('#nfStatut').inputValue(),'Brouillon');
+  await ui.match(()=>mobileEditor.locator('.finance-locked-person').innerText(),/Alex Consultant/);
   await mobileEditor.locator('.finance-locked-person img').waitFor();
-  assert.equal(await mobileEditor.getByRole('combobox', {name: 'Salarié', exact: true}).count(), 0);
-  assert.doesNotMatch(await mobileEditor.innerText(), /Matricule/i);
+  await ui.equal(()=>mobileEditor.getByRole('combobox', {name: 'Salarié', exact: true}).count(),0);
+  await ui.doesNotMatch(()=>mobileEditor.innerText(),/Matricule/i);
   const savedProjects = mobileEditor.getByRole('list', {name: 'Projets sélectionnés'}).locator('li span');
   await savedProjects.nth(1).waitFor();
-  assert.deepEqual(await savedProjects.allTextContents(), ['Projet Boréal', 'Projet Austral']);
-  assert.equal(await mobileEditor.locator('#nfl-stop-2-0').inputValue(), 'Furiani');
-  assert.equal(await mobileEditor.locator('#nfl-stop-2-1').inputValue(), 'Borgo');
-  assert.equal(await mobileEditor.locator('#nfl-ar-2').isChecked(), true);
+  await ui.deepEqual(()=>savedProjects.allTextContents(),['Projet Boréal', 'Projet Austral']);
+  await ui.equal(()=>mobileEditor.locator('#nfl-stop-2-0').inputValue(),'Furiani');
+  await ui.equal(()=>mobileEditor.locator('#nfl-stop-2-1').inputValue(),'Borgo');
+  await ui.equal(()=>mobileEditor.locator('#nfl-ar-2').isChecked(),true);
 
   await mobileEditor.locator('#nfl-view-receipt-1').click();
   const mobileReceipt = mobile.locator('#nfReceiptPreview');
@@ -398,7 +406,7 @@ try {
     return canvas&&canvas.getBoundingClientRect().width<=viewport.clientWidth;
   });
   await mobile.getByRole('button', {name: 'Retour à la note', exact: true}).click();
-  assert.equal(await mobileEditor.locator('#nfObjet').inputValue(), subject);
+  await ui.equal(()=>mobileEditor.locator('#nfObjet').inputValue(),subject);
 
   await mobileEditor.getByRole('button', {name: 'Ajouter une ligne', exact: true}).click();
   await chooseCategory(mobile, 3, 'Frais kilométriques');
@@ -411,51 +419,51 @@ try {
   importedLink.searchParams.set('travelmode', 'driving');
   async function enterMapsImport(link, distance) {
     const linkField = importLine.locator('#nfl-maps-link-3');
-    if (!await linkField.isVisible()) await importLine.getByText('Importer depuis Google Maps', {exact: true}).click();
+    await ui.open(importLine.locator('details').filter({hasText: 'Importer depuis Google Maps'}));
     await linkField.fill(link);
     await importLine.locator('#nfl-maps-km-3').fill(distance);
   }
   const applyMaps = importLine.getByRole('button', {name: 'Appliquer à la ligne', exact: true});
   await enterMapsImport(mapsUrl.href, '120');
   await applyMaps.click();
-  assert.equal(await importLine.locator('#nfl-ar-3').isChecked(), false);
-  assert.equal(await importLine.locator('#nfl-km-3').inputValue(), '120');
+  await ui.equal(()=>importLine.locator('#nfl-km-3').inputValue(),'120');
+  await ui.equal(()=>importLine.locator('#nfl-ar-3').isChecked(),false);
   await importLine.locator('#nfl-ar-3').check();
-  assert.equal(await importLine.locator('#nfl-km-3').inputValue(), '0');
+  await ui.equal(()=>importLine.locator('#nfl-km-3').inputValue(),'0');
   await enterMapsImport(importedLink.href, '75,4 km');
   await chooseCategory(mobile, 1, 'Restaurant');
-  assert.equal(await importLine.locator('#nfl-maps-link-3').inputValue(), importedLink.href);
-  assert.equal(await importLine.locator('#nfl-maps-km-3').inputValue(), '75,4 km');
-  assert.equal(await applyMaps.isVisible(), true);
+  await ui.equal(()=>importLine.locator('#nfl-maps-link-3').inputValue(),importedLink.href);
+  await ui.equal(()=>importLine.locator('#nfl-maps-km-3').inputValue(),'75,4 km');
+  await ui.equal(()=>applyMaps.isVisible(),true);
   await applyMaps.click();
-  assert.equal(await importLine.locator('#nfl-dep-3').inputValue(), 'Bastia');
-  assert.equal(await importLine.locator('#nfl-arr-3').inputValue(), 'Corte');
-  assert.equal(await importLine.locator('#nfl-stop-3-0').inputValue(), 'Furiani');
-  assert.equal(await importLine.locator('#nfl-stop-3-1').inputValue(), 'Ponte Leccia');
-  assert.equal(await importLine.locator('#nfl-km-3').inputValue(), '75.4');
-  assert.equal(await importLine.locator('#nfl-montant-3').inputValue(), '39.89');
-  assert.equal(await importLine.locator('#nfl-ar-3').isChecked(), true);
+  await ui.equal(()=>importLine.locator('#nfl-dep-3').inputValue(),'Bastia');
+  await ui.equal(()=>importLine.locator('#nfl-arr-3').inputValue(),'Corte');
+  await ui.equal(()=>importLine.locator('#nfl-stop-3-0').inputValue(),'Furiani');
+  await ui.equal(()=>importLine.locator('#nfl-stop-3-1').inputValue(),'Ponte Leccia');
+  await ui.equal(()=>importLine.locator('#nfl-km-3').inputValue(),'75.4');
+  await ui.equal(()=>importLine.locator('#nfl-montant-3').inputValue(),'39.89');
+  await ui.equal(()=>importLine.locator('#nfl-ar-3').isChecked(),true);
   await importLine.locator('#nfl-km-3').fill('76.25');
-  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await ui.ok(()=>mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 
   const mobileSynced = mobile.waitForResponse(response => response.url().endsWith('/api/v1/portal') && response.request().method() === 'PATCH');
   await mobileEditor.getByRole('button', {name: 'Enregistrer', exact: true}).click();
-  assert.equal((await mobileSynced).status(), 200);
+  await ui.equal(async()=>(await mobileSynced).status(),200);
   await mobileEditor.waitFor({state: 'detached'});
   await mobile.reload();
   await mobile.locator('body.authed').waitFor();
   await mobile.getByRole('button', {name: 'Menu', exact: true}).click();
   await mobile.locator('.sidebar [data-view="notesfrais"]').click();
   await mobile.getByRole('button', {name: 'N°' + saved.numero, exact: true}).click();
-  assert.equal(await mobileEditor.locator('#nfl-category-1').innerText(), 'Restaurant');
-  assert.equal(await mobileEditor.locator('#nfl-category-3').innerText(), 'Frais kilométriques');
-  assert.equal(await mobileEditor.locator('#nfl-km-3').inputValue(), '76.25');
-  assert.equal(await mobileEditor.locator('#nfl-stop-3-1').inputValue(), 'Ponte Leccia');
+  await ui.equal(()=>mobileEditor.locator('#nfl-category-1').innerText(),'Restaurant');
+  await ui.equal(()=>mobileEditor.locator('#nfl-category-3').innerText(),'Frais kilométriques');
+  await ui.equal(()=>mobileEditor.locator('#nfl-km-3').inputValue(),'76.25');
+  await ui.equal(()=>mobileEditor.locator('#nfl-stop-3-1').inputValue(),'Ponte Leccia');
   await importLine.getByText('Importer depuis Google Maps', {exact: true}).click();
-  assert.equal(await importLine.locator('#nfl-maps-link-3').inputValue(), importedLink.href);
-  assert.equal(await importLine.locator('#nfl-maps-km-3').inputValue(), '75,4');
-  assert.equal(await importLine.getByRole('link', {name: 'Ouvrir le lien enregistré', exact: true}).getAttribute('href'), importedLink.href);
-  assert.ok(await importLine.locator('.finance-maps-fields').evaluate(fields => fields.scrollWidth <= fields.clientWidth + 1));
+  await ui.equal(()=>importLine.locator('#nfl-maps-link-3').inputValue(),importedLink.href);
+  await ui.equal(()=>importLine.locator('#nfl-maps-km-3').inputValue(),'75,4');
+  await ui.equal(()=>importLine.getByRole('link', {name: 'Ouvrir le lien enregistré', exact: true}).getAttribute('href'),importedLink.href);
+  await ui.ok(()=>importLine.locator('.finance-maps-fields').evaluate(fields => fields.scrollWidth <= fields.clientWidth + 1));
 
   await mobileEditor.getByRole('button', {name: 'Aperçu', exact: true}).click();
   await mobile.locator('#nfPreviewRoot').waitFor();
@@ -468,12 +476,12 @@ try {
   await mobileEditor.waitFor({state: 'detached'});
   await mobile.getByRole('button', {name: 'N°12', exact: true}).click();
   await mobileEditor.getByRole('button', {name: 'Retirer Ancien projet', exact: true}).waitFor();
-  assert.equal(await mobileEditor.getByRole('list', {name: 'Projets sélectionnés'}).locator('li span').innerText(), 'Ancien projet');
-  assert.equal(await mobileEditor.locator('#nfl-dep-2').inputValue(), 'Bastia');
-  assert.equal(await mobileEditor.locator('#nfl-arr-2').inputValue(), 'Corte');
-  assert.equal(await mobileEditor.locator('#nfl-ar-2').isChecked(), true);
-  assert.equal(await mobileEditor.locator('#nfl-km-2').inputValue(), '140');
-  assert.equal(await mobileEditor.locator('#nfl-stop-2-0').count(), 0);
+  await ui.equal(()=>mobileEditor.getByRole('list', {name: 'Projets sélectionnés'}).locator('li span').innerText(),'Ancien projet');
+  await ui.equal(()=>mobileEditor.locator('#nfl-dep-2').inputValue(),'Bastia');
+  await ui.equal(()=>mobileEditor.locator('#nfl-arr-2').inputValue(),'Corte');
+  await ui.equal(()=>mobileEditor.locator('#nfl-ar-2').isChecked(),true);
+  await ui.equal(()=>mobileEditor.locator('#nfl-km-2').inputValue(),'140');
+  await ui.equal(()=>mobileEditor.locator('#nfl-stop-2-0').count(),0);
   await mobileEditor.getByRole('button', {name: 'Fermer', exact: true}).last().click();
   await mobileEditor.waitFor({state: 'detached'});
   assert.deepEqual(errors, []);
@@ -495,7 +503,7 @@ try {
     }
     await editor.getByRole('button', {name: 'Enregistrer', exact: true}).click();
     await editor.waitFor({state: 'detached'});
-    assert.ok(await accounting.evaluate(() => cloudPush()));
+    await ui.ok(()=>accounting.evaluate(() => cloudPush()));
   }
   await saveExpense('Brouillon');
   assert.deepEqual(notifications, []);

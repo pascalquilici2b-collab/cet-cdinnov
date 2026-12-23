@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -64,51 +65,51 @@ try{
  await search.fill('Collectivité');await search.press('Enter');
  await page.getByRole('button',{name:/Utiliser COLLECTIVITE DE CORSE — SIRET 20007695800012/}).click();
  await page.waitForFunction(()=>document.querySelector('[aria-label="Client — SIRET"]')?.value);
- assert.equal(await page.getByLabel('Forme juridique',{exact:true}).inputValue(),result.details.legalForm);
- assert.equal(await page.getByLabel('Représentant légal / dirigeants',{exact:true}).inputValue(),result.details.representatives);
- assert.equal(await page.getByLabel('Client — N° de TVA',{exact:true}).inputValue(),'FR80200076958');
+ await ui.equal(()=>page.getByLabel('Forme juridique',{exact:true}).inputValue(),result.details.legalForm);
+ await ui.equal(()=>page.getByLabel('Représentant légal / dirigeants',{exact:true}).inputValue(),result.details.representatives);
+ await ui.equal(()=>page.getByLabel('Client — N° de TVA',{exact:true}).inputValue(),'FR80200076958');
  await page.getByLabel('Capital social',{exact:true}).fill('10 000 EUR');
  await page.getByRole('button',{name:'Enregistrer la fiche',exact:true}).click();await page.locator('.cdi-action-success,.cdi-button-success').filter({hasText:'Fiche enregistrée'}).waitFor();
  await page.getByRole('button',{name:'Créer un devis pour ce client',exact:true}).click();
  const step=id=>page.locator('[data-step="'+id+'"]');
- assert.equal(await step('document').getAttribute('open'),'');
- assert.equal(await step('buyer').getAttribute('open'),null);
- assert.equal(await page.getByRole('group',{name:'Émetteur'}).count(),0);
- assert.equal(await page.getByText('Mode de facturation',{exact:true}).count(),0);
+ await ui.equal(()=>step('document').getAttribute('open'),'');
+ await ui.equal(()=>step('buyer').getAttribute('open'),null);
+ await ui.equal(()=>page.getByRole('group',{name:'Émetteur'}).count(),0);
+ await ui.equal(()=>page.getByText('Mode de facturation',{exact:true}).count(),0);
  await page.getByLabel('Objet du document',{exact:true}).fill('Assistance au projet de test');
  await page.getByLabel('Validité du devis (mois)',{exact:true}).fill('3');
  await step('document').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await step('document').getAttribute('data-complete'),'true');assert.equal(await step('document').getAttribute('open'),null);
- assert.equal(await step('buyer').getAttribute('open'),'');
+ await ui.equal(()=>step('document').getAttribute('data-complete'),'true');await ui.equal(()=>step('document').getAttribute('open'),null);
+ await ui.equal(()=>step('buyer').getAttribute('open'),'');
  await step('buyer').getByRole('button',{name:'Valider',exact:true}).click();
  await step('lines').getByLabel('Description',{exact:true}).fill('Assistance administrative et financière');
  // Numeric fields are queried by labels to exercise keyboard/screen-reader names.
  await step('lines').getByLabel('Prix unitaire HT (€)',{exact:true}).fill('750');
  await step('lines').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await step('conditions').count(),0);
+ await ui.equal(()=>step('conditions').count(),0);
  const choose=async(label,value)=>{await page.getByRole('combobox',{name:label,exact:true}).click();await page.locator('[role=option][data-value="'+value+'"]').click();};
  await choose('Marché ou contrat','market-evolution');
  await choose('Projet du marché','project-a');
- assert.equal(await page.getByRole('combobox',{name:'Bon de commande du projet',exact:true}).count(),0,'purchase orders are linked on invoices');
+ await ui.equal(()=>page.getByRole('combobox',{name:'Bon de commande du projet',exact:true}).count(),0,'purchase orders are linked on invoices');
  await step('references').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await page.locator('[data-step][data-complete=true]').count(),4);
+ await ui.equal(()=>page.locator('[data-step][data-complete=true]').count(),4);
  await step('document').locator('summary').click();await page.getByLabel('Objet du document',{exact:true}).fill('Assistance au projet — corrigée');
- assert.equal(await step('document').getAttribute('data-complete'),'false');
+ await ui.equal(()=>step('document').getAttribute('data-complete'),'false');
  await step('document').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await page.getByLabel('Client — Raison sociale',{exact:true}).inputValue(),result.party.name);
+ await ui.equal(()=>page.getByLabel('Client — Raison sociale',{exact:true}).inputValue(),result.party.name);
  await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
  const list=await(await call('/api/v1/billing/documents?kind=quote')).json();const saved=list.documents[0];
  assert.equal(saved.data.seller.siren,'322556580');assert.equal(saved.data.iban,settings.iban);
  assert.equal(saved.data.references.projectId,'project-a');assert.ok(!saved.data.references.orderReference);
  const clients=await(await call('/api/v1/billing/clients?q=CORSE')).json();assert.equal(clients.records[0].data.details.shareCapital,'10 000 EUR');
- const logo=page.locator('.bill-cdi-logo');await logo.evaluate(img=>img.decode());assert.ok(await logo.evaluate(img=>img.naturalWidth>0));
+ const logo=page.locator('.bill-cdi-logo');await logo.evaluate(img=>img.decode());await ui.ok(()=>logo.evaluate(img=>img.naturalWidth>0));
  await step('buyer').getByRole('button',{name:'Continuer',exact:true}).click();
  for(const theme of ['light','dark'])for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:1100});await page.evaluate(t=>CDITheme.set(t),theme);
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  await ui.equal(()=>page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.screenshot({path:join(out,`editor-${theme}-${width}.png`),fullPage:true});
  }
- await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.bill-blue-check path').first().evaluate(e=>getComputedStyle(e).animationName),'none');
+ await page.emulateMedia({reducedMotion:'reduce'});await ui.equal(()=>page.locator('.bill-blue-check path').first().evaluate(e=>getComputedStyle(e).animationName),'none');
  await page.setViewportSize({width:1440,height:1100});await page.evaluate(()=>{CDITheme.set('light');setView('marches');});
  await page.locator('[data-react-markets] .mk-client-row').first().click();await page.locator('.mk-card-title[data-open="market-evolution"]').click();await page.locator('[data-tab="projects"]').click();
  await page.getByRole('button',{name:'Ajouter un projet',exact:true}).click();await page.getByLabel('Nom du projet 2',{exact:true}).fill('Second projet');
@@ -117,10 +118,10 @@ try{
  const updated=(await(await call('/budgets/markets/market-evolution')).json()).market;
  assert.equal(updated.projects[1].orders[0].reference,'BC-TEST-02');assert.equal(updated.projects[0].id,'project-a');
  await page.getByRole('button',{name:'Modifier le projet Second projet',exact:true}).click();
- assert.equal(await page.getByLabel('Référence commande 2-1',{exact:true}).inputValue(),'BC-TEST-02');
+ await ui.equal(()=>page.getByLabel('Référence commande 2-1',{exact:true}).inputValue(),'BC-TEST-02');
  for(const theme of ['light','dark'])for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:1100});await page.evaluate(t=>CDITheme.set(t),theme);
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  await ui.equal(()=>page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.screenshot({path:join(out,`projects-${theme}-${width}.png`),fullPage:true});
  }
  assert.deepEqual(errors,[]);await writeFile(join(out,'verification.json'),JSON.stringify({passed:true,errors,steps:4,projects:updated.projects.length,checks:['Public legal fields','VAT ambiguity','Unpriced catalogue','Directory persistence','Project parent integrity','Old market compatibility','Accordion editing','Fixed seller/bank','Responsive themes','Reduced motion']},null,2));

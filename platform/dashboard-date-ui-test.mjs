@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve,join,extname,sep} from 'node:path';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {testEnvironment,users} from '../marches/test.mjs';
 import {dashboardFixture,insertDashboardTrips} from './dashboard-fixture.mjs';
 const require=createRequire(process.env.PLAYWRIGHT_PACKAGE||'C:/Users/quili/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
@@ -43,9 +44,9 @@ try{
  await context.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date('2026-10-25T22:50:00Z')});await page.goto(base);
  await page.getByRole('heading',{name:'Dernières factures',exact:true}).waitFor();await page.clock.pauseAt(new Date('2026-10-25T22:59:59Z'));
- assert.equal(await page.locator('.db-calendar-tile>strong').innerText(),'25');
- await page.clock.fastForward(2000);assert.equal(await page.locator('.db-calendar-tile>strong').innerText(),'26');assert.match((await page.locator('.db-live-clock').innerText()).replace(/\s/g,''),/00:00/);
+ await ui.equal(()=>page.locator('.db-calendar-tile>strong').innerText(),'25');
+ await page.clock.fastForward(2000);await ui.equal(()=>page.locator('.db-calendar-tile>strong').innerText(),'26');await ui.match(async()=>(await page.locator('.db-live-clock').innerText()).replace(/\s/g,''),/00:00/);
  await page.screenshot({path:join(out,'date-light.png'),fullPage:true});await page.locator('[data-theme-toggle]').click();await page.clock.fastForward(1000);await page.screenshot({path:join(out,'date-dark.png'),fullPage:true});
- for(const width of [390,320]){await page.setViewportSize({width,height:900});await page.clock.fastForward(1000);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:join(out,'date-mobile-'+width+'.png'),fullPage:true});}
+ for(const width of [390,320]){await page.setViewportSize({width,height:900});await page.clock.fastForward(1000);await ui.ok(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:join(out,'date-mobile-'+width+'.png'),fullPage:true});}
  assert.deepEqual(errors,[]);console.log('Live date: Paris midnight rollover, clock, light/dark and 390/320px passed.');
 }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));await ctx.worker.dispose();}

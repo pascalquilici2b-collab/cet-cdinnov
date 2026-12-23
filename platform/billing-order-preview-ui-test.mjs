@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -26,7 +27,7 @@ try{
  await context.route('**/*',route=>route.request().url().startsWith(p.base+'/')||/^(blob:|data:)/.test(route.request().url())?route.continue():route.abort());
  page=await context.newPage();page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(p.base);await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();await page.getByRole('button',{name:'Ouvrir '+data.title,exact:true}).click();
- const select=page.getByLabel('Bon de commande du projet',{exact:true});if(!await select.isVisible())await page.locator('[data-step=references]>summary').click();
+ const select=page.getByLabel('Bon de commande du projet',{exact:true});await ui.open(page.locator('[data-step=references]'));
  const choose=async value=>{await select.click();await page.locator('.cdi-select-option[data-value="'+value+'"]').click();};await expect(select).toHaveText('BC-ARCHIVE');const saved=await(await call('/documents/'+invoiceId)).json();const requestStart=p.requests.length;
  await page.evaluate(()=>CDITheme.set('dark'));await page.getByRole('button',{name:'Voir le bon de commande BC-ARCHIVE',exact:true}).click();
  let dialog=page.getByRole('dialog',{name:'Aperçu du bon de commande BC-ARCHIVE',exact:true});
@@ -36,7 +37,7 @@ try{
  await dialog.getByLabel('Pièce du bon de commande').selectOption('1');await expect(dialog.getByRole('button',{name:'Imprimer le document',exact:true})).toBeEnabled();
  assert.ok(p.requests.some(r=>r.path==='/api/v1/billing/documents/'+quote.id+'/engagement'&&r.method==='GET'&&r.status===200));
  await page.evaluate(()=>CDITheme.set('light'));await dialog.screenshot({path:out+'/quote-order-light.png'});
- await page.setViewportSize({width:390,height:844});await dialog.screenshot({path:out+'/order-mobile.png'});assert.ok(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+2));
+ await page.setViewportSize({width:390,height:844});await dialog.screenshot({path:out+'/order-mobile.png'});await ui.ok(()=>dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+2));
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(select).toHaveText('BC-ARCHIVE');
  assert.deepEqual((await(await call('/documents/'+invoiceId)).json()).data,saved.data);assert.equal((await(await call('/documents/'+invoiceId)).json()).version,saved.version);
  assert.ok(!p.requests.slice(requestStart).some(r=>r.method==='PUT'||r.method==='DELETE'||r.path.endsWith('/number')),'Preview must not save or renumber a document');

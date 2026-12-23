@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {dirname} from 'node:path';
@@ -34,7 +35,7 @@ test('native/imported report buttons retain accessible labels and saved state in
     const headers={Origin:'https://app.cdinnov.eu'};
     for(const key of ['cookie','content-type','if-match','x-cdinnov-request'])if(req.headers[key])headers[key]=req.headers[key];
     const response=await ctx.worker.dispatchFetch('https://local'+req.url,{method:req.method,headers,...(chunks.length?{body:Buffer.concat(chunks)}:{})});
-    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+    const body=Buffer.from(await response.arrayBuffer());res.writeHead(response.status,Object.fromEntries(response.headers));res.end(body);return;
    }
    if(req.url==='/'){res.setHeader('Set-Cookie',session.cookie+'; Path=/; HttpOnly; Secure; SameSite=Strict');res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script type="module" src="/bundle.js"></script>');return;}
    const asset=assets.get(req.url);res.setHeader('Content-Type',req.url.endsWith('.css')?'text/css':'application/javascript');res.statusCode=asset?200:404;res.end(asset);
@@ -45,7 +46,7 @@ test('native/imported report buttons retain accessible labels and saved state in
   const trigger=page.locator('section>button.bill-report-button'),dialog=page.getByRole('dialog',{name:'Relevé d’intervention',exact:true});
   async function assertButton(saved){
    const action=saved?'Voir le relevé':'Générer le relevé';
-   await expect(trigger).toHaveText(await page.locator('section[data-compact=true]').count()?'Relevé':action);
+   await ui.until(async()=>assert.equal((await trigger.textContent()).trim(),await page.locator('section[data-compact=true]').count()?'Relevé':action));
    await expect(trigger).toHaveAccessibleName(new RegExp('^'+action+' .+'));
    await expect(trigger).toHaveAttribute('title',action+' d’intervention');
    await expect(trigger).toHaveAttribute('data-saved',String(saved));

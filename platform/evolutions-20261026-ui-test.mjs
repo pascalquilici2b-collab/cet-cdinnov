@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -19,6 +20,6 @@ try{
  await d.getByRole('button',{name:'Enregistrer',exact:true}).click();await expect(d.getByRole('button',{name:'Enregistrer',exact:true})).toBeDisabled();
  await d.getByLabel('Projet à rattacher',{exact:true}).selectOption(projectId);await d.getByRole('button',{name:'Rattacher au projet',exact:true}).click();await expect(d.getByRole('region',{name:'Projets rattachés à l’agent'})).toContainText('IF000TEST');
  await page.evaluate(()=>CDITheme.set('dark'));await d.screenshot({path:out+'/employees-dark.png'});await page.evaluate(()=>CDITheme.set('light'));await d.screenshot({path:out+'/employees-light.png'});
- await d.getByRole('button',{name:'Documents',exact:true}).click();await expect(d.getByRole('button',{name:'Documents',exact:true})).toHaveAttribute('aria-pressed','true');await page.evaluate(()=>CDITheme.set('dark'));await d.screenshot({path:out+'/employee-files-dark.png'});await page.setViewportSize({width:420,height:890});assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth+2));await d.screenshot({path:out+'/employees-mobile.png'});
+ await d.getByRole('button',{name:'Documents',exact:true}).click();await expect(d.getByRole('button',{name:'Documents',exact:true})).toHaveAttribute('aria-pressed','true');await page.evaluate(()=>CDITheme.set('dark'));await d.screenshot({path:out+'/employee-files-dark.png'});await page.setViewportSize({width:420,height:890});await ui.ok(()=>d.evaluate(e=>e.scrollWidth<=e.clientWidth+2));await d.screenshot({path:out+'/employees-mobile.png'});
  const result=await(await call('/client-employees/'+clientId)).json(),[agent]=result.agents;assert.equal(result.agents.length,1);assert.deepEqual([agent.name,agent.role,agent.supervisor],['Camille Exemple','Chargée de projet','Responsable Démonstration']);assert.deepEqual(errors,[]);console.log('Client employee space: creation, project link, persistence, dark/light and mobile verified.');
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});await writeFile(out+'/failure.txt',await page.locator('body').innerText());throw e;}finally{await browser.close();await preview.close();}

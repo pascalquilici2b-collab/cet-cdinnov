@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {createRequire} from 'node:module';
 import {billingPreview} from './billing-preview.mjs';
 import {emptyMarket,marketTracking,validateMarket} from '../marches/domain.mjs';
@@ -17,14 +18,14 @@ try{
  await page.locator('.mk-client-row').filter({hasText:'Client fictif'}).click();await page.getByRole('button',{name:'Ouvrir le marché M-2026',exact:true}).click();await page.getByRole('button',{name:'Fiche marché',exact:true}).click();
  await page.getByLabel('Démarrage du marché').selectOption('date');await page.locator('#mk-startDate').fill('2026-11-01');
  await page.getByLabel('Durée initiale du marché').selectOption('36');await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await recorded('market-test',2);
- assert.equal(await page.getByRole('progressbar',{name:'Consommation prévisionnelle par devis envoyés'}).getAttribute('value'),'0');
+ await ui.equal(()=>page.getByRole('progressbar',{name:'Consommation prévisionnelle par devis envoyés'}).getAttribute('value'),'0');
  await page.getByRole('button',{name:'Tarifs',exact:true}).click();await page.getByLabel('Tarif du BPU').selectOption('bpu-1');
- await page.getByRole('button',{name:'+ Frais de déplacement',exact:true}).click();assert.equal(await page.locator('[data-path="prices.1.label"]').inputValue(),'Frais de déplacement');
+ await page.getByRole('button',{name:'+ Frais de déplacement',exact:true}).click();await ui.equal(()=>page.locator('[data-path="prices.1.label"]').inputValue(),'Frais de déplacement');
  page.once('dialog',d=>d.accept());await page.evaluate(()=>setView('facturier'));
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Clients',exact:true}).click();await page.getByRole('button',{name:'Ouvrir la fiche Client fictif',exact:true}).click();
  await page.getByRole('button',{name:'Créer un devis pour ce client'}).click();await page.locator('summary').filter({hasText:'Prestations'}).click();
  await page.getByRole('button',{name:'+ Ajouter depuis le catalogue'}).click();const bpu=page.getByRole('region',{name:'Tarifs du marché'});
- assert.match(await bpu.getByRole('combobox',{name:'Marché du client'}).innerText(),/Client fictif/);await bpu.getByRole('button',{name:/Assistance BPU/}).click();
- assert.equal(await page.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'800.00');
+ await ui.match(()=>bpu.getByRole('combobox',{name:'Marché du client'}).innerText(),/Client fictif/);await bpu.getByRole('button',{name:/Assistance BPU/}).click();
+ await ui.equal(()=>page.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'800.00');
  assert.deepEqual(errors,[]);console.log('OK Marchés : dates/durée, suivi des BC archivés, frais, sélection BPU et reprise du tarif.');
 }finally{await browser.close();await preview.close();}

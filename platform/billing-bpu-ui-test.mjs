@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {createRequire} from 'node:module';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
@@ -30,25 +31,25 @@ try{
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Devis',exact:true}).click();await page.getByRole('button',{name:'Ouvrir Test catalogue quote',exact:true}).click();
  await page.locator('[data-step=lines]>summary').click();await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();
  const dialog=page.getByRole('dialog',{name:'Choisir une prestation'}),bpu=dialog.getByRole('region',{name:'Tarifs du marché'});
- await bpu.getByRole('button',{name:/Choisir le tarif/}).first().waitFor();assert.equal(await bpu.getByRole('button',{name:/Choisir le tarif/}).count(),6);
- assert.equal(await dialog.getByText('Tarif autre marché',{exact:true}).count(),0);await dialog.getByRole('button',{name:'Choisir Assistance générale',exact:true}).waitFor();
- assert.ok((await bpu.innerText()).includes('864,00'));assert.ok(await bpu.evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.bill-directory-rows'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ await bpu.getByRole('button',{name:/Choisir le tarif/}).first().waitFor();await ui.equal(()=>bpu.getByRole('button',{name:/Choisir le tarif/}).count(),6);
+ await ui.equal(()=>dialog.getByText('Tarif autre marché',{exact:true}).count(),0);await dialog.getByRole('button',{name:'Choisir Assistance générale',exact:true}).waitFor();
+ await ui.ok(async()=>(await bpu.innerText()).includes('864,00'));await ui.ok(()=>bpu.evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.bill-directory-rows'))&Node.DOCUMENT_POSITION_FOLLOWING)));
  await page.screenshot({path:out+'/catalogue-light.png'});await page.evaluate(()=>CDITheme.set('dark'));await page.screenshot({path:out+'/catalogue-dark.png'});
- assert.deepEqual(await bpu.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el).color})),{bg:'rgb(28, 46, 72)',fg:'rgb(211, 228, 255)'});
- await page.setViewportSize({width:390,height:844});await page.screenshot({path:out+'/catalogue-mobile.png'});assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.setViewportSize({width:1500,height:1080});
- await dialog.getByLabel('Rechercher une prestation',{exact:true}).fill('corse senior');assert.equal(await bpu.getByRole('button',{name:/Choisir le tarif/}).count(),1);
- await bpu.getByRole('button',{name:/Choisir le tarif/}).click();const lines=page.locator('[data-step=lines]');assert.equal(await lines.getByLabel('Description',{exact:true}).inputValue(),prices[0].label);assert.equal(await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'720.00');assert.equal(await lines.getByLabel('Taux TVA (%)',{exact:true}).inputValue(),'20');
- assert.deepEqual(await lines.getByLabel('Unité',{exact:true}).locator('option').allTextContents(),['jour','heure','unité','Forfait']);await lines.getByLabel('Quantité',{exact:true}).fill('2.5');
+ await ui.deepEqual(()=>bpu.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el).color})),{bg:'rgb(28, 46, 72)',fg:'rgb(211, 228, 255)'});
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:out+'/catalogue-mobile.png'});await ui.ok(()=>dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.setViewportSize({width:1500,height:1080});
+ await dialog.getByLabel('Rechercher une prestation',{exact:true}).fill('corse senior');await ui.equal(()=>bpu.getByRole('button',{name:/Choisir le tarif/}).count(),1);
+ await bpu.getByRole('button',{name:/Choisir le tarif/}).click();const lines=page.locator('[data-step=lines]');await ui.equal(()=>lines.getByLabel('Description',{exact:true}).inputValue(),prices[0].label);await ui.equal(()=>lines.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'720.00');await ui.equal(()=>lines.getByLabel('Taux TVA (%)',{exact:true}).inputValue(),'20');
+ await ui.deepEqual(()=>lines.getByLabel('Unité',{exact:true}).locator('option').allTextContents(),['jour','heure','unité','Forfait']);await lines.getByLabel('Quantité',{exact:true}).fill('2.5');
  await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
  const saved=await(await call('/documents/'+quoteId)).json();assert.equal(saved.totals.grossMinor,'216000');assert.equal(saved.data.references.marketId,marketId);
  // Switching the market refreshes the priority group; edits to the line remain manual.
  await page.locator('[data-step=references]>summary').click();await page.getByRole('combobox',{name:'Marché ou contrat',exact:true}).click();await page.getByRole('option').filter({hasText:'AUTRE-MARCHE'}).click();await page.locator('[data-step=lines]>summary').click();await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();
- assert.equal(await bpu.getByRole('button',{name:/Choisir le tarif/}).count(),2);await bpu.getByRole('button',{name:/Tarif autre marché/}).click();assert.equal(await lines.getByLabel('Taux TVA (%)',{exact:true}).nth(1).inputValue(),'5.5');
+ await ui.equal(()=>bpu.getByRole('button',{name:/Choisir le tarif/}).count(),2);await bpu.getByRole('button',{name:/Tarif autre marché/}).click();await ui.equal(()=>lines.getByLabel('Taux TVA (%)',{exact:true}).nth(1).inputValue(),'5.5');
  // A line with no price remains selectable and manually editable.
- await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();await bpu.getByRole('button',{name:'Choisir le tarif Mission sur mesure · Sénior · Corse',exact:true}).click();assert.equal(await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).nth(2).inputValue(),'');await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).nth(2).fill('450');
+ await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();await bpu.getByRole('button',{name:'Choisir le tarif Mission sur mesure · Sénior · Corse',exact:true}).click();await ui.equal(()=>lines.getByLabel('Prix unitaire HT (€)',{exact:true}).nth(2).inputValue(),'');await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).nth(2).fill('450');
  await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();await page.getByRole('button',{name:'Ouvrir Test catalogue invoice',exact:true}).click();
- await page.locator('[data-step=lines]>summary').click();await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();assert.equal(await bpu.getByRole('button',{name:/Choisir le tarif/}).count(),6);await bpu.getByRole('button',{name:/Consultant Junior/}).last().click();assert.equal(await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'580.00');
+ await page.locator('[data-step=lines]>summary').click();await page.getByRole('button',{name:/Ajouter depuis le catalogue/}).click();await ui.equal(()=>bpu.getByRole('button',{name:/Choisir le tarif/}).count(),6);await bpu.getByRole('button',{name:/Consultant Junior/}).last().click();await ui.equal(()=>lines.getByLabel('Prix unitaire HT (€)',{exact:true}).inputValue(),'580.00');
  await lines.getByLabel('Quantité',{exact:true}).fill('3');await lines.getByLabel('Prix unitaire HT (€)',{exact:true}).fill('575');await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
  const invoice=await(await call('/documents/'+invoiceId)).json();assert.equal(invoice.totals.grossMinor,'207000');assert.equal(invoice.data.lines[0].unitPrice,'575');assert.deepEqual(errors,[]);
  console.log('OK: real Worker market VAT persistence, quote/invoice BPU priority, search, HT/TVA/TTC, quantity calculations, manual adjustments, market switch, simplified units, light/dark/mobile. Synthetic data only.');
