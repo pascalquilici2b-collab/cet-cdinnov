@@ -281,12 +281,16 @@ export function matchRequest(r:Pick<PoleRequest,'projet'|'clients'|'periode'|'nu
  return null;
 }
 const words=(name:string)=>normal(name).split(' ').filter(Boolean),sameSender=(a:string,b:string)=>{const x=words(a),y=words(b);return x.length>0&&y.length>0&&(x.every(w=>y.includes(w))||y.every(w=>x.includes(w)));};
+/** Mail relevé ici : son objet, séparé de son texte. null pour un échange saisi ou importé. */
+export function mailOf(e:Exchange):{objet:string;texte:string;partie:number}|null{const m=e.texte.match(/^Objet : ([^\n]*)\n(?:\(partie (\d+) sur \d+\)\n)?\n([^]*)$/);return m&&{objet:m[1],texte:m[3],partie:Number(m[2]||0)};}
+const clock=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export const parisTime=(at:string)=>clock.format(new Date(at));
 /** L'échange est-il ce mail ? Le lien n'est pas comparé : il change d'une boîte à l'autre. */
 function isExchange(e:Exchange,r:PoleRequest,here:boolean):boolean{
  // Quelques secondes séparent les deux boîtes, parfois de part et d'autre de minuit.
  const at=Date.parse(r.recuA);if(![at,at-9e5,at+9e5].some(t=>parisDay(new Date(t))===e.date)||!sameSender(e.qui,r.expediteur))return false;
- const head=e.texte.match(/^Objet : ([^\n]*)\n(?:\(partie 1 sur \d+\)\n)?\n([^]*)$/);
- return head?subjectKey(head[1])===subjectKey(r.objet)&&nearSame(normal(head[2]),normal(r.texte)):here&&nearSame(normal(e.texte),normal(r.texte));
+ const mail=mailOf(e);
+ return mail&&mail.partie<2?subjectKey(mail.objet)===subjectKey(r.objet)&&nearSame(normal(mail.texte),normal(r.texte)):here&&nearSame(normal(e.texte),normal(r.texte));
 }
 /** Vrai si ce mail figure déjà dans les échanges du suivi, relevé ici ou depuis l'autre boîte. */
 export function alreadyRecorded(r:PoleRequest,dossiers:StoredDossier[]):boolean{
@@ -315,7 +319,7 @@ export function recordRequests<D extends Dossier>(dossier:D,items:Confirmed[]):{
   const r=item.request;
   if(!next.historique.some(e=>isExchange(e,r,true))){
    const head=`Objet : ${r.objet||'(sans objet)'}\n`,parts=pieces(r.texte,recordLimits.text-head.length-60);
-   parts.forEach((part,i)=>next.historique.push({date:r.recuLe,qui:r.expediteur,texte:head+(parts.length>1?`(partie ${i+1} sur ${parts.length})\n`:'')+'\n'+part,...(r.lien?{lien:r.lien}:{})}));
+   parts.forEach((part,i)=>next.historique.push({date:r.recuLe,heure:parisTime(r.recuA),qui:r.expediteur,texte:head+(parts.length>1?`(partie ${i+1} sur ${parts.length})\n`:'')+'\n'+part,...(r.lien?{lien:r.lien}:{})}));
    if(parts.length>1)notes.push('Texte long, enregistré en '+parts.length+' échanges.');
   }
   const open=!!next.demandeLe&&!(next.reponduLe>=next.demandeLe);

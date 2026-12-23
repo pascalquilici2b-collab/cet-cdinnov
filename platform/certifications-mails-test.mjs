@@ -136,4 +136,9 @@ test('enregistrement : rien d’effacé, demandes dans l’ordre, limites annonc
  assert.throws(()=>m.recordRequests({...d,historique:Array.from({length:500},()=>({date:'',qui:'',texte:'x'}))},[{request:early,answered:false}]),/500 échanges/);
  const made=m.newDossier({projet:'ZEPHYR',client:'Agence test',rapport:'P5'},[early]);assert.equal(made.statut,'controle');assert.equal(m.newDossier({projet:'ZEPHYR',client:'Agence test',rapport:'R2'},[{...early,periode:null,numero:2,rouvert:true}]).statut,'rouvert');assert.throws(()=>m.newDossier({projet:'',client:'x',rapport:'P5'},[early]),/projet/);
 });
+test('référence, date et heure du mail',()=>{
+ const r=one(mail('ALFAMARE - Agence test - P5',ask)),d=m.recordRequests(dossier('d','ALFAMARE','Agence test','P5'),[{request:r,answered:false}]).dossier,[e]=m.validateDossier(d).historique;
+ assert.equal(m.parisTime('2026-12-22T13:05:00Z'),'14:05');assert.equal(m.parisTime('2026-07-22T22:05:00Z'),'00:05');assert.equal(e.heure,m.parisTime(r.recuA));assert.equal(m.mailOf(e).objet,r.objet);assert.equal(m.mailOf(e).texte,r.texte);assert.equal(m.mailOf({date:'',qui:'',texte:'Appel du pôle'}),null);
+ for(const heure of ['25:00','9:00',12])assert.ok(!('heure' in m.validateDossier({...d,historique:[{...e,heure}]}).historique[0]));
+});
 test('liens',()=>{for(const link of ['javascript:alert(1)','https://exemple.invalid/mail','http://outlook.office365.com/x'])assert.equal(one(mail('ALFAMARE - P5',ask,{link})).lien,'',link);assert.ok(one(mail('ALFAMARE - P5',ask)).lien);});

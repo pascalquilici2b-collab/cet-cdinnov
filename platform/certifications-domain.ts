@@ -11,7 +11,7 @@ export type Site=keyof typeof sites;
 /** Les références Maritime gardent leur forme d'origine ; les autres commencent par le nom du site, car deux sites réutilisent les mêmes numéros. */
 export const refPrefix=(site:Site)=>site==='maritime'?'':site+'-';
 export const siteOf=(ref:string):Site|null=>!ref?null:ref.startsWith('euromed-')?'euromed':'maritime';
-export interface Exchange {date:string;qui:string;texte:string;lien?:string}
+export interface Exchange {date:string;/** « 14:32 », heure de Paris, quand le mail est connu. */heure?:string;qui:string;texte:string;lien?:string}
 export interface Dossier {
  projet:string;client:string;rapport:string;certificateur:string;statut:Status;
  transmisLe:string;demandeLe:string;echeance:string;reponduLe:string;certifieLe:string;
@@ -46,7 +46,7 @@ export function validateDossier(input:unknown):Dossier {
   const item={date:String(e?.date??''),qui:String(e?.qui??''),texte:String(e?.texte??''),lien:String(e?.lien??'')};
   // Un texte trop long est refusé, jamais coupé sans le dire.
   if(item.qui.length>200)bad('Nom trop long dans un échange (200 caractères au maximum).');if(item.texte.length>20000)bad('Texte trop long dans un échange (20 000 caractères au maximum).');
-  return {date:/^\d{4}-\d\d-\d\d$/.test(item.date)?item.date:'',qui:item.qui,texte:item.texte,...(/^https:\/\//.test(item.lien)&&item.lien.length<2000?{lien:item.lien}:{})};
+  return {date:/^\d{4}-\d\d-\d\d$/.test(item.date)?item.date:'',...(/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(e?.heure??''))?{heure:String(e.heure)}:{}),qui:item.qui,texte:item.texte,...(/^https:\/\//.test(item.lien)&&item.lien.length<2000?{lien:item.lien}:{})};
  });
  return out as unknown as Dossier;
 }

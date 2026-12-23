@@ -1,15 +1,17 @@
 .cert-mails{display:grid;gap:12px}.cert-body section>.cert-mails{margin-top:12px}
-.cert-mail{border:1px solid var(--c-line);border-radius:14px;padding:6px 16px 16px}.cert-mail[data-on]{border-color:var(--c-field)}.cert-mail[data-error]{border-color:var(--c-late)}
-.cert-mail-head{display:flex;gap:12px;align-items:center;min-height:48px;cursor:pointer}.cert-mail-head>span{display:flex;flex-wrap:wrap;gap:4px 9px;align-items:baseline}.cert-mail-head b{font-size:16px;font-weight:650;overflow-wrap:anywhere}
-.cert-mail-body{display:grid;gap:12px;padding-left:33px}
-.cert-mail-facts{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:14px;color:var(--c-muted)}.cert-mail-facts b{color:var(--c-ink);font-weight:600}.cert-mail-facts a{color:var(--c-green)}
+.cert-mail{border:1px solid var(--c-line);border-radius:14px}.cert-mail[data-on]{border-color:var(--c-field)}.cert-mail[data-error]{border-color:var(--c-late)}
+.cert-mail-head{display:grid;grid-template-columns:auto minmax(0,1fr)}.cert-mail-head label{display:grid;place-items:center;width:48px;min-height:52px;cursor:pointer}
+.certifications .cert-mail-head button{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 18px;gap:12px;align-items:center;justify-content:stretch;text-align:left;border:0;border-radius:0 13px 13px 0;padding:8px 14px 8px 0;font-weight:450;overflow-wrap:anywhere}.certifications .cert-mail-head button:is(*,:hover,:active):not(:disabled){background:none;transform:none}.cert-mail-head{border-radius:13px}.cert-mail-head:hover{background:light-dark(#f8f8f6,#29292c)}
+.cert-mail-what{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}.cert-mail-what b{font-size:16px;font-weight:650}.cert-mail-who{font-size:14px}.cert-mail-head button svg{color:var(--c-muted);transition:transform .15s}.cert-mail-head [aria-expanded=true] svg{transform:rotate(180deg)}
+.cert-mail-body{display:grid;gap:14px;padding:6px 16px 16px 48px}
+.certifications .cert-mail-facts{display:grid;gap:6px;margin:0;font-size:14px}.cert-mail-facts>div{display:grid;grid-template-columns:130px minmax(0,1fr);gap:12px}.cert-mail-facts dt{color:var(--c-muted)}.cert-mail-facts dd{margin:0;overflow-wrap:anywhere}
+.cert-mail-open{display:inline-flex;gap:8px;align-items:center;min-height:44px;width:fit-content;color:var(--c-green);font-size:14px;font-weight:600}.cert-mail-open-request dl{margin-top:8px!important}
 .certifications .cert-mail-notes{background:light-dark(#ffefe0,#4a3427);border-radius:10px;padding:9px 13px;font-size:14px;display:grid;gap:4px}
-.cert-tag{border:1px solid var(--c-field);border-radius:30px;padding:1px 10px;font-size:13px;font-weight:600}
-.cert-mail summary{cursor:pointer;font-size:14px;font-weight:600;padding:4px 0;width:fit-content}.cert-mail ol{margin:6px 0 0;padding-left:22px;display:grid;gap:6px;font-size:14px}
+.cert-mail summary,.cert-log summary{cursor:pointer;font-size:14px;font-weight:600;padding:4px 0;width:fit-content}.cert-mail ol{margin:6px 0 0;padding-left:22px;display:grid;gap:6px;font-size:14px}
 .certifications .cert-mail-text{margin-top:12px;padding-top:12px;border-top:1px solid var(--c-line);font-size:14px;white-space:pre-line;overflow-wrap:anywhere;color:var(--c-muted)}
 .cert-mail-new{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;align-items:end}
 .cert-mail-answer{display:flex;gap:12px;align-items:center;min-height:44px;font-size:14px;cursor:pointer}.cert-mail-answer small{color:var(--c-muted);font-size:13px}
-@media(pointer:coarse){.cert-mail summary,.cert-mail-facts a{display:inline-flex;align-items:center;min-height:44px}}
-@media(max-width:720px){.cert-mail{padding:6px 12px 14px}.cert-mail-body{padding-left:0}.cert-mail-new{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse){.cert-mail summary,.cert-log summary{display:inline-flex;align-items:center;min-height:44px}}
+@media(max-width:720px){.certifications .cert-mail-head button{grid-template-columns:minmax(0,1fr) 18px;gap:2px 12px}.cert-mail-head button>span{grid-column:1}.cert-mail-head button>svg{grid-column:2;grid-row:1/span 3}.cert-mail-body{padding:6px 14px 14px}.cert-mail-new{grid-template-columns:minmax(0,1fr)}.cert-mail-facts>div{grid-template-columns:minmax(0,1fr);gap:0}}
 .cert-mail-empty{max-width:620px}
 .cert-mail-text b{color:var(--c-ink)}

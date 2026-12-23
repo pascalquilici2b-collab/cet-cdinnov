@@ -1,8 +1,8 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {Check,LoaderCircle,MailSearch,ShieldCheck} from 'lucide-react';
-import {normal,reportKey,statuses,strip,validateDossier} from '../certifications-domain';
-import type {Dossier,StoredDossier} from '../certifications-domain';
-import {alreadyRecorded,matchRequest,newDossier,poleDomain,readRequests,recordRequests,reportLabel,sameMailProject} from '../certifications-mails';
+import React,{useEffect,useId,useRef,useState} from 'react';
+import {Check,ChevronDown,LoaderCircle,MailSearch,Reply,ShieldCheck} from 'lucide-react';
+import {normal,openRequest,reportKey,statuses,strip,validateDossier} from '../certifications-domain';
+import type {Dossier,Exchange,StoredDossier} from '../certifications-domain';
+import {alreadyRecorded,mailOf,matchRequest,newDossier,parisTime,poleDomain,readRequests,recordRequests,reportLabel,sameMailProject} from '../certifications-mails';
 import type {PoleRequest} from '../certifications-mails';
 import type {Progress} from './certifications-outlook';
 import './certifications-mails.css';
@@ -24,18 +24,19 @@ export function mailTransport({baseUrl,getSession,send=fetch}:{baseUrl:string;ge
 export const MailButton=({open}:{open:()=>void})=><button type="button" onClick={open}><MailSearch size={18} aria-hidden/>Relever les demandes du pôle</button>;
 
 const day=(v:string)=>v.split('-').reverse().join('/'),plural=(n:number,one:string,many=one+'s')=>n+'\u00a0'+(n>1?many:one);
+const when=(date:string,heure?:string)=>day(date)+(heure?` à ${heure.replace(':','\u00a0h\u00a0')}`:'');
 /** À l'écran seulement : une ponctuation double ne passe pas seule à la ligne. */
 const joined=(text:string)=>text.replace(/ (?=[:;!?»])/g,'\u00a0');
 const Spin=()=><LoaderCircle className="cert-spin" size={18} aria-hidden/>;
 const reportName=(r:PoleRequest)=>[r.numero!==null&&'R.'+r.numero,r.periode!==null&&'période '+r.periode].filter(Boolean).join(', ');
 const title=(r:PoleRequest)=>[r.projet||'Projet non indiqué',r.client,reportName(r)].filter(Boolean).join(', ');
-interface Row {r:PoleRequest;on:boolean;/** Identifiant du dossier, « new » ou vide. */target:string;projet:string;client:string;rapport:string;answered:boolean;error:string}
+interface Row {r:PoleRequest;on:boolean;/** Détail affiché. */open:boolean;/** Identifiant du dossier, « new » ou vide. */target:string;projet:string;client:string;rapport:string;answered:boolean;error:string}
 interface Outcome {saved:number;files:number;created:number;notes:string[];failed:{id:string;text:string}[];left:number}
 interface Found {rows:Row[];dossiers:StoredDossier[];read:number;known:number;limited:boolean;unread:number;repliesUnknown:boolean}
 /** Cochée d'avance seulement si la demande est certaine, son dossier unique et encore ouvert. */
 function prepare(r:PoleRequest,dossiers:StoredDossier[]):Row{
  const d=matchRequest(r,dossiers),open=!!d&&d.statut!=='certifie'&&!(d.reponduLe>=r.recuLe);
- return {r,on:open&&r.sure&&!r.doutes.length&&!r.closLe,target:d?.id||(r.projet&&!dossiers.some(x=>sameMailProject(x.projet,r.projet))?'new':''),projet:r.projet,client:r.client,rapport:reportLabel(r),answered:false,error:''};
+ return {r,open:false,on:open&&r.sure&&!r.doutes.length&&!r.closLe,target:d?.id||(r.projet&&!dossiers.some(x=>sameMailProject(x.projet,r.projet))?'new':''),projet:r.projet,client:r.client,rapport:reportLabel(r),answered:false,error:''};
 }
 const sameFields=(d:Dossier,f:{projet:string;client:string;rapport:string})=>{const a=reportKey(d.rapport),b=reportKey(f.rapport);return sameMailProject(d.projet,f.projet)&&normal(d.client)===normal(f.client)&&!!a&&!!b&&(a.kind===b.kind?a.number===b.number:b.kind==='R'&&d.numero===String(b.number));};
 const cleanFields=(x:Row)=>{const key=reportKey(x.rapport);return {projet:x.projet.trim(),client:x.client.trim(),rapport:key?key.kind+key.number:x.rapport.trim()};};
@@ -69,7 +70,7 @@ export function MailRequests({Dialog,transport,api,refresh,close}:{Dialog:(props
  const save=async()=>{
   const bad=new Map<string,string>();
   for(const x of picked)if(x.target==='new'){const f=cleanFields(x);if(!f.projet||!f.client||!reportKey(f.rapport))bad.set(x.r.id,'Indiquez le projet, le client et le rapport, par exemple P5 ou R2.');else if(found!.dossiers.some(d=>sameFields(d,f)))bad.set(x.r.id,'Ce rapport est déjà dans le suivi. Choisissez son dossier dans la liste.');}else if(!found!.dossiers.some(d=>d.id===x.target))bad.set(x.r.id,'Choisissez un dossier.');
-  if(bad.size){setFound(f=>f&&{...f,rows:f.rows.map(x=>({...x,error:bad.get(x.r.id)||''}))});setTimeout(()=>area.current?.querySelector<HTMLElement>('.cert-mail[data-error] select')?.focus());return;}
+  if(bad.size){setFound(f=>f&&{...f,rows:f.rows.map(x=>({...x,error:bad.get(x.r.id)||'',open:x.open||bad.has(x.r.id)}))});setTimeout(()=>area.current?.querySelector<HTMLElement>('.cert-mail[data-error] select')?.focus());return;}
   const groups=new Map<string,Row[]>();for(const x of ordered){const f=cleanFields(x),same=x.target==='new'?[...groups].find(([,list])=>list[0].target==='new'&&sameFields({...f,numero:''} as Dossier,cleanFields(list[0])))?.[0]:x.target,key=same||'new:'+x.r.id;groups.set(key,[...groups.get(key)||[],x]);}
   setSaving({done:0,total:groups.size});setStep('saving');
   const result:Outcome={saved:0,files:0,created:0,notes:[],failed:[],left:rows.length-picked.length};let latest:StoredDossier[]=[],halted='';
@@ -130,13 +131,28 @@ function Request({x,dossiers,change}:{x:Row;dossiers:StoredDossier[];change:(nex
  const option=(d:StoredDossier)=><option key={d.id} value={d.id}>{[d.projet,d.client,d.numero&&!/^\s*R/i.test(d.rapport)?`R.${d.numero} ${d.rapport}`:d.rapport||'sans rapport'].join(', ')}</option>;
  const missing=[!r.projet&&'projet',!r.client&&'client',r.periode===null&&r.numero===null&&'rapport'].filter(Boolean),notes=[...r.doutes,...missing.length?[`Non indiqué dans le mail\u00a0: ${missing.join(', ')}.`]:[],...r.closLe?[`Le pôle a annoncé la certification le ${day(r.closLe)}.`]:[],...target?.statut==='certifie'?[`Ce dossier est déjà au statut ${statuses.certifie}.`]:[],...target&&target.reponduLe>=r.recuLe?[`Ce dossier est déjà noté répondu le ${day(target.reponduLe)}.`]:[]];
  const field=(key:'projet'|'client'|'rapport',label:string,extra:React.InputHTMLAttributes<HTMLInputElement>)=><label className="cert-field"><span>{label}</span><input required={x.on} spellCheck={false} value={x[key]} onChange={e=>change({[key]:e.target.value})} {...extra}/></label>;
+ const detail=useId(),needs=!x.target||x.target==='new'||!!notes.length;
+ // À l'aperçu : projet, rapport, client et certificateur. Le mail et l'enregistrement sont dans le détail.
  return <li className="cert-mail" data-on={x.on||undefined} data-error={x.error?'':undefined}>
-  <label className="cert-mail-head"><input type="checkbox" checked={x.on} aria-label={'Enregistrer la demande '+name} onChange={e=>change({on:e.target.checked})}/><span><b>{r.projet||'Projet non indiqué'}</b>{r.numero!==null&&<span className="cert-num">R.{r.numero}</span>}{r.periode!==null&&<span>Période {r.periode}</span>}{r.client&&<span className="cert-client">{r.client}</span>}{r.relance&&<span className="cert-tag">Relance</span>}</span></label>
-  <div className="cert-mail-body"><p className="cert-mail-facts"><span>Reçue le {day(r.recuLe)}</span><span>{r.expediteur}</span><span>{r.echeance?<b>À rendre pour le {day(r.echeance)}</b>:'Échéance non indiquée'}</span>{r.lien&&<a href={r.lien} target="_blank" rel="noopener noreferrer">Voir le mail</a>}</p>
+  <div className="cert-mail-head"><label><input type="checkbox" checked={x.on} aria-label={'Enregistrer la demande '+name} onChange={e=>change({on:e.target.checked,...e.target.checked&&needs?{open:true}:{}})}/></label>
+   <button type="button" aria-expanded={x.open} aria-controls={detail} onClick={()=>change({open:!x.open})}><span className="cert-mail-what"><b>{r.projet||'Projet non indiqué'}</b>{r.numero!==null&&<span className="cert-num">R.{r.numero}</span>}{r.periode!==null&&<span>{r.numero===null?'P'+r.periode:'Période '+r.periode}</span>}{r.numero===null&&r.periode===null&&<span className="cert-client">Rapport non indiqué</span>}</span><span className="cert-client">{r.client||'Client non indiqué'}</span><span className="cert-mail-who">{r.certificateur||target?.certificateur||r.expediteur}</span><ChevronDown size={18} aria-hidden/></button></div>
+  {x.open&&<div className="cert-mail-body" id={detail}><dl className="cert-mail-facts"><div><dt>Mail</dt><dd>{r.objet||'Sans objet'}</dd></div><div><dt>{r.relance?'Relance reçue le':'Reçu le'}</dt><dd>{when(r.recuLe,parisTime(r.recuA))}</dd></div><div><dt>De</dt><dd>{r.expediteur}</dd></div><div><dt>À rendre pour le</dt><dd>{r.echeance?day(r.echeance):'Non indiqué'}</dd></div></dl>
+   {r.lien&&<MailLink href={r.lien}/>}
    {!!notes.length&&<ul className="cert-mail-notes">{notes.map(n=><li key={n}>{n}</li>)}</ul>}
-   <details><summary>{r.points.length?plural(r.points.length,'point demandé','points demandés'):'Aucun point repéré, lire le texte'}</summary>{!!r.points.length&&<ol>{r.points.map((p,i)=><li key={i}>{joined(p)}</li>)}</ol>}<p className="cert-mail-text"><b>{r.objet||'Sans objet'}</b>{'\n\n'}{joined(r.texte)}</p></details>
+   {!!r.points.length&&<div><p><b>{plural(r.points.length,'point demandé','points demandés')}</b></p><ol>{r.points.map((p,i)=><li key={i}>{joined(p)}</li>)}</ol></div>}
+   <details open={!r.points.length}><summary>Texte du mail</summary><p className="cert-mail-text">{joined(r.texte)}</p></details>
    <label className="cert-field"><span>Dossier</span><select value={x.target} required={x.on} aria-label={'Dossier pour '+name} onChange={e=>change({target:e.target.value,...e.target.value?{on:true}:{}})}><option value="">Choisir un dossier</option><option value="new">Nouveau dossier</option>{!!near.length&&<optgroup label="Même projet">{near.sort(byName).map(option)}</optgroup>}{!!others.length&&<optgroup label={near.length?'Autres dossiers':'Dossiers'}>{others.sort(byName).map(option)}</optgroup>}</select></label>
    {x.target==='new'&&<div className="cert-mail-new">{field('projet','Projet',{maxLength:120})}{field('client','Client',{maxLength:200})}{field('rapport','Rapport (P5 ou R2)',{maxLength:80,pattern:'\\s*[PpRr][. ]?\\d{1,2}\\s*',title:'P5 pour la période 5, R2 pour le rapport 2'})}</div>}
    {r.reponseLe&&<label className="cert-mail-answer"><input type="checkbox" checked={x.answered} onChange={e=>change({answered:e.target.checked})}/><span>Vous avez répondu le {day(r.reponseLe)}. Marquer la demande comme répondue <small>(à cocher si votre réponse est complète)</small></span></label>}
-   {x.error&&<p className="cert-error" role="alert">{x.error}</p>}</div></li>;
+   {x.error&&<p className="cert-error" role="alert">{x.error}</p>}</div>}</li>;
+}
+const MailLink=({href}:{href:string})=><a className="cert-mail-open" href={href} target="_blank" rel="noopener noreferrer"><Reply size={17} aria-hidden/>Ouvrir le mail pour y répondre</a>;
+/** En tête d'un dossier : la demande qui attend une réponse, avec la référence de son mail. */
+export function OpenRequest({dossier:d}:{dossier:Dossier}){
+ const e=openRequest(d)?d.historique.filter(e=>e.date===d.demandeLe&&mailOf(e)).at(-1):undefined;if(!e)return null;
+ return <div className="cert-note cert-mail-open-request"><MailSearch size={20} aria-hidden/><div><b>Demande du pôle</b><dl className="cert-mail-facts"><div><dt>Mail</dt><dd>{mailOf(e)!.objet}</dd></div><div><dt>Reçu le</dt><dd>{when(e.date,e.heure)}</dd></div><div><dt>De</dt><dd>{e.qui}</dd></div>{d.echeance&&<div><dt>À rendre pour le</dt><dd>{day(d.echeance)}</dd></div>}</dl>{e.lien&&<MailLink href={e.lien}/>}</div></div>;
+}
+/** Un échange du dossier. Le texte d'un mail relevé ne s'affiche qu'à la demande. */
+export function ExchangeLine({e}:{e:Exchange}){const mail=mailOf(e);
+ return <li><b>{when(e.date,e.heure)}</b> {e.qui}{mail?<><p>{mail.objet}{mail.partie?` (partie ${mail.partie})`:''}</p><details><summary>Texte du mail</summary><p className="cert-mail-text">{mail.texte}</p></details></>:<p>{e.texte}</p>}{e.lien&&(mail?<MailLink href={e.lien}/>:<a href={e.lien} target="_blank" rel="noopener noreferrer">Voir le mail</a>)}</li>;
 }
