@@ -30,6 +30,8 @@ const now=()=>new Date().toLocaleDateString('sv-SE');
 const left=(v:string)=>Math.round((new Date(v+'T12:00:00').getTime()-new Date(new Date().toLocaleDateString('sv-SE')+'T12:00:00').getTime())/864e5);
 const after=(v:string)=>new Date(Date.parse(v+'T12:00:00Z')+864e5).toISOString().slice(0,10);
 const plural=(n:number,one:string,many=one+'s')=>n+'\u00a0'+(n>1?many:one);
+/** « 27 dossiers complétés, 5 ajoutés, 2 ignorés » : « dossiers » n'est écrit qu'une fois, les zéros sont omis. */
+const importTitle=(r:{completed:number;added:number;skipped:number})=>(([[r.completed,'complété'],[r.added,'ajouté'],[r.skipped,'ignoré']] as const).filter(([n])=>n).map(([n,word],i)=>i?plural(n,word):plural(n,'dossier '+word,`dossiers ${word}s`)).join(', ')||'Aucun dossier dans ce fichier')+'.';
 const empty=():Dossier=>({projet:'',client:'',rapport:'',certificateur:'',statut:'envoye',transmisLe:'',demandeLe:'',echeance:'',reponduLe:'',certifieLe:'',pointsDemandes:[],prochaineAction:'',note:'',historique:[],numero:'',finPeriode:'',dateLimite:'',jemsRef:'',jemsVuLe:'',jemsVuPar:'',jemsCompte:''});
 const short=(email:string)=>email==='vincenti.paulmichel@cdinnov.com'?'Paul-Michel Vincenti':email.split('@')[0].split('.').filter(Boolean).reverse().map(x=>x[0].toUpperCase()+x.slice(1)).join(' ');
 
@@ -277,8 +279,8 @@ function Certifications({baseUrl,user,isActive,getSession,send=fetch}:Certificat
  const say=(text:string,hidden=false)=>{setMessage(hidden?text+' Les filtres en cours le masquent.':text);setMasked(hidden);},clear=()=>{setQ('');setClient('');setProgramme('');setStatus('');setAsked(false);setMessage('');home();};
  const hides=(d:StoredDossier)=>{const by=[...data.dossiers.filter(x=>x.id!==d.id),d].some(x=>x.client===wanted)?wanted:'';return !!by&&d.client!==by||!!site&&siteOf(d.jemsRef)!==site||!matchesSearch(d,q)||!!status&&d.statut!==status||asked&&!openRequest(d);};
  const done=async(text:string,saved?:StoredDossier)=>{setPanel(null);say(text,!!saved&&hides(saved));await load();home();};
- const importFile=async(f:File)=>{setImporting(true);setImported(null);try{
-   const r=await api('/import','POST',JSON.parse(await f.text())) as {added:number;skipped:number;refused:{dossier:string;raison:string}[];check:string[]},title=`${plural(r.added,'dossier ajouté','dossiers ajoutés')}${r.skipped?`, ${plural(r.skipped,'non ajouté','non ajoutés')}`:''}.`,lines=[...r.refused.map(x=>`${x.dossier}\u00a0: non ajouté, ${x.raison}.`),...r.check.map(x=>`${x}\u00a0: ajouté, mais une date ou un lien d’échange illisible a été retiré.`)];
+ const importFile=async(f:File)=>{setImporting(true);setImported(null);setMessage('');try{
+   const r=await api('/import','POST',JSON.parse(await f.text())) as {added:number;completed:number;skipped:number;refused:{dossier:string;raison:string}[];check:string[]},title=importTitle(r),lines=[...r.refused.map(x=>`${x.dossier}\u00a0: ignoré, ${x.raison}.`),...r.check.map(x=>`${x}\u00a0: enregistré, mais une date ou un lien d’échange illisible a été retiré.`)];
    if(lines.length)setImported({failed:false,title,lines});else say(title);await load();
   }catch(e){setImported({failed:true,title:'Import non effectué.',lines:[e instanceof SyntaxError?'Ce fichier n’est pas un export du suivi.':(e as ApiError).status===0?'Réponse non reçue. Relancez l’import\u00a0: un dossier déjà présent n’est jamais ajouté deux fois.':(e as Error).message]});}setImporting(false);};
  const filtered=!!(q||client||site||status||asked);
