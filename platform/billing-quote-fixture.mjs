@@ -19,8 +19,8 @@ export async function quoteFixtureTools(ctx,cookie,seriesPeriod={}){
  const email='direction@example.test',series={id:randomUUID(),issuerSiren:'732829320',kind:'quote',prefix:'TEST-DEVIS-',width:4,firstValue:1,startDate:'2020-01-01',endDate:'2099-12-31',...seriesPeriod};
  await createNumberSeries(ctx.db,series,email);
  const call=(path,method='GET',body,headers={})=>ctx.worker.dispatchFetch('https://preview.test/api/v1/billing'+path,{method,headers:{'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu','Content-Type':'application/json',Cookie:cookie,...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const finalize=async doc=>{
-  const issue=await reserveIssuance(ctx.db,{id:randomUUID(),documentId:doc.id,documentVersion:doc.version,seriesId:series.id},email);
+ const finalize=async(doc,seriesId=series.id)=>{
+  const issue=await reserveIssuance(ctx.db,{id:randomUUID(),documentId:doc.id,documentVersion:doc.version,seriesId},email);
   const lease=randomUUID();assert.ok(await claimIssuanceJob(ctx.db,issue.id,lease,email));
   const bytes=samplePDF(),sha256=createHash('sha256').update(bytes).digest('hex'),artifact={kind:'pdf',key:`billing/${issue.id}/pdf/${sha256}`,sha256,size:bytes.length,contentType:'application/pdf'};
   const bucket=await ctx.worker.getR2Bucket('CET_FILES');await bucket.put(artifact.key,bytes,{httpMetadata:{contentType:artifact.contentType}});
