@@ -65,8 +65,10 @@ try{
  await writeFile(join(out,'sheets-controls.json'),JSON.stringify(await page.getByRole('button').evaluateAll(ns=>ns.filter(n=>n.getBoundingClientRect().width).map(n=>({text:n.textContent,label:n.getAttribute('aria-label'),title:n.title}))),null,2));
  await page.setViewportSize({width:1920,height:1000});
  await page.locator('[data-grid-cell][data-row-id="r1"][data-column-id="task"]').dblclick();
- await page.locator('.sv-cell-editor').fill('Rapport vérifié localement');await page.locator('.sv-cell-editor').press('Enter');
- await page.waitForResponse(r=>r.url().endsWith('/sheets/state')&&r.request().method()!=='GET');
+ // L'éditeur prend le focus une image après son ouverture : écrire avant le refermerait.
+ await ui.ok(()=>page.locator('.sv-cell-editor').evaluate(e=>e===document.activeElement),'cell editor focused');
+ const stored=page.waitForResponse(r=>r.url().endsWith('/sheets/state')&&r.request().method()!=='GET');
+ await page.locator('.sv-cell-editor').fill('Rapport vérifié localement');await page.locator('.sv-cell-editor').press('Enter');await stored;
  assert.ok(writes.length);assert.equal(sheetState.sheets[0].rows[0].cells.task,'Rapport vérifié localement');
  assert.deepEqual(sheetState.sheets[0].rows[0].cells,{...fixture.sheets[0].rows[0].cells,task:'Rapport vérifié localement'});
  assert.deepEqual(sheetState.sheets[0].columns,fixture.sheets[0].columns);
