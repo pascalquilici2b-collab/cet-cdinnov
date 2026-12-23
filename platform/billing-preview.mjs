@@ -46,7 +46,7 @@ export async function billingPreview(testOptions={}){
         for(const key of ['cookie','content-type','if-match','if-none-match','x-filename','x-cdinnov-request'])if(req.headers[key])headers[key]=req.headers[key];
         const response=await ctx.worker.dispatchFetch('https://preview.example'+url.pathname+url.search,{method:req.method,headers,...(chunks.length?{body:Buffer.concat(chunks)}:{})});
         requests.push({path:url.pathname,method:req.method,status:response.status});
-        res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+        const body=Buffer.from(await response.arrayBuffer());res.writeHead(response.status,Object.fromEntries(response.headers));res.end(body);return;
       }
       const name=url.pathname==='/'?'/index.html':url.pathname,path=resolve(root,'.'+decodeURIComponent(name));
       if(!path.startsWith(root+sep)||!types[extname(path)]||/[/\\](?:\.git|node_modules|\.build|\.private)[/\\]/i.test(path))throw new Error('Outside public tree');
