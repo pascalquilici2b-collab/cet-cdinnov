@@ -84,6 +84,14 @@ export function complete(dossier:Dossier,row:Dossier):Dossier|null {
  if(!next.historique.length&&row.historique.length){next.historique=row.historique;changes=true;}
  return changes?next:null;
 }
+/** Même rapport JEMS qu'avant une réinitialisation, y compris quand le rapport attendu a été créé depuis. */
+export const sameReport=(old:Dossier,dossiers:StoredDossier[]):StoredDossier|undefined=>!old.jemsRef?undefined:dossiers.find(d=>d.jemsRef===old.jemsRef)||dossiers.find(d=>!!d.jemsRef&&ownerOf(d.jemsRef)===ownerOf(old.jemsRef)&&isExpected(d.jemsRef)!==isExpected(old.jemsRef)&&periodOf(d)!==null&&periodOf(d)===periodOf(old));
+/** Rend à un dossier relu sur JEMS les saisies d'avant la réinitialisation. Une saisie plus récente reste ; l'ancienne est alors gardée dans les échanges. */
+export function recover(now:Dossier,old:Dossier,resetDay:string):Dossier {
+ const next=complete(now,old)||{...now},lost=([['note','Note'],['prochaineAction','Prochaine action'],['certificateur','Certificateur'],['demandeLe','Demande reçue le'],['echeance','Réponse attendue le'],['reponduLe','Répondu le']] as const).filter(([k])=>old[k]&&old[k]!==next[k]).map(([k,name])=>name+' : '+old[k]);
+ const add=<T,>(a:T[],b:T[])=>{const known=new Set(a.map(x=>JSON.stringify(x)));return [...a,...b.filter(x=>!known.has(JSON.stringify(x)))];};
+ return {...next,pointsDemandes:add(next.pointsDemandes,old.pointsDemandes),historique:add(next.historique,[...old.historique,...(lost.length?[{date:resetDay,qui:'Avant la réinitialisation',texte:lost.join('\n')}]:[])])};
+}
 /** Rapproche tout un relevé. Deux rapports possibles pour un même dossier restent à rattacher à la main. */
 export function matchReports(reports:JemsReport[],dossiers:StoredDossier[]):{report:JemsReport;dossier:StoredDossier|null}[] {
  const found=reports.map(report=>({report,dossier:matchReport(report,dossiers)}));

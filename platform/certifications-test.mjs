@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
 import {testEnvironment,users} from '../marches/test.mjs';
 import {migrateCertifications} from './certifications-schema.mjs';
-import {applyReport,expectedReports,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
+import {applyReport,expectedReports,fresh,sameReport,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
 
 delete process.env.MARCHES_TEST_WORKER;process.env.MARCHES_TEST_COMPATIBILITY_DATE='2026-06-09';
 let checks=0;const check=async(name,fn)=>{await fn();console.log('OK '+name);checks++;};
@@ -305,6 +305,35 @@ try{
   const now=(await list()).find(d=>d.id===m.id);assert.deepEqual([now.statut,now.jemsRef,now.numero,now.note,now.prochaineAction,now.historique.length,now.pointsDemandes.length,now.version],['envoye','10/20/31',m.numero,row.note,'relancer',1,1,m.version+1]);assert.equal(now.jemsVuLe,m.jemsVuLe);
   r=await(await call(a,'/import','POST',{dossiers:[{...row,note:'autre note'}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[0,0,1]);assert.equal((await list()).find(d=>d.id===m.id).note,row.note,'une saisie n’est pas remplacée');
   r=await(await call(a,'/import','POST',{dossiers:[{...row,id:'l-1'},{...row,id:'l-2',note:'autre'}]})).json();assert.deepEqual([r.added,r.completed,r.skipped],[0,0,2]);assert.ok(count>=1);
+ });
+ await check('Réinitialiser un projet, puis restaurer : notes, versions et rapports masqués reviennent',async()=>{
+  const reset=(b,who=a)=>call(who,'/reset','POST',b),undo=id=>call(a,'/reset/undo','POST',{id}),state=async()=>(await(await call(a)).json()),plain=list=>list.map(({version:_v,updatedAt:_a,updatedBy:_b,...d})=>d).sort((x,y)=>x.id.localeCompare(y.id));
+  await call(a,'/dossiers','POST',{projet:'Autre projet',client:'Client Z',rapport:'P1',statut:'envoye',note:'à garder'});
+  await three.db.prepare("INSERT OR IGNORE INTO cert_dismissed VALUES('10/20/P7','2026-12-01T08:00:00Z',?)").bind(users[0]).run();
+  await three.db.prepare("INSERT OR IGNORE INTO cert_dismissed VALUES('99/20/P7','2026-12-01T08:00:00Z',?)").bind(users[0]).run();
+  const hidden=async()=>(await three.db.prepare('SELECT jems_ref FROM cert_dismissed ORDER BY jems_ref').all()).results.map(r=>r.jems_ref),before=plain(await list()),masks=await hidden(),alpha=before.filter(d=>d.projet.toLowerCase()==='alpha').length;
+  assert.ok(alpha>0&&alpha<before.length);assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/reset',{method:'POST',body:'{}'})).status>=401,true);
+  assert.equal((await reset({projet:'  ',dossiers:1})).status,400);assert.equal((await reset({projet:'Inconnu',dossiers:1})).status,404);assert.equal((await reset({projet:'ALPHA',dossiers:alpha+1})).status,409);assert.deepEqual(plain(await list()),before,'aucun refus ne retire rien');
+  const done=await(await reset({projet:'alpha',dossiers:alpha})).json();assert.equal(done.removed,alpha);
+  let now=await state();assert.deepEqual(now.dossiers.map(d=>d.projet),before.filter(d=>d.projet.toLowerCase()!=='alpha').map(d=>d.projet));assert.deepEqual([now.resets[0].id,now.resets[0].dossiers,now.resets[0].by],[done.id,alpha,users[0]]);
+  assert.ok(!(await hidden()).includes('10/20/P7')&&(await hidden()).includes('99/20/P7'),'seul ce projet redevient lisible');assert.ok(now.team.find(t=>t.me).sites.every(x=>x.connected),'connexions JEMS conservées');
+  assert.deepEqual(await(await undo(done.id)).json(),{restored:alpha,completed:0});assert.deepEqual(plain(await list()),before);assert.deepEqual(await hidden(),masks);
+  assert.equal((await undo(done.id)).status,404);assert.deepEqual((await state()).resets,[]);
+ });
+ await check('Réinitialiser tout, relire JEMS, puis restaurer : aucun doublon, aucune saisie perdue',async()=>{
+  const before=await list(),linked=before.find(d=>d.jemsRef==='10/20/31');assert.ok(linked.note);
+  const done=await(await call(b,'/reset','POST',{dossiers:before.length})).json();assert.equal(done.removed,before.length);assert.deepEqual(await list(),[]);assert.equal((await call(a,'/reset','POST',{dossiers:0})).status,404);
+  const found=(await(await checkOn('maritime')).json()).unlinked;for(const report of found)await call(a,'/jems/link','POST',{report});
+  const again=(await list()).find(d=>d.jemsRef==='10/20/31');assert.equal(again.note,'');const {id:_i,version,updatedAt:_a,updatedBy:_b,...body}=again;
+  assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/dossiers/'+again.id,{method:'PUT',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json','If-Match':String(version),Cookie:a.cookie},body:JSON.stringify({...body,note:'note récente'})})).status,200);
+  const back=await(await call(a,'/reset/undo','POST',{id:done.id})).json();assert.ok(back.completed>=1);
+  const after=await list(),same=after.filter(d=>d.jemsRef==='10/20/31');assert.equal(same.length,1);assert.equal(same[0].note,'note récente');assert.equal(same[0].prochaineAction,linked.prochaineAction);assert.deepEqual(same[0].pointsDemandes,linked.pointsDemandes);
+  assert.ok(same[0].historique.some(e=>e.qui==='Avant la réinitialisation'&&e.texte.includes(linked.note)));for(const e of linked.historique)assert.ok(same[0].historique.some(x=>x.texte===e.texte));
+  assert.equal(new Set(after.filter(d=>d.jemsRef).map(d=>d.jemsRef)).size,after.filter(d=>d.jemsRef).length);assert.ok(after.some(d=>d.note==='à garder'));
+ });
+ await check('Restauration : un rapport attendu, créé entre-temps, n’est pas doublé',async()=>{
+  const d=(id,jemsRef,rapport)=>({...fresh({ref:jemsRef,projet:'A',client:'C',numero:1,periode:4,statut:'envoye',envoyeLe:'',certifieLe:''},'C'),id,jemsRef,rapport}),created=d('n','10/20/40','P4');
+  assert.equal(sameReport(d('o','10/20/P4','P4'),[created]),created);assert.equal(sameReport(d('o','10/20/P5','P5'),[created]),undefined);assert.equal(sameReport(d('o','10/21/P4','P4'),[created]),undefined);assert.equal(sameReport(d('o','10/20/39','P4'),[created]),undefined);
  });
  await check('Compte principal avec une autre adresse JEMS sur un site',async()=>{
   assert.equal((await call(a,'/jems/account','PUT',{site:'euromed',password:S.password.euromed,username:' '})).status,400);
