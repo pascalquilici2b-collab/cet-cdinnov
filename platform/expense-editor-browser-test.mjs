@@ -214,6 +214,8 @@ try {
   const chooseProject = async name => {
     await picker.click();
     await page.getByRole('option', {name}).click();
+    // While the list is open, the rest of the page is hidden from role queries.
+    await page.getByRole('listbox').waitFor({state: 'hidden'});
   };
   await chooseProject(/Projet Boréal/);
   await picker.click();
@@ -221,6 +223,10 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('listbox').waitFor({state: 'hidden'});
   await picker.click();
+  // The outside-click listener is installed just after the list is displayed: a click a few milliseconds later is no user gesture.
+  await page.getByRole('listbox').waitFor();
+  await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents === 'none');
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
   await page.mouse.click(5, 5);
   await page.getByRole('listbox').waitFor({state: 'hidden'});
   await chooseProject(/Projet Austral/);
