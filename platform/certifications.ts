@@ -4,7 +4,7 @@ import type {Database,Environment,Reply,Statement} from './contracts';
 import {sessionIdentity} from './identity';
 import {boundedBody} from './portal';
 import {certificationTeam,inCertificationTeam} from './certification-access';
-import {applyReport,fresh,isExpected,normal,ownerOf,parisDay,planCheck,sites,strip,validateDossier,withoutOlder} from './certifications-domain';
+import {applyReport,complete,fresh,isExpected,normal,ownerOf,parisDay,planCheck,sameDossier,sites,strip,validateDossier,withoutOlder} from './certifications-domain';
 import type {Dossier,JemsReport,Site,StoredDossier} from './certifications-domain';
 import {jemsDone,jemsLogin,jemsProjects,jemsReports,JemsError} from './certifications-jems';
 import type {JemsLink,JemsReading} from './certifications-jems';
@@ -95,9 +95,14 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
    const id=importId(r,d);if(valid.has(id)){skipped.push({dossier:label(d),raison:'présent plusieurs fois dans le fichier'});return;}valid.set(id,d);
    if(d.historique.some((e,n)=>{const from=r.historique[n];return !!from?.date&&!e.date||!!from?.lien&&!e.lien;}))check.push(label(d));
   });
-  const entries=[...valid],results=await write(db,[db.prepare('SELECT id FROM cert_dossiers'),...entries.map(([id,d])=>insert(db,id,d,now,me))]),before=new Set(results[0].results.map(r=>r.id));
+  // Un rapport déjà relevé sur JEMS est complété, jamais ajouté une seconde fois.
+  const existing=await all(db),targets=new Map<string,StoredDossier>();for(const [id,d] of valid){const found=existing.some(x=>x.id===id)?null:sameDossier(d,existing);if(found)targets.set(id,found);}
+  const completed:string[]=[],merges:{d:Dossier;target:StoredDossier;next:Dossier}[]=[],times=new Map<string,number>();for(const t of targets.values())times.set(t.id,(times.get(t.id)||0)+1);
+  for(const [id,target] of targets){const d=valid.get(id)!,next=times.get(target.id)===1?complete(strip(target),d):null;valid.delete(id);if(next)merges.push({d,target,next});else skipped.push({dossier:label(d),raison:times.get(target.id)===1?'déjà dans le suivi, rien à compléter':'plusieurs lignes du fichier décrivent ce rapport'});}
+  const entries=[...valid],results=await write(db,[db.prepare('SELECT id FROM cert_dossiers'),...entries.map(([id,d])=>insert(db,id,d,now,me)),...merges.map(({target,next})=>update(db,target.id,target.version,next,now,me))]),before=new Set(results[0].results.map(r=>r.id));
+  merges.forEach(({d},i)=>{if(results[1+entries.length+i].results.length)completed.push(label(d));else skipped.push({dossier:label(d),raison:'modifié pendant l’import, relancez l’import'});});
   let added=0;entries.forEach(([id,d],i)=>{if(results[i+1].results.length)added++;else skipped.push({dossier:label(d),raison:before.has(id)?'déjà dans le suivi':'son rapport JEMS est déjà rattaché à un autre dossier'});});
-  return reply(200,{added,skipped:skipped.length,refused:skipped,check});
+  return reply(200,{added,completed:completed.length,skipped:skipped.length,refused:skipped,check});
  }
  if(path==='/dossiers'&&method==='POST'){
   const d=validateDossier(await body(request)),id=randomUUID();if(!await insert(db,id,d,now,me).first())return reply(409,{error:'Ce rapport JEMS est déjà rattaché à un autre dossier.'});return reply(201,{dossier:{...d,id,version:1,updatedAt:now,updatedBy:me}});
