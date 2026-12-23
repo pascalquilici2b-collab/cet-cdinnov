@@ -19,7 +19,7 @@ Depuis le 5 novembre 2026, le frontal de production est le projet Cloudflare Pag
 
 ## Publication automatique
 
-`.github/workflows/publication.yml` construit et teste chaque push avec les versions verrouillées. Sur `main` seulement, `platform/release.mjs` publie ensuite, dans cet ordre :
+`.github/workflows/publication.yml` construit et teste chaque push avec les versions verrouillées, en trois groupes parallèles (`GATE_PART`). La publication attend la réussite des trois. Sur `main` seulement, `platform/release.mjs` publie ensuite, dans cet ordre :
 
 1. Contrôle des prérequis de `release-requirements.mjs` (tables, vues, liaisons, secrets) et de l'application en ligne. S'il manque quelque chose, rien n'est modifié.
 2. Remplacement du seul code du Worker `cet-data`, sans toucher aux liaisons ni aux secrets, puis contrôle.
