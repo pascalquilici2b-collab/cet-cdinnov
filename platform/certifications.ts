@@ -28,6 +28,7 @@ const holder=(site:Site,email:string)=>site==='maritime'?email:site+':'+email;
 /** Sans indication, Maritime : une page ouverte avant l'arrivée d'Euro-MED continue de fonctionner. */
 const siteFrom=(value:unknown):Site=>value===undefined||value===null?'maritime':typeof value==='string'&&Object.hasOwn(sites,value)?value as Site:fail(400,'Site JEMS inconnu.');
 const secret=(data:Record<string,unknown>):string=>typeof data.password==='string'&&data.password&&data.password.length<=500?data.password:fail(400,'Indiquez le mot de passe JEMS.');
+const address=(value:unknown):string=>{const v=typeof value==='string'?value.trim():'';return v&&v.length<=254?v:fail(400,'Indiquez l’adresse e-mail du compte JEMS.');};
 async function body(request:Request,max=1000000):Promise<Record<string,unknown>>{
  if(!request.headers.get('content-type')?.startsWith('application/json'))return fail(415,'Format JSON requis.');
  let value:unknown;const bytes=await boundedBody(request,max);try{value=JSON.parse(new TextDecoder().decode(bytes));}catch{return fail(400,'Données invalides.');}
@@ -116,18 +117,18 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  }
  if(path==='/jems/account'){
   if(method==='DELETE'){const site=siteFrom(new URL(request.url).searchParams.get('site'));await db.prepare(`DELETE FROM ${tables[site]} WHERE email=?`).bind(me).run();return reply(200,{ok:true});}
-  // Compte principal : toujours l'adresse de la personne connectée, conservé chiffré.
+  // Compte principal : l'adresse de la personne connectée, sauf si son compte JEMS en utilise une autre. Conservé chiffré, et lié à elle seule.
   if(method==='PUT'){
-   const data=await body(request,2000),site=siteFrom(data.site),password=secret(data),owner=holder(site,me);key(env);
+   const data=await body(request,2000),site=siteFrom(data.site),password=secret(data),username=data.username===undefined?me:address(data.username),owner=holder(site,me);key(env);
    // Rien n'est conservé tant que JEMS n'a pas accepté la connexion.
-   const login=await guarded(()=>jemsLogin(site,{username:me,password},started));
-   await db.prepare(`INSERT INTO ${tables[site]} VALUES(?,?,?,?,?,NULL) ON CONFLICT(email) DO UPDATE SET sealed=excluded.sealed,session_sealed=excluded.session_sealed,session_expires=excluded.session_expires,connected_at=excluded.connected_at`).bind(me,seal({username:me,password},owner,env),seal(login,owner,env),Date.now()+sessionLife,now).run();
+   const login=await guarded(()=>jemsLogin(site,{username,password},started));
+   await db.prepare(`INSERT INTO ${tables[site]} VALUES(?,?,?,?,?,NULL) ON CONFLICT(email) DO UPDATE SET sealed=excluded.sealed,session_sealed=excluded.session_sealed,session_expires=excluded.session_expires,connected_at=excluded.connected_at`).bind(me,seal({username,password},owner,env),seal(login,owner,env),Date.now()+sessionLife,now).run();
    return reply(200,{ok:true});
   }
  }
  // Autre compte : rien n'est écrit en base. Le navigateur garde un jeton chiffré, lié à la personne, le temps du contrôle.
  if(path==='/jems/session'&&method==='POST'){
-  const data=await body(request,2000),site=siteFrom(data.site),username=typeof data.username==='string'?data.username.trim():'',password=secret(data);if(!username||username.length>254)return reply(400,{error:'Indiquez l’adresse e-mail du compte JEMS.'});
+  const data=await body(request,2000),site=siteFrom(data.site),username=address(data.username),password=secret(data);
   key(env);const cookie=await guarded(()=>jemsLogin(site,{username,password},started));
   return reply(200,{token:seal({site,cookie,username,expires:Date.now()+sessionLife},'session:'+me,env),username,site});
  }
@@ -146,7 +147,7 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
    if(saved)try{return await read({site,cookie:saved,started});}catch(error){if(!(error instanceof JemsError)||error.kind!=='session')throw error;}
    let cookie:string;try{cookie=await jemsLogin(site,credentials,started);}catch(error){
     // JEMS bloque un compte après plusieurs échecs : un mot de passe refusé n'est jamais réessayé.
-    if(error instanceof JemsError&&error.kind==='credentials')await db.prepare(`DELETE FROM ${table} WHERE email=? AND sealed=?`).bind(me,account.sealed).run();throw error;}
+    if(error instanceof JemsError&&['credentials','expired'].includes(error.kind))await db.prepare(`DELETE FROM ${table} WHERE email=? AND sealed=?`).bind(me,account.sealed).run();throw error;}
    await db.prepare(`UPDATE ${table} SET session_sealed=?,session_expires=? WHERE email=?`).bind(seal(cookie,owner,env),Date.now()+sessionLife,me).run();
    return await read({site,cookie,started});
   });
@@ -187,4 +188,12 @@ function importId(raw:{id?:unknown},d:Dossier):string{
  return 'import-'+createHash('sha256').update(JSON.stringify(source)).digest('hex').slice(0,32);
 }
 /** Les erreurs JEMS sont traduites ; ni la réponse distante ni les identifiants ne sont recopiés. */
-async function guarded<T>(run:()=>Promise<T>):Promise<T>{try{return await run();}catch(error){if(error instanceof JemsError)return fail(error.kind==='credentials'?422:502,({credentials:'JEMS a refusé cet e-mail ou ce mot de passe.',session:'La session JEMS a expiré. Relancez le contrôle.',format:'JEMS a répondu dans un format inattendu. Aucun dossier n’a été modifié.',unavailable:'JEMS ne répond pas pour le moment. Réessayez dans quelques minutes.'})[error.kind],error.kind==='credentials'?jemsLoginNeeded:undefined);throw error;}}
+async function guarded<T>(run:()=>Promise<T>):Promise<T>{
+ try{return await run();}catch(error){
+  if(!(error instanceof JemsError))throw error;const code=error.detail?` (réponse de JEMS : ${error.detail})`:'';
+  if(error.kind==='credentials')return fail(422,`JEMS a refusé cet e-mail ou ce mot de passe${code}.`,jemsLoginNeeded);
+  if(error.kind==='expired')return fail(422,'JEMS demande de changer ce mot de passe, expiré ou réinitialisé. Changez-le sur le site JEMS, puis reconnectez-vous ici.',jemsLoginNeeded);
+  if(error.kind==='blocked')return fail(502,`JEMS a bloqué la connexion de l’application${code}. Votre mot de passe n’est pas en cause.`);
+  return fail(502,{session:'La session JEMS a expiré. Relancez le contrôle.',format:'JEMS a répondu dans un format inattendu. Aucun dossier n’a été modifié.',unavailable:'JEMS ne répond pas pour le moment. Réessayez dans quelques minutes.'}[error.kind]);
+ }
+}

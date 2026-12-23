@@ -4,7 +4,7 @@
 import type {Deadline,JemsReport,JemsStatus,Site} from './certifications-domain';
 import {expectedReports,parisDay,refPrefix,sameProject} from './certifications-domain';
 const origins:Record<Site,string>={maritime:'https://jems.interreg-marittimo.eu',euromed:'https://jems.interreg-euro-med.eu'};
-export class JemsError extends Error{readonly kind:'credentials'|'session'|'format'|'unavailable';constructor(kind:JemsError['kind']){super('JEMS : '+kind);this.kind=kind;}}
+export class JemsError extends Error{readonly kind:'credentials'|'expired'|'blocked'|'session'|'format'|'unavailable';/** Code de la réponse JEMS, sans donnée personnelle, pour comprendre un refus. */readonly detail:string;constructor(kind:JemsError['kind'],detail=''){super('JEMS : '+kind);this.kind=kind;this.detail=detail;}}
 const reportStatus:Record<string,JemsStatus>={Draft:'brouillon',Submitted:'envoye',ReOpenSubmittedLast:'rouvert',ReOpenSubmittedLimited:'rouvert',InControl:'controle',ReOpenInControlLast:'rouvert',ReOpenInControlLimited:'rouvert',Certified:'certifie',ReOpenCertified:'rouvert'};
 type Json=Record<string,any>;
 /** Limites d'une requête du navigateur (60 s) et d'un appel du Worker (50 sous-requêtes, 10 ms de calcul). */
@@ -16,10 +16,18 @@ async function send({site,started}:{site:Site;started:number},path:string,init:R
  try{return await fetch(origins[site]+path,{...init,redirect:'manual',signal:AbortSignal.timeout(Math.min(pace.callMs,left))});}catch{throw new JemsError('unavailable');}
 }
 async function json(response:Response):Promise<any>{try{return await response.json();}catch(error){throw new JemsError(error instanceof SyntaxError?'format':'unavailable');}}
+/** Un refus n'est pas toujours un mauvais mot de passe : mot de passe expiré, ou connexion bloquée avant même d'atteindre JEMS. */
+async function refusal(response:Response):Promise<JemsError>{
+ if(response.status<400)return new JemsError('format');
+ let answer:Json={};try{const value=await response.json();if(value&&typeof value==='object')answer=value as Json;}catch{/* réponse vide ou page web */}
+ const reason=[answer.i18nMessage?.i18nKey,answer.i18nKey,answer.code].find(v=>typeof v==='string'&&/^[a-z0-9._-]{1,80}$/i.test(v)) as string|undefined,detail=[response.status,reason].filter(Boolean).join(', ');
+ if(reason==='password.expired.or.reset')return new JemsError('expired',detail);
+ return new JemsError(response.status===401||reason?'credentials':'blocked',detail);
+}
 export async function jemsLogin(site:Site,credentials:{username:string;password:string},started=Date.now()):Promise<string>{
  const response=await send({site,started},'/api/auth/login',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({email:credentials.username,password:credentials.password})});
  if(response.status>=500||response.status===429)throw new JemsError('unavailable');
- if(!response.ok)throw new JemsError(response.status<400?'format':'credentials');
+ if(!response.ok)throw await refusal(response);
  const user=await json(response);if(!(user?.id>0))throw new JemsError('credentials');
  const cookie=response.headers.getSetCookie().map(c=>c.split(';')[0]).filter(c=>/^[^=\s]+=.+/.test(c)).join('; ');
  if(!cookie)throw new JemsError('format');return cookie;

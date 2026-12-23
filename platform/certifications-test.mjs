@@ -80,7 +80,7 @@ try{
   assert.deepEqual(await(await call(a,'/import','POST',rows)).json(),{added:2,skipped:0,refused:[],check:[]});const again=await(await call(b,'/import','POST',rows)).json();assert.deepEqual([again.added,again.skipped,again.refused.map(r=>r.raison)],[0,2,['déjà dans le suivi','déjà dans le suivi']]);
  });
  await check('Contrôle impossible sans compte JEMS connecté',async()=>{assert.equal((await call(a,'/jems/check','POST',{projet:'Alpha'})).status,409);});
- const check1=(who,projet='Alpha',token)=>call(who,'/jems/check','POST',{projet,token}),account=(who,password)=>call(who,'/jems/account','PUT',{username:'usurpe@jems.invalid',password});
+ const check1=(who,projet='Alpha',token)=>call(who,'/jems/check','POST',{projet,token}),account=(who,password)=>call(who,'/jems/account','PUT',{password});
  await check('Compte JEMS vérifié avant d’être conservé, puis chiffré',async()=>{
   assert.equal((await account(a,'faux')).status,422);assert.equal((await ctx.db.prepare('SELECT count(*) n FROM cert_jems_accounts').first()).n,0);
   assert.equal((await account(a,remote.password)).status,200);
@@ -249,7 +249,7 @@ try{
 const S={down:'',logins:[],status:{maritime:'Submitted',euromed:'Certified'},password:{maritime:'mot-maritime',euromed:'mot-euromed'},partners:1};
 const bySite=async request=>{const u=new URL(request.url),site={'https://jems.interreg-marittimo.eu':'maritime','https://jems.interreg-euro-med.eu':'euromed'}[u.origin];assert.ok(site,'site inattendu : '+u.origin);
  if(S.down===site)return new Response('panne',{status:503});
- if(u.pathname==='/api/auth/login'){const b=await request.json();S.logins.push(site);return b.password===S.password[site]?Response.json({id:1},{headers:{'Set-Cookie':'JSESSIONID='+site+'; Path=/'}}):Response.json({},{status:401});}
+ if(u.pathname==='/api/auth/login'){const b=await request.json();S.logins.push(site);S.as=b.email;if(S.refuse)return S.refuse();return b.password===S.password[site]?Response.json({id:1},{headers:{'Set-Cookie':'JSESSIONID='+site+'; Path=/'}}):Response.json({},{status:401});}
  if(request.headers.get('cookie')!=='JSESSIONID='+site)return Response.json({},{status:401});
  const ids=Array.from({length:S.partners},(_,i)=>20+i),partner=Number(u.pathname.match(/byPartnerId\/(\d+)$/)?.[1]);
  if(partner)return Response.json({content:[{id:partner+11,reportNumber:2,status:S.status[site],firstSubmission:'2026-10-02T08:00:00Z',controlEnd:'2026-11-05T10:00:00Z',periodDetail:{number:3}}]});
@@ -287,6 +287,20 @@ try{
   const session=await(await call(b,'/jems/session','POST',{username:'autre@jems.invalid',password:S.password.euromed,site:'euromed'})).json();assert.equal(session.site,'euromed');
   assert.equal((await(await checkOn('maritime',{token:session.token},b)).json()).site,'euromed','un jeton ne vaut que pour son site');
   S.partners=15;const {suite}=await(await checkOn('maritime')).json();assert.ok(suite);assert.equal((await checkOn('euromed',{suite})).status,409);assert.equal((await checkOn('maritime',{suite})).status,200);S.partners=1;
+ });
+ await check('Refus de connexion : la vraie raison est affichée, rien n’est conservé',async()=>{
+  const attempt=async refuse=>{S.refuse=refuse;const r=await connect('maritime','x',b);S.refuse=null;return [r.status,(await r.json())];},json=(status,body)=>()=>Response.json(body,{status});
+  let [status,r]=await attempt(json(401,{code:'service.authentication.exception',i18nMessage:{i18nKey:'authentication.failed'}}));assert.equal(status,422);assert.equal(r.code,'jems_login');assert.match(r.error,/refusé cet e-mail.*401, authentication\.failed/);
+  [status,r]=await attempt(json(401,{code:'service.authentication.exception',i18nMessage:{i18nKey:'password.expired.or.reset'}}));assert.equal(status,422);assert.match(r.error,/changer ce mot de passe/);
+  [status,r]=await attempt(()=>new Response('<html>Access denied</html>',{status:403}));assert.equal(status,502);assert.match(r.error,/bloqué.*403.*pas en cause/);assert.ok(!r.error.includes('html'));
+  [status,r]=await attempt(json(401,{code:'<b>x</b> '+pm}));assert.equal(status,422);assert.ok(!r.error.includes('<b>')&&!r.error.includes(pm),'texte distant jamais recopié');
+  assert.equal((await three.db.prepare('SELECT count(*) n FROM cert_jems_accounts WHERE email=?').bind(pm).first()).n,0);
+ });
+ await check('Compte principal avec une autre adresse JEMS sur un site',async()=>{
+  assert.equal((await call(a,'/jems/account','PUT',{site:'euromed',password:S.password.euromed,username:' '})).status,400);
+  assert.equal((await call(a,'/jems/account','PUT',{site:'euromed',password:S.password.euromed,username:'autre.adresse@jems.invalid'})).status,200);assert.equal(S.as,'autre.adresse@jems.invalid');
+  await three.db.prepare('UPDATE cert_jems_accounts_euromed SET session_expires=0').run();S.as='';const r=await(await checkOn('euromed')).json();assert.equal(S.as,'autre.adresse@jems.invalid','reconnexion avec la même adresse');assert.equal(r.account,'autre.adresse@jems.invalid');
+  const seen=await(await call(b)).text();assert.ok(!seen.includes('sealed'));assert.equal((await connect('euromed')).status,200);assert.equal(S.as,users[0]);
  });
  await check('Deux sites JEMS : page ouverte avant l’arrivée d’Euro-MED, puis compte retiré',async()=>{
   const r=await(await call(a,'/jems/check','POST',{projet:'ALPHA'})).json();assert.equal(r.site,'maritime');
