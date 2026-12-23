@@ -46,20 +46,22 @@ try{
  assert.equal(await page.locator('.sidebar [data-view="marches"]').count(),0);
  assert.equal((await page.locator('.sidebar [data-view="facturier"]').innerText()).replace(/\s+/g,' '),'Logiciel de facturation Bêta');
  assert.match(await page.locator('.sidebar [data-view="facturier"]').getAttribute('class'),/active/);
- assert.equal((await page.locator('#cdiSheetsLink').innerText()).replace(/\s+/g,' '),'Smartsheet Bêta');
- assert.equal(await page.locator('.billing-nav [aria-current="page"]').innerText(),'Marchés et contrats');
- await page.locator('.billing-nav').getByRole('button',{name:'Factures',exact:true}).click();
- await page.getByRole('heading',{name:'Factures',exact:true}).waitFor();
- await page.locator('.billing-nav').getByRole('button',{name:'Codes affaires',exact:true}).click();
+ assert.equal((await page.locator('#cdiSheetsLink').innerText()).replace(/\s+/g,' '),'CDInnovSheets Bêta');
+ await page.getByRole('heading',{name:'Marchés et contrats',exact:true}).waitFor();
+ // Billing keeps a single menu entry; its own navigation is rendered by the billing module.
+ const billing=page.locator('.sidebar [data-view="facturier"]');
+ await billing.click();await page.locator('[data-react-billing]').waitFor();
+ await page.evaluate(()=>setBillingSection('codes'));
  await page.getByRole('heading',{name:'Codes affaires',exact:true}).waitFor();
- await page.locator('.billing-nav').getByRole('button',{name:'Marchés et contrats',exact:true}).click();
+ await page.evaluate(()=>setView('marches'));
  await page.locator('[data-action="new"]').click();await page.locator('[data-tab="summary"]').click();await page.locator('#mk-title').fill('Contrat de test local');
  page.once('dialog',d=>d.dismiss());
- await page.locator('.billing-nav').getByRole('button',{name:'Factures',exact:true}).click();
+ await billing.click();
  assert.equal(await page.locator('#mk-title').inputValue(),'Contrat de test local');
  page.once('dialog',d=>d.accept());
- await page.locator('.billing-nav').getByRole('button',{name:'Factures',exact:true}).click();
- assert.equal(await page.locator('.billing-nav [aria-current="page"]').innerText(),'Factures');
+ await billing.click();
+ const billingNav=page.getByRole('navigation',{name:'Documents commerciaux'});await billingNav.getByRole('button',{name:'Factures',exact:true}).click();
+ assert.match(await billingNav.locator('[aria-current="page"]').innerText(),/^Factures/);
  await page.screenshot({path:join(output,'facturation-desktop.png'),fullPage:true});
  for(const width of [390,320]){
   await page.setViewportSize({width,height:900});
@@ -91,13 +93,13 @@ try{
  const consultant=await context.newPage();await consultant.goto(base+'/?consultant=1');
  assert.equal(await consultant.locator('.sidebar [data-view="facturier"]').isVisible(),false);
  await consultant.evaluate(()=>setView('marches'));
- await consultant.getByText('Le paramétrage des marchés est réservé à la direction habilitée.',{exact:true}).waitFor();
- assert.equal(await consultant.locator('.billing-nav').count(),0);
+ await consultant.getByText('Votre compte n’a pas accès à cette rubrique.',{exact:true}).waitFor();
+ assert.equal(await consultant.locator('[data-react-markets]').count(),0);assert.equal(await consultant.getByRole('navigation',{name:'Documents commerciaux'}).count(),0);
  await page.goto(base+'/feuilles/');await page.locator('.cloud-login input[type=email]').waitFor();
- assert.equal(await page.title(),'Bêta · Smartsheet · CDInnov');
+ assert.equal(await page.title(),'Bêta · CDInnovSheets · CDInnov');
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:900});
-  assert.equal(await page.locator('.cdi-app-home').innerText(),'Bêta\nSmartsheet');
+  assert.equal(await page.locator('.cdi-app-home').innerText(),'CDInnovSheets\nBêta');
   assert.ok(await page.evaluate(()=>document.querySelector('.cdi-app-home').getBoundingClientRect().right<=innerWidth && document.documentElement.scrollWidth<=innerWidth+1),'Smartsheet overflow '+width);
  }
  await page.screenshot({path:join(output,'smartsheet-mobile.png'),fullPage:true});
