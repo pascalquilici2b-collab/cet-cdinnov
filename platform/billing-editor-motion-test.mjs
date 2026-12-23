@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {ui} from './ui-settle.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -23,9 +24,9 @@ try{
  await ctx.route('**/*',r=>r.request().url().startsWith(preview.base+'/')?r.continue():r.abort());
  page=await ctx.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
  const step=id=>page.locator('.bill-step[data-step="'+id+'"]');
- const open=async id=>{if(!await step(id).evaluate(el=>el.open))await step(id).locator(':scope>summary').click();};
+ const open=id=>ui.open(step(id));
  const focused=async selector=>page.waitForFunction(selector=>document.querySelector(selector)===document.activeElement,selector);
- const settle=()=>page.waitForTimeout(340);
+ const settle=()=>ui.still(page.locator('.bill-step-flow'));
  await page.goto(preview.base);
  for(const [index,kind] of ['invoice','quote'].entries()){
   await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:index?'Devis':'Factures',exact:true}).click();
@@ -34,39 +35,43 @@ try{
   for(const [key,id] of [['ArrowDown','buyer'],['ArrowUp','document'],['End','references'],['Home','document']]){
    await page.keyboard.press(key);await focused('.bill-step[data-step="'+id+'"]>summary');
   }
-  assert.equal(await step('document').evaluate(el=>el.open),true,'arrow navigation does not change the open panel');
+  await ui.equal(()=>step('document').evaluate(el=>el.open),true,'arrow navigation does not change the open panel');
   if(!index){
    await settle();
+   // Animations run ten times slower while measuring: a loaded machine still renders enough frames.
+   const clock=await page.context().newCDPSession(page);await clock.send('Animation.enable');await clock.send('Animation.setPlaybackRate',{playbackRate:.1});
    const heights=await step('document').evaluate(el=>new Promise(resolve=>{
     const values=[el.getBoundingClientRect().height],started=performance.now();el.querySelector(':scope>summary').click();
-    function sample(){values.push(el.getBoundingClientRect().height);if(performance.now()-started<380)requestAnimationFrame(sample);else resolve(values);}
+    const closed=()=>values.at(-1)<values[0]-60&&values.length>10&&values.slice(-10).every(value=>value===values.at(-1));
+    function sample(){values.push(el.getBoundingClientRect().height);if(!closed()&&performance.now()-started<10000)requestAnimationFrame(sample);else resolve(values);}
     requestAnimationFrame(sample);
    }));
+   await clock.send('Animation.setPlaybackRate',{playbackRate:1});await clock.detach();
    assert.ok(new Set(heights.map(h=>Math.round(h))).size>3,'panel height changes progressively');
    assert.ok(heights.at(-1)<heights[0]-60,'panel actually closes');
    await open('document');await settle();
    checks.push('measured progressive panel height during closing');
   }
   // Quotes carry no payment section.
-  const ids=['document','buyer','lines',...(index?[]:['conditions']),'references'],last=ids.length-1;assert.equal(await page.locator('.bill-step').count(),ids.length);
+  const ids=['document','buyer','lines',...(index?[]:['conditions']),'references'],last=ids.length-1;await ui.equal(()=>page.locator('.bill-step').count(),ids.length);
   for(const [i,id] of ids.entries()){
-   assert.equal(await step(id).evaluate(el=>el.open),true);
+   await ui.equal(()=>step(id).evaluate(el=>el.open),true);
    await step(id).getByRole('button',{name:'Valider',exact:true}).click();
-   assert.equal(await step(id).getAttribute('data-complete'),'true',kind+' '+id);
-   assert.equal(await step(id).evaluate(el=>el.open),false);
+   await ui.equal(()=>step(id).getAttribute('data-complete'),'true',kind+' '+id);
+   await ui.equal(()=>step(id).evaluate(el=>el.open),false);
    await focused('.bill-step[data-step="'+(ids[i+1]||id)+'"]>summary');
    await settle();
-   if(i<last)assert.equal(await step(ids[i+1]).evaluate(el=>el.open),true);
-   assert.equal(await page.locator('.bill-step[open]').count(),i<last?1:0);
+   if(i<last)await ui.equal(()=>step(ids[i+1]).evaluate(el=>el.open),true);
+   await ui.equal(()=>page.locator('.bill-step[open]').count(),i<last?1:0);
   }
-  assert.equal(await page.locator('.bill-step .bill-blue-check').count(),ids.length);
+  await ui.equal(()=>page.locator('.bill-step .bill-blue-check').count(),ids.length);
   await page.locator('.bill-step-flow').scrollIntoViewIfNeeded();
   await page.screenshot({path:out+'/'+kind+'-validated.png'});
   await open('document');
   const field=page.getByLabel('Objet du document',{exact:true});
   await field.fill(records[index].data.title+' modifié');
-  assert.equal(await step('document').getAttribute('data-complete'),'false','editing invalidates the acknowledgement');
-  assert.equal(await step('buyer').getAttribute('data-complete'),'true','other acknowledgements stay valid');
+  await ui.equal(()=>step('document').getAttribute('data-complete'),'false','editing invalidates the acknowledgement');
+  await ui.equal(()=>step('buyer').getAttribute('data-complete'),'true','other acknowledgements stay valid');
   await step('document').getByRole('button',{name:'Valider',exact:true}).click();await settle();
   await page.getByRole('button',{name:'Enregistrer',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.bill-save-state')?.textContent?.startsWith('Enregistré'));
@@ -77,7 +82,7 @@ try{
   for(const theme of ['light','dark'])for(const width of [1440,390,320]){
    await page.setViewportSize({width,height:1050});await page.evaluate(t=>CDITheme.set(t),theme);
    await open('lines');await settle();
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+theme+width);
+   await ui.ok(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),kind+theme+width);
    if(width!==320)await page.screenshot({path:out+'/'+kind+'-'+theme+'-'+width+'.png'});
   }
   await page.setViewportSize({width:1440,height:1050});await page.locator('.bill-back').click();
@@ -86,26 +91,26 @@ try{
  await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();
  await page.getByRole('button',{name:'Ouvrir '+invalid.title,exact:true}).click();await open('buyer');await settle();
  await step('buyer').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await step('buyer').getAttribute('data-complete'),'false');assert.equal(await step('buyer').evaluate(el=>el.open),true);
+ await ui.equal(()=>step('buyer').getAttribute('data-complete'),'false');await ui.equal(()=>step('buyer').evaluate(el=>el.open),true);
  await focused('[data-billing-path="buyer.postalCode"]');
  await page.locator('[data-billing-path="buyer.postalCode"]').fill('20200');
  await step('buyer').getByRole('button',{name:'Valider',exact:true}).click();await settle();
  // Electronic routing is completed later, in the Factur-X converter: it never blocks this step.
- assert.equal(await step('buyer').getAttribute('data-complete'),'true');
+ await ui.equal(()=>step('buyer').getAttribute('data-complete'),'true');
  // A review link must reveal and focus an input inside a currently collapsed section.
  await open('document');await settle();
- assert.equal(await page.locator('.bill-review').count(),0);await page.getByRole('button',{name:'Statut du document',exact:true}).click();await page.getByRole('menuitem',{name:'Finalisé',exact:true}).click();await page.getByRole('alert').filter({hasText:'Finalisation impossible : 1 point à compléter'}).waitFor();
+ await ui.equal(()=>page.locator('.bill-review').count(),0);await page.getByRole('button',{name:'Statut du document',exact:true}).click();await page.getByRole('menuitem',{name:'Finalisé',exact:true}).click();await page.getByRole('alert').filter({hasText:'Finalisation impossible : 1 point à compléter'}).waitFor();
  await page.locator('.bill-review').getByRole('button',{name:/Prestation 1 · Prix unitaire HT/}).click();
  await focused('[data-billing-path="lines.0.unitPrice"]');
- assert.equal(await step('lines').evaluate(el=>el.open),true);
+ await ui.equal(()=>step('lines').evaluate(el=>el.open),true);
  await page.locator('[data-billing-path="lines.0.unitPrice"]').fill('125');
  // During closing, hidden controls must be removed from keyboard navigation.
  await step('lines').getByRole('button',{name:'Valider',exact:true}).click();
- assert.equal(await step('lines').locator('.bill-step-body').getAttribute('inert'),'');
+ await ui.equal(()=>step('lines').locator('.bill-step-body').getAttribute('inert'),'');
  await page.emulateMedia({reducedMotion:'reduce'});
  await open('lines');
- assert.equal(await step('lines').evaluate(el=>getComputedStyle(el,'::details-content').transitionDuration),'0s');
- assert.equal(await step('buyer').locator('.bill-blue-check path').evaluate(el=>getComputedStyle(el).animationName),'none');
+ await ui.equal(()=>step('lines').evaluate(el=>getComputedStyle(el,'::details-content').transitionDuration),'0s');
+ await ui.equal(()=>step('buyer').locator('.bill-blue-check path').evaluate(el=>getComputedStyle(el).animationName),'none');
  checks.push('invalid fields and nested disclosures; review focus; reduced motion; hidden controls inert');
  assert.deepEqual(errors,[]);
  assert.equal(preview.requests.filter(r=>/\/(issue|finalize)$/.test(r.path)).length,0);
