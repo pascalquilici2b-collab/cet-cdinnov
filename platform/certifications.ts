@@ -4,8 +4,8 @@ import type {Database,Environment,Reply,Statement} from './contracts';
 import {sessionIdentity} from './identity';
 import {boundedBody} from './portal';
 import {certificationTeam,inCertificationTeam} from './certification-access';
-import {applyReport,fresh,isExpected,normal,ownerOf,parisDay,planCheck,strip,validateDossier,withoutOlder} from './certifications-domain';
-import type {Dossier,JemsReport,StoredDossier} from './certifications-domain';
+import {applyReport,fresh,isExpected,normal,ownerOf,parisDay,planCheck,sites,strip,validateDossier,withoutOlder} from './certifications-domain';
+import type {Dossier,JemsReport,Site,StoredDossier} from './certifications-domain';
 import {jemsDone,jemsLogin,jemsProjects,jemsReports,JemsError} from './certifications-jems';
 import type {JemsLink,JemsReading} from './certifications-jems';
 
@@ -22,6 +22,11 @@ function key(env:Environment):Buffer{const secret=env.JEMS_CREDENTIALS_KEY;if(ty
 export function seal(value:unknown,owner:string,env:Environment):string{const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key(env),iv);c.setAAD(Buffer.from(owner));const body=Buffer.concat([c.update(JSON.stringify(value),'utf8'),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body]).toString('base64');}
 export function unseal<T>(value:string,owner:string,env:Environment):T|null{const raw=Buffer.from(value,'base64'),k=key(env);try{const d=createDecipheriv('aes-256-gcm',k,raw.subarray(0,12));d.setAAD(Buffer.from(owner));d.setAuthTag(raw.subarray(12,28));return JSON.parse(Buffer.concat([d.update(raw.subarray(28)),d.final()]).toString('utf8')) as T;}catch{return null;}}
 
+/** Un site JEMS a ses propres comptes. Une ligne recopiée d'un site à l'autre ne se déchiffre pas non plus. */
+const tables:Record<Site,string>={maritime:'cert_jems_accounts',euromed:'cert_jems_accounts_euromed'},siteNames=Object.keys(sites) as Site[];
+const holder=(site:Site,email:string)=>site==='maritime'?email:site+':'+email;
+/** Sans indication, Maritime : une page ouverte avant l'arrivée d'Euro-MED continue de fonctionner. */
+const siteFrom=(value:unknown):Site=>value===undefined||value===null?'maritime':typeof value==='string'&&Object.hasOwn(sites,value)?value as Site:fail(400,'Site JEMS inconnu.');
 const secret=(data:Record<string,unknown>):string=>typeof data.password==='string'&&data.password&&data.password.length<=500?data.password:fail(400,'Indiquez le mot de passe JEMS.');
 async function body(request:Request,max=1000000):Promise<Record<string,unknown>>{
  if(!request.headers.get('content-type')?.startsWith('application/json'))return fail(415,'Format JSON requis.');
@@ -45,7 +50,7 @@ const label=(d:Dossier)=>[d.projet,d.client,d.rapport].filter(Boolean).join(', '
 /** Enregistre un relevé complet en une transaction. Un dossier modifié par le binôme depuis la lecture du suivi
  * garde sa version et figure dans `busy` ; les autres sont à jour. Si une référence JEMS vient d'être prise, tout est
  * annulé puis recalculé une fois sur le suivi actuel. `since` : début de la lecture, inscrit comme date du relevé. */
-async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:boolean){
+async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:Site|null){
  for(let retry=false;;retry=true){
   const [rows,hidden]=await write(db,[db.prepare('SELECT * FROM cert_dossiers'),db.prepare('SELECT jems_ref FROM cert_dismissed')]);
   const dossiers=(rows.results as unknown as Row[]).map(stored),{reading,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
@@ -54,7 +59,7 @@ async function applyCheck(db:Database,read:JemsReading,since:string,now:string,m
   const added=statements.length;for(const d of plan.inserts)statements.push(insert(db,randomUUID(),d,now,me));
   const end=statements.length;
   if(plan.seen.length)statements.push(db.prepare("UPDATE cert_dossiers SET seen_at=?,seen_by=?,seen_account=? WHERE (id,version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))").bind(since,me,account,JSON.stringify(plan.seen.map(d=>[d.id,d.version]))));
-  if(main)statements.push(db.prepare('UPDATE cert_jems_accounts SET last_check_at=? WHERE email=?').bind(now,me));
+  if(main)statements.push(db.prepare(`UPDATE ${tables[main]} SET last_check_at=? WHERE email=?`).bind(now,me));
   try{
    const done=statements.length?await write(db,statements):[],kept=plan.changes.filter((_,i)=>!done[first+i].results.length);
    return {updated:plan.changes.length-kept.length,created:done.slice(added,end).filter(r=>r.results.length).length,busy:kept.map(c=>label(c.d)),unlinked:plan.proposed,notices:[...read.notices,...newer.map(client=>`${client} : contrôlé entre-temps, le relevé le plus récent est conservé.`)]};
@@ -62,7 +67,7 @@ async function applyCheck(db:Database,read:JemsReading,since:string,now:string,m
  }
 }
 /** Lecture d'un projet en plusieurs requêtes : l'état voyage chiffré par le navigateur, qui ne peut ni le lire ni le modifier. */
-interface Progress {reading:JemsReading;account:string;started:string;expires:number}
+interface Progress {site?:Site;reading:JemsReading;account:string;started:string;expires:number}
 
 export async function certificationsRoute(request:Request,env:Environment,reply:Reply):Promise<Response>{
  try{return await route(request,env,reply);}catch(error){const {status,message,code}=error as {status?:number;message?:string;code?:string};if(status&&code===jemsLoginNeeded)return reply(status,{error:message,code});throw error;}
@@ -73,9 +78,12 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  const db=env.BUDGETS_DB.withSession('first-primary'),path=new URL(request.url).pathname.slice('/api/v1/certifications'.length),method=request.method,now=new Date().toISOString(),me=session.email,started=Date.now(),today=parisDay(new Date());
 
  if(path===''&&method==='GET'){
-  const [dossiers,accounts]=await Promise.all([all(db),db.prepare('SELECT email,connected_at,last_check_at FROM cert_jems_accounts').all<Account>()]);
+  const [dossiers,...accounts]=await Promise.all([all(db),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]}`).all<Account>())]);
   const names=new Map<string,string>([[me,session.name]]);
-  return reply(200,{dossiers,me,team:certificationTeam.map(email=>{const a=accounts.results.find(x=>x.email===email);return {email,name:names.get(email)||'',me:email===me,connected:!!a,lastCheckAt:a?.last_check_at||null};})});
+  return reply(200,{dossiers,me,team:certificationTeam.map(email=>{
+   const jems=siteNames.map((site,i)=>{const a=accounts[i].results.find(x=>x.email===email);return {site,connected:!!a,lastCheckAt:a?.last_check_at||null};});
+   // connected et lastCheckAt : Maritime seul, pour les pages ouvertes avant l'arrivée d'Euro-MED.
+   return {email,name:names.get(email)||'',me:email===me,connected:jems[0].connected,lastCheckAt:jems[0].lastCheckAt,sites:jems};})});
  }
  if(path==='/import'&&method==='POST'){
   const data=await body(request,2000000),rows=data.dossiers;if(!Array.isArray(rows)||!rows.length||rows.length>500)return reply(400,{error:'Fichier d’import invalide.'});
@@ -107,52 +115,53 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
   catch(error){if(taken(error))return reply(409,{error:'Ce rapport JEMS est déjà rattaché à un autre dossier.'});throw error;}
  }
  if(path==='/jems/account'){
-  if(method==='DELETE'){await db.prepare('DELETE FROM cert_jems_accounts WHERE email=?').bind(me).run();return reply(200,{ok:true});}
+  if(method==='DELETE'){const site=siteFrom(new URL(request.url).searchParams.get('site'));await db.prepare(`DELETE FROM ${tables[site]} WHERE email=?`).bind(me).run();return reply(200,{ok:true});}
   // Compte principal : toujours l'adresse de la personne connectée, conservé chiffré.
   if(method==='PUT'){
-   const password=secret(await body(request,2000));key(env);
+   const data=await body(request,2000),site=siteFrom(data.site),password=secret(data),owner=holder(site,me);key(env);
    // Rien n'est conservé tant que JEMS n'a pas accepté la connexion.
-   const login=await guarded(()=>jemsLogin({username:me,password},started));
-   await db.prepare('INSERT INTO cert_jems_accounts VALUES(?,?,?,?,?,NULL) ON CONFLICT(email) DO UPDATE SET sealed=excluded.sealed,session_sealed=excluded.session_sealed,session_expires=excluded.session_expires,connected_at=excluded.connected_at').bind(me,seal({username:me,password},me,env),seal(login,me,env),Date.now()+sessionLife,now).run();
+   const login=await guarded(()=>jemsLogin(site,{username:me,password},started));
+   await db.prepare(`INSERT INTO ${tables[site]} VALUES(?,?,?,?,?,NULL) ON CONFLICT(email) DO UPDATE SET sealed=excluded.sealed,session_sealed=excluded.session_sealed,session_expires=excluded.session_expires,connected_at=excluded.connected_at`).bind(me,seal({username:me,password},owner,env),seal(login,owner,env),Date.now()+sessionLife,now).run();
    return reply(200,{ok:true});
   }
  }
  // Autre compte : rien n'est écrit en base. Le navigateur garde un jeton chiffré, lié à la personne, le temps du contrôle.
  if(path==='/jems/session'&&method==='POST'){
-  const data=await body(request,2000),username=typeof data.username==='string'?data.username.trim():'',password=secret(data);if(!username||username.length>254)return reply(400,{error:'Indiquez l’adresse e-mail du compte JEMS.'});
-  key(env);const cookie=await guarded(()=>jemsLogin({username,password},started));
-  return reply(200,{token:seal({cookie,username,expires:Date.now()+sessionLife},'session:'+me,env),username});
+  const data=await body(request,2000),site=siteFrom(data.site),username=typeof data.username==='string'?data.username.trim():'',password=secret(data);if(!username||username.length>254)return reply(400,{error:'Indiquez l’adresse e-mail du compte JEMS.'});
+  key(env);const cookie=await guarded(()=>jemsLogin(site,{username,password},started));
+  return reply(200,{token:seal({site,cookie,username,expires:Date.now()+sessionLife},'session:'+me,env),username,site});
  }
- /** Exécute une lecture avec l'autre compte s'il y a un jeton, sinon avec le compte principal. */
- const withJems=async<T>(token:unknown,read:(link:JemsLink)=>Promise<T>):Promise<{value:T;account:string}>=>{
+ /** Exécute une lecture avec l'autre compte s'il y a un jeton, qui ne vaut que pour son site, sinon avec le compte principal du site demandé. */
+ const withJems=async<T>({token,site:asked}:Record<string,unknown>,read:(link:JemsLink)=>Promise<T>):Promise<{value:T;account:string;site:Site}>=>{
   if(token!==undefined){
-   const s=typeof token==='string'?unseal<{cookie:string;username:string;expires:number}>(token,'session:'+me,env):null;
+   const s=typeof token==='string'?unseal<{site?:Site;cookie:string;username:string;expires:number}>(token,'session:'+me,env):null;
    if(!s||s.expires<Date.now())return fail(409,'La connexion à cet autre compte a expiré. Reconnectez-le.',jemsLoginNeeded);
-   return {value:await guarded(()=>read({cookie:s.cookie,started})),account:s.username};
+   const site=siteFrom(s.site);return {value:await guarded(()=>read({site,cookie:s.cookie,started})),account:s.username,site};
   }
-  const account=await db.prepare('SELECT * FROM cert_jems_accounts WHERE email=?').bind(me).first<Account>(),credentials=account&&unseal<{username:string;password:string}>(account.sealed,me,env);
-  if(!account||!credentials)return fail(409,'Connectez d’abord votre compte JEMS principal.',jemsLoginNeeded);
-  const saved=account.session_sealed&&(account.session_expires||0)>Date.now()?unseal<string>(account.session_sealed,me,env):null;
+  const site=siteFrom(asked),table=tables[site],owner=holder(site,me);
+  const account=await db.prepare(`SELECT * FROM ${table} WHERE email=?`).bind(me).first<Account>(),credentials=account&&unseal<{username:string;password:string}>(account.sealed,owner,env);
+  if(!account||!credentials)return fail(409,`Connectez d’abord votre compte JEMS ${sites[site].name}.`,jemsLoginNeeded);
+  const saved=account.session_sealed&&(account.session_expires||0)>Date.now()?unseal<string>(account.session_sealed,owner,env):null;
   const value=await guarded(async()=>{
-   if(saved)try{return await read({cookie:saved,started});}catch(error){if(!(error instanceof JemsError)||error.kind!=='session')throw error;}
-   let cookie:string;try{cookie=await jemsLogin(credentials,started);}catch(error){
+   if(saved)try{return await read({site,cookie:saved,started});}catch(error){if(!(error instanceof JemsError)||error.kind!=='session')throw error;}
+   let cookie:string;try{cookie=await jemsLogin(site,credentials,started);}catch(error){
     // JEMS bloque un compte après plusieurs échecs : un mot de passe refusé n'est jamais réessayé.
-    if(error instanceof JemsError&&error.kind==='credentials')await db.prepare('DELETE FROM cert_jems_accounts WHERE email=? AND sealed=?').bind(me,account.sealed).run();throw error;}
-   await db.prepare('UPDATE cert_jems_accounts SET session_sealed=?,session_expires=? WHERE email=?').bind(seal(cookie,me,env),Date.now()+sessionLife,me).run();
-   return await read({cookie,started});
+    if(error instanceof JemsError&&error.kind==='credentials')await db.prepare(`DELETE FROM ${table} WHERE email=? AND sealed=?`).bind(me,account.sealed).run();throw error;}
+   await db.prepare(`UPDATE ${table} SET session_sealed=?,session_expires=? WHERE email=?`).bind(seal(cookie,owner,env),Date.now()+sessionLife,me).run();
+   return await read({site,cookie,started});
   });
-  return {value,account:credentials.username};
+  return {value,account:credentials.username,site};
  };
- if(path==='/jems/projects'&&method==='POST'){const {value,account}=await withJems((await body(request,8000)).token,jemsProjects);return reply(200,{projects:value,account});}
+ if(path==='/jems/projects'&&method==='POST'){const {value,account,site}=await withJems(await body(request,8000),jemsProjects);return reply(200,{projects:value,account,site});}
  if(path==='/jems/check'&&method==='POST'){
   const data=await body(request,maxSuite),projet=typeof data.projet==='string'?data.projet:'';if(!projet||projet.length>120)return reply(400,{error:'Projet invalide.'});
   const stale=()=>reply(409,{error:'Ce contrôle a expiré. Aucun dossier n’a été modifié. Relancez-le.'}),progress=typeof data.suite==='string'?unseal<Progress>(data.suite,'check:'+me,env):null;
   if(data.suite!==undefined&&(!progress||progress.expires<Date.now()||progress.reading.projet!==projet))return stale();
-  const {value:reading,account}=await withJems(data.token,link=>jemsReports(link,projet,today,progress?.reading||null)),since=progress?.started||now;
-  if(progress&&progress.account!==account)return stale();
+  const {value:reading,account,site}=await withJems(data,link=>jemsReports(link,projet,today,progress?.reading||null)),since=progress?.started||now;
+  if(progress&&(progress.account!==account||siteFrom(progress.site)!==site))return stale();
   // Projet pas encore lu en entier : le navigateur demande la suite, rien n'est écrit d'ici là.
-  if(!jemsDone(reading))return reply(200,{suite:seal({reading,account,started:since,expires:progress?.expires||Date.now()+checkLife} satisfies Progress,'check:'+me,env),read:reading.read,total:reading.total});
-  return reply(200,{found:reading.found,partners:reading.partners,calendar:reading.found&&reading.calendar,account,...await applyCheck(db,reading,since,now,me,account,data.token===undefined)});
+  if(!jemsDone(reading))return reply(200,{suite:seal({site,reading,account,started:since,expires:progress?.expires||Date.now()+checkLife} satisfies Progress,'check:'+me,env),read:reading.read,total:reading.total});
+  return reply(200,{found:reading.found,partners:reading.partners,calendar:reading.found&&reading.calendar,account,site,...await applyCheck(db,reading,since,now,me,account,data.token===undefined?site:null)});
  }
  if(path==='/jems/link'&&method==='POST'){
   const data=await body(request,4000),r=data.report as JemsReport|undefined;if(!r||typeof r.ref!=='string'||!r.ref)return reply(400,{error:'Rapport invalide.'});
