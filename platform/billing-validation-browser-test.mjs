@@ -32,7 +32,8 @@ try{
  // Completion is an explicit acknowledgement since the step editor (billing-editor-motion covers it).
  for(const section of ['document','buyer','lines','conditions','references'])await complete(section,false);
  await ui.equal(()=>page.locator('[aria-invalid=true]').count(),0,'no errors on untouched opening');await ui.equal(()=>review().count(),0,'review stays out of the editor until finalisation is requested');
- await reveal('lines');await field('lines.1.unitPrice').focus();await focused('lines.1.unitPrice');await field('lines.1.unitPrice').press('Tab');await ui.equal(()=>field('lines.1.unitPrice').getAttribute('aria-invalid'),'true');
+ // A click waits for the field to be displayed: the opening animation hides it for its first frames, where focus() is lost.
+ await reveal('lines');await field('lines.1.unitPrice').click();await focused('lines.1.unitPrice');await field('lines.1.unitPrice').press('Tab');await ui.equal(()=>field('lines.1.unitPrice').getAttribute('aria-invalid'),'true');
  await finalize();await page.getByRole('alert').filter({hasText:'Finalisation impossible : 3 points à compléter'}).waitFor();
  await point(/^SIRET/).waitFor();await ui.equal(()=>page.getByRole('dialog').count(),0,'no confirmation before correction');
  // Electronic routing and legal notes no longer block the ordinary PDF (inspectDocumentReadiness).
