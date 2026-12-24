@@ -53,14 +53,15 @@ function Dashboard({load,open,portrait}:Props){
   const [day,setDay]=useState(parisDay);
   useEffect(()=>{const check=()=>setDay(parisDay()),timer=setInterval(check,15000);document.addEventListener('visibilitychange',check);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',check);};},[]);
   const refreshButton=useRef<HTMLButtonElement>(null);
-  // The retry button disappears on success: keep the keyboard on the page.
-  const retry=()=>{refreshButton.current?.focus();refresh(r=>r+1);};
+  // The retry button disappears on success: the keyboard then moves on to "Actualiser".
+  const retried=useRef(false),retry=()=>{if(busy)return;retried.current=true;refresh(r=>r+1);};
+  useEffect(()=>{if(busy||!retried.current)return;retried.current=false;if(!error&&document.activeElement===document.body)refreshButton.current?.focus();},[busy,error]);
   const [opening,setOpening]=useState(false),[actionError,setActionError]=useState('');
   useEffect(()=>{
-    const controller=new AbortController();setBusy(true);setError('');
+    const controller=new AbortController();setBusy(true);
     const thisWeek=monday(day);
     Promise.all([load(week,controller.signal),week===thisWeek?null:load(thisWeek,controller.signal).catch(()=>null)])
-      .then(([result,names])=>{if(controller.signal.aborted)return;setData(result);setCurrent(names);})
+      .then(([result,names])=>{if(controller.signal.aborted)return;setData(result);setCurrent(names);setError('');})
       .catch(err=>{if(!controller.signal.aborted)setError(err.message||'Impossible de charger le tableau de bord.');})
       .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return()=>controller.abort();
@@ -105,12 +106,11 @@ function Dashboard({load,open,portrait}:Props){
 
   if(!data&&!error)return <LoadingScreen label="Chargement de l’activité…"/>;
   return <div className="cdi-dashboard" aria-busy={busy}>
-    {error&&<div className="db-error" role="alert"><strong>Actualisation indisponible.</strong> {error} {data&&'Les informations ci-dessous proviennent de la dernière lecture.'}<button onClick={retry}>Réessayer</button></div>}
+    {error&&<div className="db-error" role="alert"><strong>Actualisation indisponible.</strong> {error} {data&&'Les informations ci-dessous proviennent de la dernière lecture.'}<button aria-disabled={busy} onClick={retry}>{busy?'Nouvel essai…':'Réessayer'}</button></div>}
     {actionError&&<div className="db-error" role="alert">{actionError}</div>}
-    <div className="db-day">
+    {data&&<div className="db-day">
       <aside className="db-today" aria-labelledby="db-today-title">
         <header className="db-today-head"><h2 id="db-today-title">Aujourd’hui</h2><button ref={refreshButton} className="db-link" aria-disabled={busy} onClick={()=>{if(!busy)refresh(r=>r+1);}}><RefreshCw size={14} aria-hidden="true" className={busy?'db-is-refreshing':''}/>{busy?'Actualisation…':'Actualiser'}</button></header>
-        {data&&<>
           {away('leave','En congé',data.counts.leaveToday,onLeave)}
           {away('trip','En déplacement',data.counts.travelToday,travelling)}
           <section className="db-today-group is-pending" aria-labelledby="db-pending-title">
@@ -118,9 +118,8 @@ function Dashboard({load,open,portrait}:Props){
             {data.pending.length?<ShortList>{data.pending.map((item,index)=>{const person=member(item.memberId,item.name),name=person.name;return <li className="db-request" key={item.id}><Avatar member={person} portrait={portrait}/><span><strong>{name}</strong><small>{range(item.start,item.end)}{halfDay(item)&&' '+halfDay(item)}</small><small>{item.type}, {item.days.toLocaleString('fr-FR')}{'\u00a0'}j</small></span><button className="db-button" aria-describedby={'db-request-'+index} disabled={opening} onClick={()=>navigate({kind:'pending',id:item.id,date:item.start,memberId:item.memberId})}>{data.admin?'Examiner':'Consulter'}</button><span id={'db-request-'+index} hidden>{name}, {item.type}, {range(item.start,item.end)}</span></li>;})}</ShortList>
               :<p className="db-quiet">Aucune demande en attente</p>}
           </section>
-        </>}
       </aside>
-      {data&&<section className="db-panel db-team" aria-labelledby="db-team-title">
+      <section className="db-panel db-team" aria-labelledby="db-team-title">
         <header className="db-panel-head"><div><h2 id="db-team-title">Planning de l’équipe</h2><p>{weekLabel(data.weekStart,add(data.weekStart,6))}</p></div>
           <div className="db-week-controls"><button className="db-icon-button" aria-label="Semaine précédente" disabled={week<='2000-01-08'} onClick={()=>setWeek(add(week,-7))}><ChevronLeft size={18} aria-hidden="true"/></button><button className="db-button" onClick={()=>setWeek(monday(parisDay()))}>Aujourd’hui</button><button className="db-icon-button" aria-label="Semaine suivante" disabled={week>='2100-12-18'} onClick={()=>setWeek(add(week,7))}><ChevronRight size={18} aria-hidden="true"/></button></div></header>
         <div className="db-planning-toolbar"><div className="db-segmented" role="group" aria-label="Événements du planning">{([['all','Tout'],['leave','Congés'],['trip','Déplacements']] as const).map(([value,label])=><button key={value} aria-pressed={planningFilter===value} onClick={()=>setPlanningFilter(value)}>{value!=='all'&&<i className={'db-key is-'+value} aria-hidden="true"/>}{label}</button>)}</div>
@@ -139,8 +138,8 @@ function Dashboard({load,open,portrait}:Props){
           {!data.members.length&&<p className="db-quiet">Aucun collaborateur enregistré.</p>}
           {idle.length>0&&idleNote&&<p className="db-quiet">{idleNote}</p>}
         </div>
-      </section>}
-    </div>
+      </section>
+    </div>}
     {data&&<div className={'db-panel db-finance-grid'+(data.invoices===null?' is-single':'')}>{data.invoices!==null&&documents('invoice',data.invoices)}{documents('expense',data.expenses)}</div>}
   </div>;
 }

@@ -30,7 +30,7 @@ try{
    trips:[{id:'long',title:'Mission',location:'Gênes',start:'2026-12-21',end:'2026-12-31',memberIds:['Eve']},{id:'short',title:'Réunion',location:'Bastia',start:'2026-12-23',end:'2026-12-23',memberIds:['Eve']}]};
   window.crowd=[];window.fail=false;window.loads=[];window.opened=[];
   const {mountDashboard}=await import('/platform/dashboard.js');
-  mountDashboard(document.getElementById('root'),{open:a=>{opened.push(a);},load:async weekStart=>{loads.push(weekStart);if(window.fail)throw new Error('panne');
+  mountDashboard(document.getElementById('root'),{open:a=>{opened.push(a);},load:window.read=async weekStart=>{loads.push(weekStart);if(window.fail)throw new Error('panne');
    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),end=new Date(Date.parse(weekStart)+6*864e5).toISOString().slice(0,10);
    const on=x=>x.start<=today&&x.end>=today,inWeek=x=>x.start<=end&&x.end>=weekStart;
    return {generatedAt:new Date().toISOString(),weekStart,today,admin:true,members:['Ana','Bob','Cy','Dan','Eve'].map(id=>({id,name:id,email:''})),leaves:records.leaves.filter(inWeek),trips:records.trips.filter(inWeek),
@@ -65,5 +65,10 @@ try{
  await page.getByRole('button',{name:'Actualiser',exact:true}).click();await ui.equal(()=>page.locator('.is-trip .db-away').count(),5);await ui.equal(()=>page.locator('.db-request').count(),5);
  await page.locator('.is-pending').getByRole('button',{name:'Afficher les 4 autres',exact:true}).click();await ui.equal(()=>page.locator('.db-request').count(),9);
  await ui.match(()=>page.locator('.db-request button').first().evaluate(b=>document.getElementById(b.getAttribute('aria-describedby'))?.textContent),/Pers0, Congés payés/);
+ // Nothing could be read at opening: only the message remains, and a successful retry hands the keyboard over.
+ await page.evaluate(async()=>{fail=true;document.getElementById('root').remove();const root=document.body.appendChild(document.createElement('div'));const {mountDashboard}=await import('/platform/dashboard.js');const read=window.read;mountDashboard(root,{open(){},load:read});});
+ await page.getByRole('alert').waitFor();assert.equal(await page.locator('.db-today').count(),0);
+ const again=page.getByRole('button',{name:'Réessayer',exact:true});await again.focus();const before=await page.evaluate(()=>loads.length);await page.keyboard.press('Enter');await ui.equal(()=>page.evaluate(()=>loads.length),before+1);await again.waitFor();assert.equal(await focused(),'Réessayer');
+ await page.evaluate(()=>{fail=false;});await page.keyboard.press('Enter');await page.locator('.db-today').waitFor();await ui.equal(focused,'Actualiser');
  assert.deepEqual(errors,[]);console.log('Today column: half days, several absences, week browsing, refresh, midnight, mobile filter, focus and crowded days passed.');
 }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
