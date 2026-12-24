@@ -39,7 +39,7 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
 .topbar[data-heading=plain] .portal-top-actions:has(#topAction[style*=none]):not(:has(#agendaBalances)),.topbar[data-heading=plain] #majPill,body[data-view=dashboard] .portal-top-actions{display:none}
 /* Un enregistrement qui échoue reste signalé partout, y compris sur téléphone et dans l’agenda. */
 .topbar #syncPill.sync-pill[data-state=err]{display:inline-flex}
-@media(max-width:600px){.topbar #syncPill.sync-pill[data-state=err]{grid-column:1/-1;justify-self:stretch;justify-content:flex-start;height:auto;min-height:44px;margin-block-start:8px;padding:8px 12px;font-size:13px;line-height:1.35;text-align:start;white-space:normal}}
+@media(max-width:600px){.topbar #syncPill.sync-pill[data-state=err]{grid-column:1/-1;width:100%;margin-inline:0;justify-content:flex-start;height:auto;min-height:44px;margin-block-start:8px;padding:8px 12px;font-size:13px;line-height:1.35;text-align:start;white-space:normal}}
 @media(min-width:881px) and (max-width:1799px){.main>.topbar[data-heading=plain]{padding-inline:16px}}
 @media(min-width:881px) and (max-width:1450px){.main>.topbar[data-heading=plain]{padding-inline:10px}}
 @media(min-width:601px) and (max-width:880px){.main>.topbar[data-heading=plain]{padding-inline:12px}}
