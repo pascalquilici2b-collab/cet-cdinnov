@@ -446,8 +446,20 @@ try {
   await importLine.locator('#nfl-km-3').fill('76.25');
   await ui.ok(()=>mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 
-  const mobileSynced = mobile.waitForResponse(response => response.url().endsWith('/api/v1/portal') && response.request().method() === 'PATCH');
+  // A failed save must be visible on a phone, and the entry must survive until the next attempt.
+  const syncPill = mobile.locator('#syncPill');
+  await ui.equal(()=>syncPill.isVisible(),false);
+  let refused = 0;
+  const refuseSave = route => route.request().method() === 'PATCH' ? (refused++, route.fulfill({status: 503, json: {error: 'Service indisponible'}})) : route.fallback();
+  await mobile.route('**/api/v1/portal', refuseSave);
   await mobileEditor.getByRole('button', {name: 'Enregistrer', exact: true}).click();
+  await syncPill.filter({hasText: 'Non enregistré'}).waitFor();
+  assert.ok(refused > 0);
+  await ui.ok(()=>mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await mobile.unroute('**/api/v1/portal', refuseSave);
+  const mobileSynced = mobile.waitForResponse(response => response.url().endsWith('/api/v1/portal') && response.request().method() === 'PATCH');
+  await mobile.evaluate(() => cloudPush());
+  await syncPill.waitFor({state: 'hidden'});
   await ui.equal(async()=>(await mobileSynced).status(),200);
   await mobileEditor.waitFor({state: 'detached'});
   await mobile.reload();
