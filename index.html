@@ -388,7 +388,6 @@ body.cdi-budget-expanded .cdi-budget-frame{height:100dvh!important;min-height:0;
 body:has(.agenda-shell) .year-pick{display:none}
 body:has(.agenda-shell) #syncPill,body:has(.agenda-shell) #majPill{display:none}
 .agenda-shell,.agenda-modal{--ag-line:#c9dcea;--ag-muted:#4e6c8e;--ag-navy:#183f77;--accent:#087ca7;--accent-strong:#2453a1;--font:'Manrope','Segoe UI',sans-serif;--font-head:'Manrope','Segoe UI',sans-serif;font-family:var(--font);color:var(--ag-navy)}
-body:has(.agenda-shell) #topAction{background:#087ca7;font-family:'Manrope','Segoe UI',sans-serif}
 .portal-top-actions{display:flex;align-items:center;gap:10px}
 #agendaTopLeave{display:none}
 body:has(.agenda-shell) #agendaTopLeave{display:inline-flex;border:1px solid #8eafd0;background:#edf5fc;color:#183f77;font-family:'Manrope','Segoe UI',sans-serif}
@@ -774,7 +773,7 @@ html:is([data-theme=dark],.dark) .cdi-session-error { color:#ff9d95; }
 
   <!-- ======= MAIN ======= -->
   <div class="main">
-    <div class="topbar">
+    <div class="topbar" data-heading="plain">
       <button class="menu-btn no-print" onclick="toggleSidebar()" aria-label="Menu" aria-controls="portalNavigation" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
       <div class="topbar-heading">
         <span class="portal-section-icon" id="pageTitleIcon" aria-hidden="true"></span>
@@ -874,8 +873,8 @@ body.authed .auth-gate{display:none}
 </style>
 <link rel="stylesheet" href="platform/design-system.css">
 <link rel="preload" href="design/brand/fonts/BarlowSemiCondensed-SemiBold-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="design/portal.css?v=tableau-20261223">
-<link rel="stylesheet" href="design/apple.css?v=tableau-20261223">
+<link rel="stylesheet" href="design/portal.css?v=rubriques-20261224">
+<link rel="stylesheet" href="design/apple.css?v=rubriques-20261224">
 <link rel="stylesheet" href="design/interface-refresh.css?v=stamping-allocation-20261025">
 <link rel="stylesheet" href="design/interactions.css?v=stamping-allocation-20261025">
 <link rel="stylesheet" href="design/rh-navigation.css?v=rh-workspace-20261106">
@@ -1146,14 +1145,14 @@ const VIEW_META = {
   certifications:{title:'Suivi des certifications',icon:'cloud-check',sub:'',action:null},
   tamponnage:{title:'Tamponnage des pièces',icon:'stamp',sub:'Bulletins, factures et imputations par projet',action:null},
   marches:{title:'Logiciel de facturation',icon:'file',beta:true,sub:'Marchés et contrats · prix, plafonds et périodes',action:null},
-  agenda:{title:'Agenda',icon:'calendar',sub:'Déplacements et congés de l’équipe',action:'Nouveau déplacement',actFn:()=>openAgendaTrip()},
+  agenda:{title:'Congés et déplacements',icon:'agenda',plain:true,sub:'',action:'Nouveau déplacement',actFn:()=>openAgendaTrip()},
   budgetsprojets:{title:'Outil budgets',icon:'chart',beta:true,sub:'',action:null},
-  dashboard:{title:'Tableau de bord',sub:'',action:null},
-  cet:{title:'Synthèse CET',icon:'clock',sub:'Soldes et suivi du Compte Épargne-Temps',action:'Nouveau mouvement',actFn:()=>openMouvement()},
-  mouvements:{title:'Mouvements CET',icon:'movements',sub:'Historique des alimentations et utilisations',action:'Nouveau mouvement',actFn:()=>openMouvement()},
-  salaries:{title:'Salariés',icon:'team',sub:'Bénéficiaires du dispositif CET',action:'Nouveau salarié',actFn:()=>openSalarie()},
+  dashboard:{title:'Tableau de bord',icon:'home',plain:true,sub:'',action:null},
+  cet:{title:'Synthèse CET',icon:'movements',plain:true,sub:'',action:'Nouveau mouvement',actFn:()=>openMouvement()},
+  mouvements:{title:'Mouvements CET',icon:'movements',plain:true,sub:'',action:'Nouveau mouvement',actFn:()=>openMouvement()},
+  salaries:{title:'Salariés',icon:'team',plain:true,sub:'',action:'Nouveau salarié',actFn:()=>openSalarie()},
   conges:{title:'Congés payés',icon:'sun',sub:'',action:'Poser une période',actFn:()=>openConge()},
-  notesfrais:{title:'Note de frais',icon:'wallet',sub:'Création, suivi et archivage des notes de frais',action:'Créer une note de frais',actFn:()=>openNoteFrais()},
+  notesfrais:{title:'Note de frais',icon:'expense-note',plain:true,sub:'',action:'Créer une note de frais',actFn:()=>openNoteFrais()},
   facturier:{title:'Facturation',icon:'receipt',beta:true,sub:'',action:null},
   parametres:{title:'Paramètres & données',icon:'settings',sub:'Plafonds, types de mouvements, sauvegardes',action:null}
 };
@@ -1170,7 +1169,8 @@ function renderPortalHeading(view){
     title.append(' ',badge);
   }
   $('#pageSub').textContent=meta.sub;
-  $('#pageTitleIcon').innerHTML=meta.icon?ic(meta.icon):'';
+  $('#pageTitleIcon').innerHTML=ic(meta.icon);
+  title.closest('.topbar').dataset.heading=meta.plain?'plain':'full';
   title.dataset.section=view;
 }
 
@@ -2331,7 +2331,8 @@ function nfLoadProjects(){
   return nfProjectRequest=request;
 }
 function openNoteFrais(id){
-  if(!AUTH_USER||(!isAdmin(AUTH_USER)&&!AUTH_USER_MAT[AUTH_USER]))return;
+  if(!AUTH_USER)return;
+  if(!isAdmin(AUTH_USER)&&!AUTH_USER_MAT[AUTH_USER]){toast('Votre compte n’est rattaché à aucun salarié. Contactez l’administrateur.');return;}
   if(id&&!financeExpenseAllowed(notesFrais().find(n=>n.id===id)))return;
   if(id){ nfDraft=JSON.parse(JSON.stringify(notesFrais().find(n=>n.id===id))); }
   else { nfDraft={ id:uid(), numero:nextNumNF(), matricule:(typeof movAccess!=='undefined'&&movAccess&&movAccess!=='admin'?movAccess:(state.salaries[0]?state.salaries[0].matricule:'')), objet:'', affaire:'', codeAffaire:'', codeCompta:'', lieu:'', dateDepart:'', dateRetour:'', duree:'', dateNote:ymd(new Date()), statut:'Brouillon', avance:0, lignes:[{id:uid(),date:ymd(new Date()),categorie:NF_CATS[0],description:'',montant:0}] }; }
@@ -2879,8 +2880,8 @@ let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=nul
 let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
-  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=notes-20261214';document.head.append(link);}
-  return financeModulePromise ||= import('./platform/finance.js?v=notes-20261214').catch(error=>{financeModulePromise=null;throw error;});
+  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=rubriques-20261224';document.head.append(link);}
+  return financeModulePromise ||= import('./platform/finance.js?v=rubriques-20261224').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
 function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
@@ -2963,8 +2964,8 @@ async function financeOpenEditor(kind,record,existing,restore){
 
 /* React personnel screens. Existing CET calculations, imports and storage remain authoritative. */
 let personnelPromise=null,personnelMounted=null,personnelEpoch=0,personnelView=null,personnelEditorDispose=null,personnelEditorEpoch=0;
-function personnelModule(){return personnelPromise||=import('./platform/personnel.js?v=actions-20261213').catch(error=>{personnelPromise=null;throw error;});}
-function personnelStyle(){if(!$('#personnelStyle')){const css=document.createElement('link');css.id='personnelStyle';css.rel='stylesheet';css.href='platform/personnel.css';document.head.append(css);}}
+function personnelModule(){return personnelPromise||=import('./platform/personnel.js?v=rubriques-20261224').catch(error=>{personnelPromise=null;throw error;});}
+function personnelStyle(){if(!$('#personnelStyle')){const css=document.createElement('link');css.id='personnelStyle';css.rel='stylesheet';css.href='platform/personnel.css?v=rubriques-20261224';document.head.append(css);}}
 function personnelEditorForget(){personnelEditorEpoch++;if(personnelEditorDispose){personnelEditorDispose();personnelEditorDispose=null;}}
 function personnelForget(){personnelEpoch++;if(personnelMounted){personnelMounted.dispose();personnelMounted=null;}personnelView=null;$('#personnelRoot')?.remove();}
 function personnelMovementAllowed(m){return !!(AUTH_USER&&canAccess('mouvements')&&movAccess&&(movAccess==='admin'&&isAdmin(AUTH_USER)||movAccess===AUTH_USER_MAT[AUTH_USER]&&(!m||m.matricule===movAccess)));}
@@ -3775,8 +3776,8 @@ const agendaState={trips:[],leaves:null,members:[],loaded:false,loading:false,er
 let agendaTimer=null,agendaConfirmationTimer=null,agendaEditing=null,agendaFocus=null;
 let agendaPickers={},agendaSharedProjects=[];
 let agendaModeExplicit=false,agendaPromise=null,agendaMounted=null,agendaRenderEpoch=0,agendaEditorDispose=null,agendaEditorEpoch=0;
-function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=actions-20261213').catch(error=>{agendaPromise=null;throw error;});}
-function agendaStyleSheet(){if(!$('#agendaReactStyle')){const link=document.createElement('link');link.id='agendaReactStyle';link.rel='stylesheet';link.href='platform/agenda.css';document.head.append(link);}}
+function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=rubriques-20261224').catch(error=>{agendaPromise=null;throw error;});}
+function agendaStyleSheet(){if(!$('#agendaReactStyle')){const link=document.createElement('link');link.id='agendaReactStyle';link.rel='stylesheet';link.href='platform/agenda.css?v=rubriques-20261224';document.head.append(link);}}
 function agendaReactForget(){agendaRenderEpoch++;if(agendaMounted){agendaMounted.dispose();agendaMounted=null;}$('#agendaRoot')?.remove();}
 function agendaEditorForget(){agendaEditorEpoch++;if(agendaEditorDispose){agendaEditorDispose();agendaEditorDispose=null;}agendaPickers={};}
 matchMedia('(max-width:650px)').addEventListener('change',e=>{if(!agendaModeExplicit){agendaState.mode=e.matches?'list':'month';if(currentView==='agenda')renderAgenda();}});

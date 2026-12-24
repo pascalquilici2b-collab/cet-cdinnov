@@ -24,13 +24,20 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
 #pageTitle{color:var(--ink);font-family:'Barlow Semi Condensed',var(--font-sans);font-size:clamp(22px,calc(18px + .75vw),29px);font-weight:600;letter-spacing:.005em;line-height:1.08;overflow-wrap:anywhere;text-wrap:balance}
 #pageTitle .cdi-beta{font-family:var(--font-sans);letter-spacing:0}
 #pageSub{color:var(--muted)}
-#pageSub:empty,.portal-section-icon:empty{display:none}
-/* Sans pictogramme, le titre s’aligne sur le contenu. */
-.topbar-heading:has(>.portal-section-icon:empty){padding-inline-start:0}
-.topbar:has(.portal-section-icon:empty) :is(#majPill,.portal-top-actions){display:none}
-@media(min-width:881px) and (max-width:1799px){.main>.topbar:has(.portal-section-icon:empty){padding-inline:16px}}
-@media(min-width:881px) and (max-width:1450px){.main>.topbar:has(.portal-section-icon:empty){padding-inline:10px}}
-@media(min-width:601px) and (max-width:880px){.main>.topbar:has(.portal-section-icon:empty){padding-inline:12px}}
+#pageSub:empty{display:none}
+/* En-tête simple : petit pictogramme sans tuile et titre, alignés sur le contenu. */
+.topbar[data-heading=plain] .topbar-heading{--section-icon-size:24px;--section-icon-gap:10px}
+.topbar[data-heading=plain] .portal-section-icon{border-radius:0;background:none;color:var(--cyan)}
+.topbar[data-heading=plain] .portal-section-icon .cdi-icon{width:24px;height:24px}
+.topbar[data-heading=plain] .btn.btn{font-size:13px}
+.topbar[data-heading=plain] .topbar-heading{margin-inline-end:auto}
+@media(max-width:880px){body:has(.agenda-shell) .content{padding-inline:12px}}
+@media(max-width:600px){.topbar[data-heading=plain] .btn.btn{padding-inline:8px;gap:6px;font-size:12.5px;white-space:nowrap}}
+@media(max-width:360px){.topbar[data-heading=plain] .portal-top-actions .btn.btn{white-space:normal;line-height:1.25}}
+.topbar[data-heading=plain] .portal-top-actions:has(#topAction[style*=none]):not(:has(#agendaBalances)),.topbar[data-heading=plain] #majPill,body[data-view=dashboard] .portal-top-actions{display:none}
+@media(min-width:881px) and (max-width:1799px){.main>.topbar[data-heading=plain]{padding-inline:16px}}
+@media(min-width:881px) and (max-width:1450px){.main>.topbar[data-heading=plain]{padding-inline:10px}}
+@media(min-width:601px) and (max-width:880px){.main>.topbar[data-heading=plain]{padding-inline:12px}}
 .card,.stat,.cp-card,.content .mk-card,.modal{border-radius:var(--radius-field);box-shadow:none;border-color:var(--line)}
 .card-head,.modal-head{background:var(--surface)}
 .btn,.btn-sm,.icon-btn,.pg-btn,.menu-btn,.billing-nav{border-radius:var(--radius-button);box-shadow:none}

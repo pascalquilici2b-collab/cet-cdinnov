@@ -82,7 +82,7 @@ try{
   await ui.ok(()=>page.locator('.cdi-application').evaluateAll(els=>els.every(el=>getComputedStyle(el).borderLeftWidth==='0px')));
   await page.screenshot({path:join(out,'expense-statuses-'+theme+'.png'),fullPage:true});
  }
- await page.locator('#financeRoot').getByRole('button',{name:'Créer une note de frais',exact:true}).click();await page.locator('#nfObjet').fill('Formulaire long, sans transparence');
+ await page.getByRole('button',{name:'Créer une note de frais',exact:true}).click();await page.locator('#nfObjet').fill('Formulaire long, sans transparence');
  for(let i=0;i<3;i++)await page.getByRole('button',{name:'Ajouter une ligne',exact:true}).click();
  for(const width of [1440,390,320])for(const theme of ['light','dark']){
   await page.setViewportSize({width,height:900});await page.evaluate(theme=>CDITheme.set(theme),theme);

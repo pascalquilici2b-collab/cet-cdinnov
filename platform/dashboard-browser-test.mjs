@@ -45,12 +45,14 @@ try{
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(base);
  await page.getByRole('heading',{name:'Dernières factures',exact:true}).waitFor();
  await ui.equal(()=>page.locator('#pageTitle').innerText(),'Tableau de bord');
- // Plain heading at every padding step: title only, aligned with the content; "Base mise à jour" would show from 1451px.
+ // Plain heading at every padding step: the menu's pictogram without a tile, then the title, aligned with the content; "Base mise à jour" would show from 1451px.
+ const plainHeading=(root,width)=>page.evaluate(({root,width})=>{const at=s=>document.querySelector(s).getBoundingClientRect(),seen=s=>document.querySelector(s).checkVisibility(),icon=document.querySelector('#pageTitleIcon');return {icon:!!icon.querySelector('svg')&&seen('#pageTitleIcon'),tile:getComputedStyle(icon).backgroundColor,sub:seen('#pageSub'),updated:seen('#majPill'),aligned:Math.abs(at(width>880?'#pageTitleIcon':'.menu-btn').left-at(root).left)<1};},{root,width});
+ const expectedHeading={icon:true,tile:'rgba(0, 0, 0, 0)',sub:false,updated:false,aligned:true};
  const initialSize=page.viewportSize();
  for(const width of [1900,1600,1440,820]){
   await page.setViewportSize({width,height:1000});
-  for(const id of ['#pageTitleIcon','#pageSub','#majPill'])await ui.equal(()=>page.locator(id).isVisible(),false,id+' '+width);
-  await ui.ok(()=>page.evaluate(()=>{const x=s=>document.querySelector(s).getBoundingClientRect(),start=innerWidth>880?'#pageTitle':'.menu-btn';return Math.abs(x(start).left-x('.cdi-dashboard').left)<1&&Math.abs(x('#syncPill').right-x('.cdi-dashboard').right)<1;}),'heading aligned with the content '+width);
+  await ui.deepEqual(()=>plainHeading('.cdi-dashboard',width),expectedHeading,'dashboard '+width);
+  await ui.ok(()=>page.evaluate(()=>{const x=s=>document.querySelector(s).getBoundingClientRect();return Math.abs(x('#syncPill').right-x('.cdi-dashboard').right)<1;}),'heading aligned with the content '+width);
  }
  await page.setViewportSize(initialSize);
  await ui.equal(()=>page.locator('.cdi-dashboard time').count(),0);
@@ -106,6 +108,14 @@ try{
  await ui.equal(()=>page.locator('#nfObjet').inputValue(),'Réunion de projet');await page.evaluate(()=>{closeModal();setView('dashboard')});
  await page.getByRole('button',{name:'Examiner',exact:true}).click();
  await page.getByRole('heading',{name:'Soldes et gestion des congés',exact:true}).waitFor();
+ // Same heading in the other registers, one creation button each, and the ordinary heading elsewhere.
+ for(const [view,root,title,create] of [['mouvements','.personnel','Mouvements CET','Nouveau mouvement'],['salaries','.personnel','Salariés','Nouveau salarié'],['notesfrais','.cdi-finance','Note de frais','Créer une note de frais'],['agenda','.agenda-shell','Congés et déplacements','Nouveau déplacement'],['cet','.personnel','Synthèse CET',null]]){
+  await page.evaluate(v=>setView(v),view);await page.locator('.content '+root).waitFor();
+  await ui.equal(()=>page.locator('#pageTitle').innerText(),title);
+  await ui.deepEqual(()=>plainHeading('.content '+root,initialSize.width),expectedHeading,view);
+  if(create)await ui.equal(()=>page.getByRole('button',{name:create,exact:true}).count(),1,create);
+ }
+ await page.evaluate(()=>setView('parametres'));await ui.equal(()=>page.locator('#pageSub').isVisible(),true);await ui.equal(()=>page.locator('.topbar').getAttribute('data-heading'),'full');
  await page.evaluate(()=>setView('mouvements'));await page.getByRole('button',{name:'Synthèse CET',exact:true}).click();
  await ui.equal(()=>page.locator('#pageTitle').innerText(),'Synthèse CET');await ui.equal(()=>page.locator('#pageTitleIcon svg').isVisible(),true);
  await page.getByRole('button',{name:'Retour aux mouvements CET',exact:false}).click();

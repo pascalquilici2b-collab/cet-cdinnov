@@ -34,7 +34,7 @@ try{
  await page.evaluate(()=>{agendaState.month=new Date('2026-10-01T12:00:00');setView('agenda');});await page.locator('.agenda-shell').waitFor();await page.locator('#agendaBalances').waitFor();
  await ui.equal(()=>page.locator('.portal-top-actions #agendaBalances').count(),1);await ui.equal(()=>page.locator('#agendaBalances .agenda-avatar').count(),1);
  await ui.until(async()=>{const buttons=await page.locator('#agendaBalances,#agendaTopLeave').evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}));assert.ok(Math.abs(buttons[0].y-buttons[1].y)<5,'balances and new leave share top-right row');});
- await ui.equal(()=>page.locator('.agenda-aside-head .lucide-footprints').count(),1);
+ await ui.equal(()=>page.locator('.agenda-aside-head .db-glyph').count(),1);
  await page.screenshot({path:new URL('agenda-dark.png',out).pathname.slice(1),fullPage:true});await checkViewport();
  await page.locator('#agendaBalances').click();await page.locator('[data-react-agenda="balances"]').waitFor();
  for(const width of [1024,768,390,320]){await page.setViewportSize({width,height:920});await checkViewport();}

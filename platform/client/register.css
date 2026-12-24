@@ -1,0 +1,85 @@
+/* Registres (mouvements CET, salariés, notes de frais) : même langage que le tableau de bord.
+   Une ligne se lit d'abord ; seul ce qui sort de l'ordinaire porte une pastille. Aucun texte sous 12 px. */
+.cdi-register .card{border-radius:18px;margin-bottom:24px}
+.cdi-register .card-head{gap:10px;padding:20px 24px 16px;border-bottom:0}
+.cdi-register h2{margin:0;font-size:17px;font-weight:600;line-height:1.3;letter-spacing:-.02em;color:var(--ink)}
+.cdi-register .cdi-count{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.cdi-register .cdi-quiet{color:var(--muted)}
+.cdi-register .btn{font-size:13px}
+.cdi-register .badge{font-size:12px;border-radius:7px}
+.cdi-register .avatar{border-radius:50%;background:var(--line);color:var(--ink);font-weight:600}
+.cdi-register .name-cell .t{font-size:14px}
+.cdi-register .name-cell .s{font-size:12px}
+.cdi-register table{font-size:13.5px}
+.cdi-register .cdi-link{display:inline-flex;white-space:nowrap;align-items:center;gap:6px;min-height:32px;margin:0;padding:0;border:0;border-radius:4px;background:none;color:var(--cyan);font-size:13px;font-weight:500;cursor:pointer}
+.cdi-register a.cdi-link{text-decoration:none}
+.cdi-register .cdi-link:hover{text-decoration:underline;text-underline-offset:3px}
+.cdi-register .cdi-link:focus-within{outline:2px solid var(--cyan-hover);outline-offset:2px}
+
+/* Actions de ligne : pictogrammes nus, nommés au survol et pour les lecteurs d'écran. */
+.cdi-register .cdi-row-actions{display:flex;flex-wrap:nowrap;align-items:center;gap:2px}
+.cdi-register .cdi-row-actions .btn{display:inline-grid;place-items:center;flex:none;width:34px;min-width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted)!important}
+.cdi-register .cdi-row-actions .btn:hover{background:var(--paper-tint);color:var(--ink)!important}
+.cdi-register .cdi-row-actions .btn:is(.personnel-danger,.finance-danger):hover{color:var(--warn)!important}
+.cdi-register .cdi-row-actions .btn:focus-visible{outline:2px solid var(--cyan-hover);outline-offset:-1px}
+.cdi-register .cdi-row-actions :is(svg,.cdi-icon-wrap svg){width:17px;height:17px}
+.cdi-register .cdi-row-actions .finance-action-label{display:none}
+.cdi-register tr:hover .cdi-row-actions .btn:hover{background:var(--line)}
+
+.cdi-register .personnel-payslip{gap:4px 14px}
+.cdi-register :is(.personnel-sort,td.num){white-space:nowrap}
+
+/* Reprise du suivi CET : une bande, l'action à droite. */
+.cdi-register .cdi-band{display:flex;align-items:center;justify-content:space-between;gap:16px 32px;padding:20px 24px}
+.cdi-register .cdi-band p{max-width:68ch;margin:4px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
+.cdi-register .cdi-band-actions{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:8px 18px}
+
+/* Synthèse : quatre valeurs sur une ligne, sans quatre cartes. */
+.cdi-register .cdi-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0 24px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.cdi-register .cdi-figures>div{padding:18px 24px 20px}
+.cdi-register .cdi-figures>div+div{border-left:1px solid var(--line)}
+.cdi-register .cdi-figures dt{color:var(--muted);font-size:13px}
+.cdi-register .cdi-figures dd{margin:4px 0 0;font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.cdi-register .cdi-figures small{color:var(--muted);font-size:14px;font-weight:400;letter-spacing:0}
+
+:root[data-theme=dark] .cdi-register :is(.personnel-credit,.personnel-green){color:#8fd3ae}
+:root[data-theme=dark] .cdi-register .personnel-orange{color:#f0b26b}
+.cdi-register .expense-status{padding:0;border-radius:0;font-size:13px}
+.cdi-register table .expense-status.expense-status{background:none;font-size:13px;vertical-align:middle}
+
+@media screen and (min-width:601px){
+  .cdi-register table :is(th,td){padding:10px 14px}
+  .cdi-register table thead th{padding-block:8px;background:none;color:var(--muted);font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none}
+  .cdi-register table :is(th,td):first-child{padding-left:24px}
+  .cdi-register table :is(th,td):last-child{padding-right:24px}
+  .cdi-register .expense-table-wrap table :is(th,td):last-child{padding-inline:18px}
+  .cdi-register table .personnel-sort{font-weight:500}
+  .cdi-register table [aria-sort=ascending] .personnel-sort,.cdi-register table [aria-sort=descending] .personnel-sort{color:var(--ink);font-weight:600}
+  .cdi-register .personnel-sort:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+}
+/* Tablette : colonnes resserrées pour garder les actions visibles. */
+@media screen and (min-width:601px) and (max-width:1100px){
+  .cdi-register .card table :is(th,td){padding-inline:7px}
+  .cdi-register .card table :is(th,td):first-child{padding-left:16px}
+  .cdi-register .card table :is(th,td):last-child,.cdi-register .expense-table-wrap table :is(th,td):last-child{padding-inline:8px}
+  .cdi-register .name-cell{min-width:0}
+}
+@media(max-width:900px){
+  .cdi-register .cdi-band{align-items:flex-start;flex-direction:column}
+  .cdi-register .cdi-figures{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cdi-register .cdi-figures>div:nth-child(3){border-left:0}
+  .cdi-register .cdi-figures>div:nth-child(n+3){border-top:1px solid var(--line)}
+}
+@media(max-width:600px){
+  .cdi-register .card-head{padding:16px}
+  .cdi-register .card>.table-wrap:first-child{padding-top:12px}
+  .cdi-register .cdi-band{padding:16px}
+  .cdi-register .cdi-figures>div{padding:14px 16px}
+  .cdi-register .cdi-link{min-height:44px}
+  .cdi-register .cdi-count{flex:1 0 100%;padding-top:4px}
+  .cdi-register .card-head .grow{display:none}
+  .cdi-register .responsive-table td:before{font-size:12.5px;font-weight:500}
+  .cdi-register .cdi-row-actions{justify-content:flex-start;margin-inline-start:-13px}
+  .cdi-register .cdi-row-actions .btn{width:44px;min-width:44px;height:44px;min-height:44px}
+}
+@media print{.cdi-register .cdi-row-actions,.cdi-register .cdi-band{display:none}}

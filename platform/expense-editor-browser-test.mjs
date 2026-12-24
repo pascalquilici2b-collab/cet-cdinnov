@@ -173,7 +173,7 @@ try {
   }
 
   const page = await openSession(users[0], 1440);
-  await page.locator('#financeRoot').getByRole('button', {name: 'Créer une note de frais', exact: true}).click();
+  await page.getByRole('button',{name:'Créer une note de frais',exact:true}).click();
   const editor = page.locator('[data-react-editor="expense"]');
   await editor.waitFor();
   const status = editor.getByRole('combobox', {name: 'Statut', exact: true});
