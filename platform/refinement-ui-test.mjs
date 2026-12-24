@@ -18,7 +18,8 @@ try{
  }
  const context=await browser.newContext({viewport:{width:1500,height:1050}});await context.route('**/*',r=>r.request().url().startsWith(p.base)||r.request().url().startsWith('data:')?r.continue():r.abort());
  const page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(p.base);
- await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();await page.getByRole('button',{name:'Nouvelle facture',exact:true}).click();await page.locator('.bill-document-number').waitFor();await ui.equal(()=>page.locator('.bill-document-number').textContent(),'Brouillon');const number='sans titre';
+ // Coming from an empty Devis list, its central button briefly reads "Nouvelle facture" too: use the heading one.
+ await page.getByRole('navigation',{name:'Documents commerciaux'}).getByRole('button',{name:'Factures',exact:true}).click();await page.getByRole('button',{name:'Nouvelle facture',exact:true}).first().click();await page.locator('.bill-document-number').waitFor();await ui.equal(()=>page.locator('.bill-document-number').textContent(),'Brouillon');const number='sans titre';
  await page.getByRole('button',{name:'Statut du document',exact:true}).click();await page.getByRole('menuitem',{name:'Finalisé',exact:true}).click();await page.locator('.bill-status-control [role=alert]').waitFor();await ui.match(()=>page.locator('.bill-status-control').innerText(),/Finalisation impossible/);
  for(const theme of ['light','dark']){
   await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await page.getByRole('button',{name:'Statut du document',exact:true}).click();await page.screenshot({path:dir+'/statut-'+theme+'.png',animations:'disabled'});await page.keyboard.press('Escape');
