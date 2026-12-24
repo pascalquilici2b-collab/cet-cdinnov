@@ -59,25 +59,25 @@
 .expense-table-wrap .finance-actions{justify-content:center;flex-wrap:nowrap;max-width:none}
 .expense-table-wrap .finance-actions .btn{flex:none}
 [data-theme=dark] :is(.expense-table-wrap,.finance-justif) .finance-danger{color:#ff8981!important}
-@container expenses (740px < width <= 1070px){
+@container expenses (800px < width <= 1070px){
   .expense-table-wrap :is(th,td){padding-inline:7px}
   .expense-table-wrap .finance-actions .btn{flex-direction:column;gap:4px;padding:6px 4px;min-width:60px}
 }
-@container expenses (740px < width <= 875px) or (width <= 490px){
+@container expenses (800px < width <= 875px) or (width <= 490px){
   .expense-table-wrap .finance-actions .btn{width:36px;min-width:0}
   .expense-table-wrap .finance-action-label{display:none}
 }
-@container expenses (max-width:740px){
+@container expenses (max-width:800px){
   .expense-table-wrap .finance-actions .btn{min-width:44px;min-height:44px}
   .expense-table-wrap .expense-status{justify-self:start}
 }
 @media screen and (min-width:601px){
-  @container expenses (max-width:740px){
+  @container expenses (max-width:800px){
     .expense-table-wrap :is(table,tbody){display:block}
     .expense-table-wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     .expense-table-wrap tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;margin:6px}
     .expense-table-wrap td{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:center;text-align:left;padding:8px 12px;border:0}
-    .expense-table-wrap td::before{content:attr(data-label);font-size:11px;color:var(--muted)}
+    .expense-table-wrap td::before{content:attr(data-label);font-size:12.5px;color:var(--muted)}
     .expense-table-wrap td:last-child{display:block;grid-column:1/-1}
     .expense-table-wrap td:last-child::before{display:none}
   }

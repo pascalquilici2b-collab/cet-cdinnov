@@ -7,8 +7,7 @@ body .content .agenda-shell .ag-key-pending{--trip-bg:repeating-linear-gradient(
 body .content .agenda-shell .agenda-trip{border:0;border-radius:7px;box-shadow:none;opacity:1;padding:4px 8px;background:var(--trip-bg);color:var(--trip-color)}
 body .content .agenda-shell .agenda-trip.continued{border-top-left-radius:0;border-bottom-left-radius:0}
 body .content .agenda-shell .agenda-trip.continues{border-top-right-radius:0;border-bottom-right-radius:0}
-body .content .agenda-shell .agenda-trip:hover{filter:brightness(1.08);outline:0}
-body .content .agenda-shell .agenda-trip.agenda-pending:hover{filter:brightness(.96)}
+body .content .agenda-shell .agenda-trip:hover{filter:brightness(.92);outline:0}
 body .content .agenda-shell .agenda-trip .agenda-avatar{border-color:transparent}
 body .content .agenda-shell .agenda-trip:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 :root[data-theme=dark] body .content .agenda-shell :is(.agenda-trip,.agenda-list-row,.agenda-side-trip,.ag-key){--trip-bg:#2f6fbd}
