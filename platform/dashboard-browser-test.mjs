@@ -45,6 +45,15 @@ try{
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(base);
  await page.getByRole('heading',{name:'Dernières factures',exact:true}).waitFor();
  await ui.equal(()=>page.locator('#pageTitle').innerText(),'Tableau de bord');
+ // Plain heading at every padding step: title only, aligned with the content; "Base mise à jour" would show from 1451px.
+ const initialSize=page.viewportSize();
+ for(const width of [1900,1600,1440,820]){
+  await page.setViewportSize({width,height:1000});
+  for(const id of ['#pageTitleIcon','#pageSub','#majPill'])await ui.equal(()=>page.locator(id).isVisible(),false,id+' '+width);
+  await ui.ok(()=>page.evaluate(()=>{const x=s=>document.querySelector(s).getBoundingClientRect(),start=innerWidth>880?'#pageTitle':'.menu-btn';return Math.abs(x(start).left-x('.cdi-dashboard').left)<1&&Math.abs(x('#syncPill').right-x('.cdi-dashboard').right)<1;}),'heading aligned with the content '+width);
+ }
+ await page.setViewportSize(initialSize);
+ await ui.equal(()=>page.locator('.cdi-dashboard time').count(),0);
  await ui.equal(()=>page.locator('.year-pick').isVisible(),false);await ui.equal(()=>page.locator('#topAction').isVisible(),false);
  await ui.equal(()=>page.locator('.db-person-row').count(),3);await ui.equal(()=>page.locator('.db-request').count(),1);
  await ui.equal(()=>page.locator('.db-person-row').nth(1).locator('.db-event.is-pending').count(),1);
@@ -98,7 +107,7 @@ try{
  await page.getByRole('button',{name:'Examiner',exact:true}).click();
  await page.getByRole('heading',{name:'Soldes et gestion des congés',exact:true}).waitFor();
  await page.evaluate(()=>setView('mouvements'));await page.getByRole('button',{name:'Synthèse CET',exact:true}).click();
- await ui.equal(()=>page.locator('#pageTitle').innerText(),'Synthèse CET');
+ await ui.equal(()=>page.locator('#pageTitle').innerText(),'Synthèse CET');await ui.equal(()=>page.locator('#pageTitleIcon svg').isVisible(),true);
  await page.getByRole('button',{name:'Retour aux mouvements CET',exact:false}).click();
  await page.evaluate(()=>setView('dashboard'));await page.getByRole('heading',{name:'Dernières factures',exact:true}).waitFor();
  // A failed refresh retains explicitly stale data, then supports retry.

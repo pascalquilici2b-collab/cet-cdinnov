@@ -24,7 +24,13 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
 #pageTitle{color:var(--ink);font-family:'Barlow Semi Condensed',var(--font-sans);font-size:clamp(22px,calc(18px + .75vw),29px);font-weight:600;letter-spacing:.005em;line-height:1.08;overflow-wrap:anywhere;text-wrap:balance}
 #pageTitle .cdi-beta{font-family:var(--font-sans);letter-spacing:0}
 #pageSub{color:var(--muted)}
-#pageSub:empty{display:none}
+#pageSub:empty,.portal-section-icon:empty{display:none}
+/* Sans pictogramme, le titre s’aligne sur le contenu. */
+.topbar-heading:has(>.portal-section-icon:empty){padding-inline-start:0}
+.topbar:has(.portal-section-icon:empty) :is(#majPill,.portal-top-actions){display:none}
+@media(min-width:881px) and (max-width:1799px){.main>.topbar:has(.portal-section-icon:empty){padding-inline:16px}}
+@media(min-width:881px) and (max-width:1450px){.main>.topbar:has(.portal-section-icon:empty){padding-inline:10px}}
+@media(min-width:601px) and (max-width:880px){.main>.topbar:has(.portal-section-icon:empty){padding-inline:12px}}
 .card,.stat,.cp-card,.content .mk-card,.modal{border-radius:var(--radius-field);box-shadow:none;border-color:var(--line)}
 .card-head,.modal-head{background:var(--surface)}
 .btn,.btn-sm,.icon-btn,.pg-btn,.menu-btn,.billing-nav{border-radius:var(--radius-button);box-shadow:none}

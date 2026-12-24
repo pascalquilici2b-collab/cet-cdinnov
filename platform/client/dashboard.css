@@ -39,19 +39,15 @@
 
 /* Aujourd'hui */
 .db-day{display:grid;grid-template-columns:minmax(250px,290px) minmax(0,1fr);gap:36px;align-items:start}
-.db-today{min-width:0;padding-top:4px}
-.db-live-date{display:flex;align-items:center;gap:14px;padding-bottom:24px}
-.db-calendar-tile>strong{display:block;font:600 76px/.86 Poppins,var(--font-sans);letter-spacing:-.06em;margin-left:-.04em}
-.db-date-copy{display:grid;color:var(--muted);font-size:14px;line-height:1.4}
-.db-date-copy>strong{color:var(--ink);font-size:20px;font-weight:600;letter-spacing:-.02em;line-height:1.25}
-.db-date-copy>strong::first-letter{text-transform:uppercase}
-.db-live-clock{font-variant-numeric:tabular-nums}
+.db-today{min-width:0;padding-top:22px}
+.db-today-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px}
+.cdi-dashboard .db-today-head h2{font-size:20px}
 .db-today-group{padding:18px 0 20px;border-top:1px solid var(--line)}
-.db-today-group h2{display:flex;align-items:center;gap:9px;font-size:15px!important}
-.db-today-group h2 b{margin-left:auto;font-size:20px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.cdi-dashboard .db-today-group h3{display:flex;align-items:center;gap:9px;margin:0;font-size:15px;font-weight:600;line-height:1.3;letter-spacing:-.02em;color:var(--ink)}
+.db-today-group h3 b{margin-left:auto;font-size:20px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
 .db-glyph{flex:none}
-.is-leave>h2>.db-glyph{color:var(--leave)}.is-trip>h2>.db-glyph{color:var(--trip)}.is-pending>h2>.db-glyph{color:var(--pending)}
-[data-theme=dark] .is-leave>h2>.db-glyph{color:#6fcb9f}[data-theme=dark] .is-trip>h2>.db-glyph{color:#7db6f2}
+.is-leave>h3>.db-glyph{color:var(--leave)}.is-trip>h3>.db-glyph{color:var(--trip)}.is-pending>h3>.db-glyph{color:var(--pending)}
+[data-theme=dark] .is-leave>h3>.db-glyph{color:#6fcb9f}[data-theme=dark] .is-trip>h3>.db-glyph{color:#7db6f2}
 .cdi-dashboard .db-today-group .db-quiet{margin:6px 0 0 29px}
 .cdi-dashboard .db-today-group>.db-link{margin:4px 0 0 29px}
 .cdi-dashboard .db-today-group ul{margin-top:12px;display:grid;gap:4px}
@@ -62,7 +58,6 @@
 .db-request{display:flex;align-items:flex-start;gap:11px;padding:7px 0}
 .cdi-dashboard .db-request .db-button{align-self:center}
 .cdi-dashboard .db-today-group>.db-more{margin-left:45px}
-.cdi-dashboard .db-update{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
 .db-is-refreshing{animation:db-spin 1s linear infinite}
 @keyframes db-spin{to{transform:rotate(360deg)}}
 
@@ -125,9 +120,8 @@
 
 @container (max-width:980px){
   .db-day{grid-template-columns:minmax(0,1fr);gap:24px}
-  .db-today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px}
-  .db-live-date{grid-column:1/-1}
-  .cdi-dashboard .db-update{grid-column:1/-1;justify-content:flex-start}
+  .db-today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px;padding-top:0}
+  .db-today-head{grid-column:1/-1}
   .db-finance-grid{margin-top:24px}
   .db-request{flex-wrap:wrap}
   .db-request>span:nth-child(2){flex:1 0 calc(100% - 45px)}
@@ -147,10 +141,8 @@
   .db-request{flex-wrap:nowrap}
   .db-request>span:nth-child(2){flex:1}
   .cdi-dashboard .db-request .db-button{margin-left:0}
-  .db-live-date{padding-bottom:20px}
-  .db-calendar-tile>strong{font-size:64px}
+  .db-today-head{padding-bottom:6px}
   .db-today-group{padding:14px 0 16px}
-  .cdi-dashboard .db-update{justify-content:space-between}
   .cdi-dashboard :is(.db-button,.db-link,.db-segmented button){min-height:44px}
   .cdi-dashboard .db-icon-button{width:44px;height:44px}
   .cdi-dashboard .db-error button{min-height:44px}
@@ -173,4 +165,4 @@
 }
 @media(prefers-reduced-motion:reduce){.cdi-dashboard *{animation:none!important;transition:none!important}}
 @media(forced-colors:active){:is(.db-key,.db-event,.db-mobile-event){border:1px solid!important}.db-event.is-pending{border-style:dashed!important}}
-@media print{.db-week-controls,.db-update .db-link{display:none!important}}
+@media print{.db-week-controls,.db-today-head .db-link{display:none!important}}

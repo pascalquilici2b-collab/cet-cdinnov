@@ -16,17 +16,6 @@ const range=(start:string,end:string)=>start===end?date(start):`${date(start)} �
 const euro=(amount:number)=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:2}).format(amount);
 const initials=(name:string)=>name.split(/\s+/).filter(Boolean).slice(0,2).map(n=>n[0]).join('');
 
-function LiveDate(){
- const [now,setNow]=useState(()=>new Date());
- useEffect(()=>{const tick=()=>setNow(new Date()),timer=setInterval(tick,1000);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);};},[]);
- const part=(options:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',...options}).format(now);
- const clock=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}).formatToParts(now);
- const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
- return <time className="db-live-date" dateTime={now.toISOString()} aria-label={part({dateStyle:'full',timeStyle:'short'})}>
-  <span className="db-calendar-tile" aria-hidden="true"><strong key={day}>{part({day:'numeric'})}</strong></span>
-  <span className="db-date-copy" aria-hidden="true"><strong>{part({weekday:'long'})}</strong><span>{part({month:'long',year:'numeric'})}</span><span className="db-live-clock">{clock.find(p=>p.type==='hour')?.value}:{clock.find(p=>p.type==='minute')?.value}</span></span>
- </time>;
-}
 function Avatar({member,portrait}:{member:Member;portrait?:Props['portrait']}){
   const source=portrait?.(member)||'';
   const [failed,setFailed]=useState('');
@@ -97,7 +86,7 @@ function Dashboard({load,open,portrait}:Props){
   const member=(id:string,name='Collaborateur'):Member=>data?.members.find(m=>m.id===id)||source?.members.find(m=>m.id===id)||{id,name,email:''};
 
   function away(kind:'leave'|'trip',title:string,count:number,people:{memberId:string;details:string[]}[]){return <section className={'db-today-group is-'+kind} aria-labelledby={'db-'+kind+'-title'}>
-    <h2 id={'db-'+kind+'-title'}><DashboardGlyph name={kind}/>{title}<b>{count}</b></h2>
+    <h3 id={'db-'+kind+'-title'}><DashboardGlyph name={kind}/>{title}<b>{count}</b></h3>
     {!count?<p className="db-quiet">Personne aujourd’hui</p>
       // Never list names that disagree with the server count.
       :people.length!==count?<button className="db-link" disabled={opening} onClick={()=>navigate({kind:'agenda',date:today})}>Voir dans l’agenda</button>
@@ -119,18 +108,17 @@ function Dashboard({load,open,portrait}:Props){
     {error&&<div className="db-error" role="alert"><strong>Actualisation indisponible.</strong> {error} {data&&'Les informations ci-dessous proviennent de la dernière lecture.'}<button onClick={retry}>Réessayer</button></div>}
     {actionError&&<div className="db-error" role="alert">{actionError}</div>}
     <div className="db-day">
-      <aside className="db-today" aria-label="Aujourd’hui">
-        <LiveDate/>
+      <aside className="db-today" aria-labelledby="db-today-title">
+        <header className="db-today-head"><h2 id="db-today-title">Aujourd’hui</h2><button ref={refreshButton} className="db-link" aria-disabled={busy} onClick={()=>{if(!busy)refresh(r=>r+1);}}><RefreshCw size={14} aria-hidden="true" className={busy?'db-is-refreshing':''}/>{busy?'Actualisation…':'Actualiser'}</button></header>
         {data&&<>
           {away('leave','En congé',data.counts.leaveToday,onLeave)}
           {away('trip','En déplacement',data.counts.travelToday,travelling)}
           <section className="db-today-group is-pending" aria-labelledby="db-pending-title">
-            <h2 id="db-pending-title"><DashboardGlyph name="pending"/>{data.admin?'Congés à examiner':'Congés en attente'}<b>{data.counts.pending}</b></h2>
+            <h3 id="db-pending-title"><DashboardGlyph name="pending"/>{data.admin?'Congés à examiner':'Congés en attente'}<b>{data.counts.pending}</b></h3>
             {data.pending.length?<ShortList>{data.pending.map((item,index)=>{const person=member(item.memberId,item.name),name=person.name;return <li className="db-request" key={item.id}><Avatar member={person} portrait={portrait}/><span><strong>{name}</strong><small>{range(item.start,item.end)}{halfDay(item)&&' '+halfDay(item)}</small><small>{item.type}, {item.days.toLocaleString('fr-FR')}{'\u00a0'}j</small></span><button className="db-button" aria-describedby={'db-request-'+index} disabled={opening} onClick={()=>navigate({kind:'pending',id:item.id,date:item.start,memberId:item.memberId})}>{data.admin?'Examiner':'Consulter'}</button><span id={'db-request-'+index} hidden>{name}, {item.type}, {range(item.start,item.end)}</span></li>;})}</ShortList>
               :<p className="db-quiet">Aucune demande en attente</p>}
           </section>
         </>}
-        <p className="db-update">{data&&<span>Mis à jour à {date(data.generatedAt,{hour:'2-digit',minute:'2-digit'})}</span>}<button ref={refreshButton} className="db-link" aria-disabled={busy} onClick={()=>{if(!busy)refresh(r=>r+1);}}><RefreshCw size={14} aria-hidden="true" className={busy?'db-is-refreshing':''}/>{busy?'Actualisation…':'Actualiser'}</button></p>
       </aside>
       {data&&<section className="db-panel db-team" aria-labelledby="db-team-title">
         <header className="db-panel-head"><div><h2 id="db-team-title">Planning de l’équipe</h2><p>{weekLabel(data.weekStart,add(data.weekStart,6))}</p></div>

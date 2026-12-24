@@ -779,7 +779,7 @@ html:is([data-theme=dark],.dark) .cdi-session-error { color:#ff9d95; }
       <div class="topbar-heading">
         <span class="portal-section-icon" id="pageTitleIcon" aria-hidden="true"></span>
         <h1 id="pageTitle">Tableau de bord</h1>
-        <div class="sub" id="pageSub">Activité de l’équipe, congés et derniers documents</div>
+        <div class="sub" id="pageSub"></div>
       </div>
       <span id="billingAttention" class="no-print"></span>
       <div class="grow"></div>
@@ -1148,7 +1148,7 @@ const VIEW_META = {
   marches:{title:'Logiciel de facturation',icon:'file',beta:true,sub:'Marchés et contrats · prix, plafonds et périodes',action:null},
   agenda:{title:'Agenda',icon:'calendar',sub:'Déplacements et congés de l’équipe',action:'Nouveau déplacement',actFn:()=>openAgendaTrip()},
   budgetsprojets:{title:'Outil budgets',icon:'chart',beta:true,sub:'',action:null},
-  dashboard:{title:'Tableau de bord',icon:'home',sub:'Activité de l’équipe, congés et derniers documents',action:null},
+  dashboard:{title:'Tableau de bord',sub:'',action:null},
   cet:{title:'Synthèse CET',icon:'clock',sub:'Soldes et suivi du Compte Épargne-Temps',action:'Nouveau mouvement',actFn:()=>openMouvement()},
   mouvements:{title:'Mouvements CET',icon:'movements',sub:'Historique des alimentations et utilisations',action:'Nouveau mouvement',actFn:()=>openMouvement()},
   salaries:{title:'Salariés',icon:'team',sub:'Bénéficiaires du dispositif CET',action:'Nouveau salarié',actFn:()=>openSalarie()},
@@ -1170,7 +1170,7 @@ function renderPortalHeading(view){
     title.append(' ',badge);
   }
   $('#pageSub').textContent=meta.sub;
-  $('#pageTitleIcon').innerHTML=ic(meta.icon);
+  $('#pageTitleIcon').innerHTML=meta.icon?ic(meta.icon):'';
   title.dataset.section=view;
 }
 

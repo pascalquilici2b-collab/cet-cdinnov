@@ -74,7 +74,7 @@ const platform=`release certifications certifications-mails identity portal port
  rh-lifecycle-ui rh-payment-ui rh-payroll-flow-ui rh-pdf-preview rh-stamping-ui
  stamping-categories-ui stamping-import-recovery-ui stamping-lots-ui stamping-zip-icons-ui
  account-access-ui agenda-browser applications-browser client-mission-branding dashboard-browser
- dashboard-date-ui dashboard-today-ui evolutions-20261026-ui evolutions-quote-ui expense-editor-browser finance-browser
+ dashboard-today-ui evolutions-20261026-ui evolutions-quote-ui expense-editor-browser finance-browser
  interface-browser markets-browser markets-import-ui modules-markets projects-description refinement-ui
  sheets-branding stamping-payment-ui stamping-pieces-ui
  billing-availability-browser billing-bpu-ui billing-browser billing-company-browser
