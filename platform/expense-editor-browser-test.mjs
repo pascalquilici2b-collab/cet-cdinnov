@@ -376,6 +376,20 @@ try {
   console.log('OK Desktop mileage: ordered intermediate stops, routing distance doubled for a round trip, matching Google Maps loop and PDF');
 
   await checkActions(page, saved.numero, true);
+  // Removing a payslip also removes its file from the server, once confirmed.
+  const payslip = await page.evaluate(async () => {
+    const url = await uploadFileToR2(new File(['%PDF-fictif'], 'bulletin.pdf', {type: 'application/pdf'}), 'paie-fictive');
+    const person = state.salaries[0]; Object.assign(person, {payslip: url, payslipName: 'bulletin.pdf', coutJour: 210});
+    save(); if (!await cloudPush()) throw new Error('Enregistrement refusé'); setView('salaries');
+    return {url, nom: person.nom, matricule: person.matricule};
+  });
+  const storedPayslip = () => page.evaluate(async url => (await fetch(url, {headers: {'X-CDInnov-Request': '1'}})).status, payslip.url);
+  await ui.equal(storedPayslip, 200);
+  await page.getByRole('button', {name: 'Retirer la fiche de paie de ' + payslip.nom, exact: true}).click();
+  await page.locator('#overlay').getByRole('button', {name: 'Confirmer', exact: true}).click();
+  await ui.equal(storedPayslip, 404);
+  await ui.equal(()=>page.evaluate(mat => salByMat(mat).payslip === undefined && salByMat(mat).coutJour === null, payslip.matricule),true);
+  console.log('OK Payslip removal deletes the stored file once confirmed');
   const mobile = await openSession(users[1], 390);
   await checkActions(mobile, saved.numero, false);
   const mobileEditor = mobile.locator('[data-react-editor="expense"]');
@@ -462,6 +476,20 @@ try {
   await syncPill.waitFor({state: 'hidden'});
   await ui.equal(async()=>(await mobileSynced).status(),200);
   await mobileEditor.waitFor({state: 'detached'});
+  // A session that expires during a save says so, then the same account's edits are sent once it is back.
+  const expireSave = route => route.request().method() === 'PATCH' ? route.fulfill({status: 401, json: {error: 'Connexion requise.'}}) : route.fallback();
+  await mobile.route('**/api/v1/portal', expireSave);
+  await mobile.evaluate(number => {notesFrais().find(n => n.numero === number).frequence = 'Reprise après expiration'; save();}, saved.numero);
+  await mobile.locator('#cdi-session-dialog').waitFor();
+  await ui.match(()=>syncPill.textContent(),/Non enregistré · reconnectez-vous/);
+  await mobile.unroute('**/api/v1/portal', expireSave);
+  const resumed = mobile.waitForResponse(response => response.url().endsWith('/api/v1/portal') && response.request().method() === 'PATCH');
+  await mobile.getByRole('button', {name: 'Se reconnecter', exact: true}).click();
+  await mobile.locator('#cdi-session-password').fill(test.password);
+  await mobile.locator('#cdi-session-password').press('Enter');
+  assert.equal((await resumed).status(), 200);
+  await syncPill.waitFor({state: 'hidden'});
+  await ui.equal(()=>mobile.evaluate(() => JSON.stringify(state) === portalClean),true);
   await mobile.reload();
   await mobile.locator('body.authed').waitFor();
   await mobile.getByRole('button', {name: 'Menu', exact: true}).click();
@@ -499,6 +527,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(apiErrors, []);
   console.log('OK Mobile consultant: personal portrait, persisted projects, unchanged edit, archived project from a historical note');
+  console.log('OK Failed and expired saves are announced on a phone, then sent');
   console.log('OK Mobile mileage: imported route and entered total after reload and in PDF, with legacy itineraries readable');
 
   assert.deepEqual(notifications, []);

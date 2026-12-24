@@ -8,14 +8,20 @@ function portalForgetUser(){
   dashboardForget();financeForget();billingForget();stampingForget();rhForget();missionLettersForget();certificationsForget();personnelForget();closeModal();nfDraft=null;marchesForget();agendaForget();budgetsForget();facturxForgetAuth();
   AUTH_USER=null;movAccess=null;salariesUnlocked=false;portalClear();document.body.classList.remove('authed');renderUserChip();
 }
+function portalUnsaved(){return !!portalClean&&JSON.stringify(state)!==portalClean;}
 window.CDISession.configure({
   onExpired(session){
     if(!AUTH_USER||session.email!==AUTH_USER||portalLogoutPending)return;
     portalSuspendedUser=AUTH_USER;portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);budgetsTransport.suspend();
+    if(portalUnsaved())setSync('err','Non enregistré · reconnectez-vous');
   },
   reconnect:portalReconnect,
   onAccountChange(next){if(AUTH_USER&&AUTH_USER!==next.email){portalForgetUser();portalSuspendedUser=null;}},
-  onRestored(next){budgetsSession=next;if(!AUTH_USER&&!portalLogoutPending)bootAuth();},
+  onRestored(next){
+    budgetsSession=next;if(!AUTH_USER&&!portalLogoutPending)bootAuth();
+    // The same account is back with the edits it could not send: resume saving.
+    else if(AUTH_USER===next.email&&portalUnsaved())cloudSave();
+  },
   onLogout(){
     portalSuspendedUser=null;
     // A cold reconnect may still be waiting for the login response when
