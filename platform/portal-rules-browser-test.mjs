@@ -46,6 +46,9 @@ try{
  await opener.click();await page.fill('#mQte','2');answers.push(false);await page.keyboard.press('Escape');
  assert.match(seen.at(-1),/perdre la saisie/);assert.equal(await page.inputValue('#mQte'),'2');
  await page.keyboard.press('Escape');await ui.equal(()=>page.locator('#mQte').count(),0);
+ await page.evaluate(()=>{setView('agenda');agendaOpenEditor('trip',{start:'2026-12-28',end:'2026-12-28',participants:[]});});await page.locator('#agendaForm').waitFor();
+ await page.locator('#agendaForm input').first().focus();for(let i=0;i<2;i++)await page.keyboard.press('Escape');
+ await ui.equal(()=>page.locator('#agendaForm').count(),0);
  console.log('OK Unsaved input is never discarded silently');
 
  // Identifiers follow the server's rule before anything is sent; an empty ceiling is kept.

@@ -1720,7 +1720,7 @@ function saveConge(){
   const req='dem'+uid();   // identifiant de la demande : toutes les demi-journées posées ensemble forment une seule période
   for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6) continue;
     const ds=ymd(d); congePeriodeHalves(ds,d1,d2,h1,h2).forEach(hf=>{ if(!congeAt(mat,ds,hf)){ conges().push({id:uid(),matricule:mat,date:ds,half:hf,type,statut,req}); added++; } }); }
-  save(); closeModal(); toast(added? `${added/2} jour(s) ajouté(s)` : congePeriodeJours(d1,d2,h1,h2)?'Des congés sont déjà posés sur ces dates':'Aucun jour ouvré dans la période');
+  save(); closeModal(); toast(added? `${nbJours(added/2)} jour(s) ajouté(s)` : congePeriodeJours(d1,d2,h1,h2)?'Des congés sont déjà posés sur ces dates':'Aucun jour ouvré dans la période');
   if(statut!=='Validé' && added) scheduleCongesNotify(mat);
   congesSal=mat; congesMonth=a.getMonth(); currentYear=a.getFullYear(); if(currentView==='agenda')agendaState.month=new Date(a.getFullYear(),a.getMonth(),1); render();
 }
@@ -3983,7 +3983,8 @@ function agendaBindCatalog(field,initial){
   root.addEventListener('focusout',()=>setTimeout(()=>{if(!root.contains(document.activeElement))close();},0));
   toggle.onmousedown=e=>e.preventDefault();toggle.onclick=()=>{if(list.hidden){input.focus();show(true);}else close();};
   input.onkeydown=e=>{
-    if(e.key==='Escape'){e.stopPropagation();close();return;}
+    // Escape first closes an open list, then the form itself.
+    if(e.key==='Escape'){if(!list.hidden)e.stopPropagation();close();return;}
     if(['ArrowDown','ArrowUp'].includes(e.key)){
       e.preventDefault();if(list.hidden)show(true);const options=[...list.querySelectorAll('[role=option]:not(:disabled)')];if(!options.length)return;
       active=active<0?(e.key==='ArrowDown'?0:options.length-1):(active+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;

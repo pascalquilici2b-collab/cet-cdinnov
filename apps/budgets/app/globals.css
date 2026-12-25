@@ -97,7 +97,7 @@ h1,h2,h3 { color:var(--ink); letter-spacing:-.025em; }
  .project-card>.project-dates { justify-self:start; margin-top:6px; }
  .project-card-footer { text-align:left; margin-top:6px; }
 }
-.project-empty { padding:65px 20px; text-align:center; border:1px dashed var(--line); border-radius:17px; background:#ffffff70; }
+.project-empty { padding:65px 20px; text-align:center; border:1px dashed var(--line); border-radius:17px; background:var(--card); }
 .project-empty>svg { margin:0 auto 15px; width:32px; height:32px; color:var(--primary); }
 .project-empty h2 { font-size:23px; margin-bottom:8px; }
 .project-empty p { color:var(--muted-foreground); }
