@@ -58,6 +58,17 @@ try{
  assert.equal(book.SheetNames.length,4);assert.ok(book.SheetNames.some(n=>/Rattachement/.test(n)));
  assert.ok(book.SheetNames.some(n=>JSON.stringify(XLSX.utils.sheet_to_json(book.Sheets[n],{header:1})).includes('Accompagnement de test')));
  await audit(page,budget,'budgets-export',390);await frame.getByRole('button',{name:'Fermer',exact:true}).click();
+ // Settings: each button saves its own section and leaves the input of the others in place.
+ await page.setViewportSize({width:1920,height:1000});await frame.locator('[role=tab]').filter({hasText:'Paramètres'}).click();
+ const stored=key=>page.evaluate(k=>window.workspace.projects.find(p=>p.id==='p0')[k],key),questions=[];let accept=false;
+ page.on('dialog',d=>{questions.push(d.message());return accept?d.accept():d.dismiss();});
+ await frame.locator('input[name=advanceRate]').fill('40');await frame.locator('input[name=hrRate]').fill('-500');
+ const saveRules=frame.getByRole('button',{name:'Enregistrer les modes et taux'});await saveRules.click();assert.equal((await stored('rules')).hrRate,0);
+ await frame.locator('input[name=hrRate]').fill('20');await saveRules.click();await ui.equal(async()=>(await stored('rules')).hrRate,20);
+ assert.equal(await frame.locator('input[name=advanceRate]').inputValue(),'40');
+ const first=frame.locator('[role=tab]').first();await first.click();assert.equal(questions.length,1);assert.equal(await frame.locator('input[name=advanceRate]').inputValue(),'40');
+ await frame.getByRole('button',{name:'Enregistrer l’hypothèse'}).click();await ui.equal(async()=>(await stored('advance')).rate,40);
+ await first.click();await ui.equal(()=>first.getAttribute('aria-selected'),'true');assert.equal(questions.length,1);
  await page.goto(base+'/feuilles/');await page.locator('.cloud-login input[type=email]').waitFor();for(const width of [1920,390,320])await audit(page,page,'smartsheet-connexion',width);
  await page.evaluate(()=>localStorage.setItem('cet_auth_session',JSON.stringify({email:'qa@example.invalid',t:Date.now(),budgets:{email:'qa@example.invalid',sessionId:'local-fixture-only',expiresAt:Date.now()+3600000}})));
  await page.reload();await page.locator('.home-hero').waitFor();for(const width of [2560,1920,1024,768,390,320])await audit(page,page,'smartsheet-accueil',width);
