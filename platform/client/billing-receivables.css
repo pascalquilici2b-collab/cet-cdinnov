@@ -13,7 +13,7 @@
 [data-theme=dark] .bill-app [data-status=paid],[data-theme=dark] .bill-app [data-status=overpaid],[data-theme=dark] .bill-state-menu [data-status=paid]{--state-ink:#8cddaa;--state-bg:#203c2c;--state-line:#39634a}
 .bill-app :is(.bill-status-trigger,.bill-document-state,.bill-badge,.bill-payment-state)[data-status]{display:inline-flex;align-items:center;gap:7px;background:var(--state-bg,var(--bill-raised))!important;color:var(--state-ink,var(--bill-muted))!important;border:1px solid var(--state-line,var(--bill-line))!important;border-radius:9px;font-weight:550;line-height:1.35;max-width:100%}
 .bill-app .bill-document-state{padding:6px 10px;font-size:12px;white-space:normal}
-.bill-app .bill-payment-state{padding:5px 8px;font-size:11px;text-align:left}
+.bill-app .bill-payment-state{padding:5px 8px;font-size:12px;text-align:left}
 .bill-app :is(.bill-status-trigger,.bill-document-state,.bill-badge,.bill-payment-state) svg{flex:none;color:inherit!important}
 .bill-state-menu [role=menuitem][data-status]{color:var(--state-ink)!important}
 .bill-state-menu [role=menuitem][data-status] svg{color:inherit!important}

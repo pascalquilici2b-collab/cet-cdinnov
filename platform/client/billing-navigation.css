@@ -49,7 +49,7 @@
   overflow-wrap:anywhere;
 }
 .billing-navigation button svg {flex:none}
-.billing-navigation button small {margin-inline-start:5px;font:inherit;font-size:.85em;font-variant-numeric:tabular-nums}
+.billing-navigation button small {margin-inline-start:5px;font:inherit;font-size:12px;font-variant-numeric:tabular-nums}
 .billing-navigation button:hover:not(:disabled) {background:var(--nav-hover);color:var(--nav-accent)}
 .billing-navigation button[aria-current=page]:not(:disabled),
 .billing-navigation button[aria-current=page]:disabled {background:var(--nav-selected);color:var(--nav-accent)}

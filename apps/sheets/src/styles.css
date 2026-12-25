@@ -339,7 +339,7 @@
 .sv-row-number {
   width: 44px;
   text-align: center !important;
-  font-size: 11px !important;
+  font-size: 12px !important;
   color: var(--cdi-text-muted) !important;
   background: var(--surface);
   position: sticky;
@@ -533,14 +533,14 @@
   white-space: nowrap;
   padding: 3px 9px;
   border-radius: 10px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .sv-status-new {
   background: var(--paper-tint);
-  color: var(--cdi-text-muted);
+  color: #55585f;
 }
 .sv-status-active {
   background: var(--paper-tint);
@@ -552,7 +552,7 @@
 }
 .sv-status-waiting {
   background: var(--paper-tint);
-  color: #966a16;
+  color: #7d560c;
 }
 .sv-progress {
   display: block;
@@ -572,7 +572,7 @@
 }
 .sv-progress span {
   position: relative;
-  font-size: 11px;
+  font-size: 12px;
   display: block;
   text-align: center;
   line-height: 17px;
@@ -609,7 +609,7 @@
   border-top: 1px solid var(--line);
   background: var(--surface);
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 .sv-save-dot {
@@ -664,7 +664,7 @@
   background: var(--surface);
   border-top: 1px solid var(--line);
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   padding: 8px 16px;
   flex-shrink: 0;
 }
@@ -725,7 +725,7 @@
 .sv-days span {
   border-right: 1px solid var(--line);
   text-align: center;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   padding-top: 5px;
 }
@@ -862,10 +862,22 @@
   font-weight: 600;
 }
 .sv-lane h3 > span:last-child {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--cdi-text-muted);
   margin-left: 3px;
+}
+[data-theme=dark] .sv-status-new {
+  color: #c7c7cc;
+}
+[data-theme=dark] .sv-status-active {
+  color: #c3b5f5;
+}
+[data-theme=dark] .sv-status-done {
+  color: #8fd6b4;
+}
+[data-theme=dark] .sv-status-waiting {
+  color: #f0c878;
 }
 .sv-status-dot {
   height: 7px;
@@ -917,7 +929,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-bottom: 11px;
 }
@@ -936,7 +948,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-bottom: 12px;
 }
@@ -953,7 +965,7 @@
   border-radius: 3px;
 }
 .sv-card select {
-  font-size: 10px;
+  font-size: 12px;
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 4px 6px;
@@ -1112,7 +1124,7 @@
   margin: 2px 0;
 }
 .sv-sidepanel header small {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   letter-spacing: 1px;
 }
@@ -1129,7 +1141,7 @@
 }
 .sv-detail-field > label {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-bottom: 5px;
 }
@@ -1157,7 +1169,7 @@
   padding-top: 20px;
 }
 .sv-comments h4 > span {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-left: auto;
 }
@@ -1170,10 +1182,10 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .sv-comment time {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .sv-comment p {
@@ -1195,7 +1207,7 @@
   line-height: 1.5;
 }
 .sv-comments form button {
-  font-size: 11px;
+  font-size: 12px;
   padding: 7px 10px;
   margin-top: 8px;
 }
@@ -1213,7 +1225,7 @@
 }
 .sv-summary > div > span {
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .sv-summary strong {
   font-size: 24px;
@@ -1221,7 +1233,7 @@
   color: var(--ink);
 }
 .sv-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   line-height: 1.6;
 }
@@ -1317,7 +1329,7 @@
 }
 .sv-small {
   padding: 6px 10px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .sv-error {
   color: #b64151 !important;
@@ -1329,7 +1341,7 @@
   border-radius: 5px;
 }
 .sv-formula-help p {
-  font-size: 11px;
+  font-size: 12px;
   margin: 0 0 8px;
 }
 .sv-formula-help p:last-child {
@@ -1337,7 +1349,7 @@
 }
 .sv-formula-help code {
   color: #4e68a0;
-  font-size: 11px;
+  font-size: 12px;
 }
 .sv-column-delete {
   margin-right: auto !important;
@@ -1373,7 +1385,7 @@
   }
   .sv-footer {
     gap: 12px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .sv-footer > span:nth-last-child(2) {
     max-width: 200px;
@@ -1393,7 +1405,7 @@
     display: none;
   }
   .sv-add-row {
-    font-size: 11px !important;
+    font-size: 12px !important;
     padding: 6px;
   }
   .sv-query-bar {
@@ -1432,7 +1444,7 @@
     font-size: 14px;
   }
   .sv-view-subbar select {
-    font-size: 11px;
+    font-size: 12px;
   }
   .sv-lane {
     min-width: 245px;
@@ -1565,7 +1577,7 @@
   min-width: 5px;
 }
 .sv-view-new {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
   background: var(--paper-tint);
   color: #496bb5;
@@ -1681,7 +1693,7 @@
 .sv-grid-cell-display .sv-status {
   padding: 2px 8px;
   line-height: 16px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .sv-grid-cell-display .sv-cell-dropdown {
   margin-left: auto;
@@ -1812,7 +1824,7 @@
 }
 .sv-menu-caption {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--cdi-text-muted);
@@ -1946,7 +1958,7 @@
   box-shadow: none;
   z-index: 30;
   border-radius: 3px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: normal;
   font-weight: 400;
@@ -2099,7 +2111,7 @@
   color: var(--cdi-text-muted);
 }
 .bv-no-folders {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   padding: 4px 20px 7px 73px;
   line-height: 18px;
@@ -2117,7 +2129,7 @@
   align-items: center;
   gap: 6px;
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   padding: 4px 0;
 }
 .bv-sidebar-footer .bv-active-shortcut {
@@ -2151,7 +2163,7 @@
   text-overflow: ellipsis;
 }
 .bv-root .bv-parent-link {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -2207,7 +2219,7 @@
   background: transparent;
   border: 0;
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   min-width: 0;
 }
 .bv-search input::placeholder {
@@ -2302,7 +2314,7 @@
   height: 29px;
   padding: 0;
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
 }
 .bv-table th > button > svg {
   color: var(--cdi-text-muted);
@@ -2406,7 +2418,7 @@
 .bv-type-cell,
 .bv-owner-cell,
 .bv-date-cell {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .bv-root .bv-more-cell {
@@ -2457,7 +2469,7 @@
   gap: 20px;
   padding: 0 18px;
   color: var(--cdi-text-muted);
-  font-size: 10px;
+  font-size: 12px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -2509,7 +2521,7 @@
     font-size: 20px;
   }
   .bv-tree-line {
-    font-size: 11px;
+    font-size: 12px;
   }
   .bv-workspace-line {
     padding-left: 21px;
@@ -2572,7 +2584,7 @@
   }
   .bv-root .bv-tool {
     padding: 0 6px;
-    font-size: 11px;
+    font-size: 12px;
     gap: 4px;
   }
   .bv-search {
@@ -2582,7 +2594,7 @@
   }
   .bv-search input {
     width: 63px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .bv-footer {
     padding-left: 10px;
@@ -5290,7 +5302,7 @@
   color: #174bb1;
 }
 .cloud-eyebrow {
-  font-size: 11px !important;
+  font-size: 12px !important;
   font-weight: 700;
   letter-spacing: 1.4px;
   margin-top: 24px !important;
@@ -5338,7 +5350,7 @@
   gap: 6px;
   justify-content: center;
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .cloud-login-error {
   font-size: 13px;
@@ -5551,7 +5563,7 @@ h4 {
   justify-content: center;
   gap: 5px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: 12px;
   width: 74px;
   min-height: 53px;
   border-radius: 7px;
@@ -5764,7 +5776,7 @@ h4 {
 .empty-folder {
   color: var(--cdi-text-muted);
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   padding: 6px 0 7px 48px;
 }
 .sidebar-all {
@@ -5840,7 +5852,7 @@ h4 {
   color: var(--cdi-text-muted);
 }
 .save-state > span {
-  font-size: 10px;
+  font-size: 12px;
   max-width: 130px;
   line-height: 14px;
 }
@@ -5860,7 +5872,7 @@ h4 {
   align-items: center;
   gap: 6px;
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .local-badge > span {
@@ -5989,7 +6001,7 @@ h4 {
   color: var(--cdi-text-muted);
 }
 .home-search kbd {
-  font-size: 10px;
+  font-size: 12px;
   border: 0;
   background: transparent;
   color: var(--cdi-text-muted);
@@ -6017,7 +6029,7 @@ h4 {
 }
 .home-note {
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
 }
 .home-panel {
@@ -6102,7 +6114,7 @@ h4 {
   gap: 6px;
   align-items: center;
   color: var(--cdi-text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   margin: 10px 0 0 2px;
   overflow: hidden;
   white-space: nowrap;
@@ -6213,7 +6225,7 @@ h4 {
   max-width: 100%;
 }
 .workspace-card > small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   padding: 0 12px;
 }
@@ -6268,7 +6280,7 @@ h4 {
   margin: 0 auto;
   padding: 0 2px 22px;
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .home-footer > span {
   display: flex;
@@ -6294,7 +6306,7 @@ h4 {
 }
 .eyebrow {
   letter-spacing: 1.4px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-bottom: 10px;
 }
@@ -6337,7 +6349,7 @@ h4 {
   text-overflow: ellipsis;
 }
 .browse-workspaces small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .ws-square {
@@ -6392,7 +6404,7 @@ h4 {
   padding: 12px 17px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
-  font-size: 11px;
+  font-size: 12px;
 }
 .file-table td {
   padding: 12px 17px;
@@ -6563,7 +6575,7 @@ h4 {
   font-size: 13px;
 }
 .create-types > button small {
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 15px;
 }
 .create-types > button.selected {
@@ -6595,7 +6607,7 @@ h4 {
 }
 kbd {
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   background: var(--paper-tint);
   border: 1px solid var(--line);
@@ -6604,7 +6616,7 @@ kbd {
   white-space: nowrap;
 }
 .small {
-  font-size: 11px;
+  font-size: 12px;
 }
 .muted {
   color: var(--cdi-text-muted);
@@ -6644,7 +6656,7 @@ kbd {
 }
 .search-results small {
   color: var(--cdi-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .search-results > button > svg {
   color: var(--cdi-text-muted);
@@ -6664,7 +6676,7 @@ kbd {
   margin-bottom: 5px;
 }
 .activity-list small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .help-lead {
@@ -6712,7 +6724,7 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 15px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .keyboard-list > span {
@@ -6757,7 +6769,7 @@ kbd {
   font-size: 20px;
 }
 .profile-banner p {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-top: 5px;
 }
@@ -6789,7 +6801,7 @@ kbd {
   font-size: 12px;
 }
 .settings-options small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .toast {
@@ -6900,7 +6912,7 @@ kbd {
   }
   .rail-item {
     width: 62px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .rail-create {
     width: 62px;
@@ -6953,13 +6965,13 @@ kbd {
     padding: 10px 2px;
   }
   .rail-item {
-    font-size: 9px;
+    font-size: 12px;
     width: 54px;
     min-height: 48px;
   }
   .rail-create {
     width: 50px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .rail-rule {
     width: 40px;
@@ -6997,7 +7009,7 @@ kbd {
     flex-wrap: wrap;
   }
   .home-note {
-    font-size: 10px;
+    font-size: 12px;
   }
   .empty-mentions p {
     line-height: 1.7;
@@ -7007,14 +7019,14 @@ kbd {
     font-size: 14px;
   }
   .panel-heading > .outline {
-    font-size: 10px;
+    font-size: 12px;
     padding: 4px;
   }
   .panel-heading > .text-button {
-    font-size: 10px;
+    font-size: 12px;
   }
   .home-footer {
-    font-size: 9px;
+    font-size: 12px;
     gap: 15px;
     line-height: 1.7;
   }
@@ -7053,7 +7065,7 @@ kbd {
     flex-direction: column;
   }
   .browse-actions > button {
-    font-size: 11px;
+    font-size: 12px;
     padding: 5px 8px;
   }
   .list-toolbar {
@@ -7107,7 +7119,7 @@ kbd {
   }
   .save-error {
     flex-wrap: wrap;
-    font-size: 11px;
+    font-size: 12px;
   }
   .save-error > span {
     flex-basis: 85%;
@@ -7187,7 +7199,7 @@ button {
   background: var(--paper-tint);
 }
 .rail-item {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   min-height: 53px;
   gap: 3px;
@@ -7413,7 +7425,7 @@ button {
   border-radius: 7px;
 }
 .home-note {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 20px;
   color: var(--cdi-text-muted);
 }
@@ -7484,7 +7496,7 @@ button {
   height: 24px;
 }
 .quick-workspace {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin: 8px 0 0;
   gap: 6px;
@@ -7690,7 +7702,7 @@ button {
   line-height: 19px;
 }
 .navigation-caption {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   padding: 6px 12px 12px;
 }
@@ -7726,7 +7738,7 @@ button {
   font-weight: 500;
 }
 .navigation-create-options small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
 }
 .navigation-activity {
@@ -7759,7 +7771,7 @@ button {
 }
 .navigation-events time {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--cdi-text-muted);
   margin-top: 5px;
 }
@@ -7905,7 +7917,7 @@ button {
   .rail-item,
   .rail-create {
     width: 62px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .rail-item {
     min-height: 50px;
@@ -7931,7 +7943,7 @@ button {
   .home-help .outline {
     height: 32px;
     padding: 5px 9px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .home-search {
     height: 88px;
@@ -7949,13 +7961,13 @@ button {
     font-size: 12px;
   }
   .quick-workspace {
-    font-size: 10px;
+    font-size: 12px;
   }
   .quick-actions .icon-btn {
     display: none;
   }
   .quick-actions .outline {
-    font-size: 11px;
+    font-size: 12px;
     padding: 4px 7px;
     margin-left: 0;
   }
@@ -7981,14 +7993,14 @@ button {
     display: none;
   }
   .home-footer {
-    font-size: 10px;
+    font-size: 12px;
     gap: 12px;
   }
   .home-note {
-    font-size: 10px;
+    font-size: 12px;
   }
   .hero-actions > button {
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 .rail-item svg.lucide-clock circle {
@@ -8019,7 +8031,7 @@ button {
   margin-left: 2px;
 }
 .home-hero .home-note {
-  font-size: 11px;
+  font-size: 12px;
 }
 .bv-root {
   font-family: inherit;

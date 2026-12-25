@@ -34,9 +34,11 @@ function install():Feedback {
   const float=()=>{
    live?.classList.remove('cdi-save-confirmed');node.className='cdi-action-success cdi-success-chip';node.querySelector('span')!.style.display='';
    const dialog=live?.closest('dialog[open]');(dialog?.isConnected?dialog:document.body).append(node);
-   const width=node.getBoundingClientRect().width;
+   const width=node.offsetWidth;
    node.style.left=Math.max(8,Math.min(innerWidth-width-8,(rect?rect.left+rect.width/2:innerWidth/2)-width/2))+'px';
-   node.style.top=Math.max(8,Math.min(innerHeight-46,(rect?rect.top+rect.height/2:innerHeight/2)-19))+'px';
+   // Under the button (above it near the bottom of the window), never over its label.
+   const below=rect?rect.bottom+8:innerHeight/2-19;
+   node.style.top=Math.max(8,rect&&below>innerHeight-46?rect.top-46:Math.min(innerHeight-46,below))+'px';
   };
   let observer:MutationObserver|undefined;
   if(inButton){

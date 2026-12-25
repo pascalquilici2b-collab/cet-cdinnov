@@ -557,8 +557,7 @@ body:has(.agenda-shell) .topbar{flex-wrap:wrap;row-gap:12px}
 body.cdi-session-locked > :not(#cdi-session-dialog):not(script):not(link):not(style) { visibility:hidden !important; }
 body.cdi-session-locked { overflow:hidden; }
 #authGate, .cdi-session-dialog {
-  --session-canvas:radial-gradient(ellipse at 18% 8%, #dceeff 0%, transparent 57%),
-    radial-gradient(ellipse at 89% 93%, #e5e6ff 0%, transparent 53%), #f5f7fb;
+  --session-canvas:#f5f5f7;
   --session-surface:#fff;
   --session-text:#1d1d1f;
   --session-muted:#616571;
@@ -569,11 +568,10 @@ body.cdi-session-locked { overflow:hidden; }
   --session-mark:#fff;
   --session-accent:#0066c9;
   --session-ring:#1976dc;
-  --session-button:linear-gradient(180deg,#0872dc,#0064cc);
+  --session-button:#0066cc;
 }
 html:is([data-theme=dark],.dark) :is(#authGate,.cdi-session-dialog) {
-  --session-canvas:radial-gradient(ellipse at 18% 8%, #142b42 0%, transparent 57%),
-    radial-gradient(ellipse at 89% 93%, #23223b 0%, transparent 53%), #101217;
+  --session-canvas:#161617;
   --session-surface:#242426;
   --session-text:#f5f5f7;
   --session-muted:#b9bdc8;
@@ -608,20 +606,15 @@ html:is([data-theme=dark],.dark) :is(#authGate,.cdi-session-dialog) {
 .cdi-session-dialog .cdi-session-icon {
   display:grid;
   place-items:center;
-  width:56px;
-  height:56px;
-  margin:0 auto 18px;
-  border-radius:18px;
-  background:linear-gradient(155deg,#fff6e2,#ffebc9);
-  color:#e58109;
-  box-shadow:inset 0 0 0 1px #e5810914;
+  width:40px;
+  height:40px;
+  margin:0 auto 14px;
+  color:#c26a00;
 }
 html:is([data-theme=dark],.dark) .cdi-session-icon {
-  background:linear-gradient(155deg,#513c21,#392d22);
   color:#ffb74c;
-  box-shadow:inset 0 0 0 1px #ffbd621f;
 }
-.cdi-session-icon svg { width:30px; height:30px; margin-bottom:2px; }
+.cdi-session-icon svg { width:36px; height:36px; }
 .cdi-session-dialog h2 { margin:0 0 8px; color:inherit; font:650 25px/1.2 var(--font-sans,system-ui); letter-spacing:-.8px; }
 .cdi-session-dialog #cdi-session-description {
   max-width:30ch;
@@ -640,7 +633,6 @@ html:is([data-theme=dark],.dark) .cdi-session-icon {
   border-radius:16px;
   background:var(--session-button);
   color:white;
-  box-shadow:inset 0 1px 0 #ffffff26, 0 4px 10px #0066cc20;
   font:600 15px/1.4 var(--font-sans,system-ui);
   letter-spacing:-.2px;
   cursor:pointer;
@@ -705,7 +697,7 @@ html:is([data-theme=dark],.dark) .cdi-session-error { color:#ff9d95; }
 }
 @media (max-height:550px) {
   .cdi-session-dialog { padding-block:20px; }
-  .cdi-session-dialog .cdi-session-icon { width:42px; height:42px; border-radius:14px; margin-bottom:12px; }
+  .cdi-session-dialog .cdi-session-icon { margin-bottom:10px; }
   .cdi-session-dialog #cdi-session-description { margin-bottom:16px; }
 }
 @media (prefers-reduced-motion:reduce) { .cdi-session-dialog *, #authGate * { transition:none !important; } }
@@ -873,10 +865,10 @@ body.authed .auth-gate{display:none}
 </style>
 <link rel="stylesheet" href="platform/design-system.css">
 <link rel="preload" href="design/brand/fonts/BarlowSemiCondensed-SemiBold-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="design/portal.css?v=enregistrement-20261224">
-<link rel="stylesheet" href="design/apple.css?v=rubriques-20261224">
+<link rel="stylesheet" href="design/portal.css?v=revue-20261225">
+<link rel="stylesheet" href="design/apple.css?v=revue-20261225">
 <link rel="stylesheet" href="design/interface-refresh.css?v=stamping-allocation-20261025">
-<link rel="stylesheet" href="design/interactions.css?v=stamping-allocation-20261025">
+<link rel="stylesheet" href="design/interactions.css?v=revue-20261225">
 <link rel="stylesheet" href="design/rh-navigation.css?v=rh-workspace-20261106">
 <link rel="stylesheet" href="design/portal-mobile.css?v=20261119">
 <script src="platform/icons.js?v=rubriques-20261224"></script>
@@ -1126,21 +1118,21 @@ function availableYears(){
 /* Symbole CDInnov du 21 septembre 2026 : SVG intégré, PNG pour les exports PDF. */
 
 const VIEW_META = {
-  rh:{title:'Documents de paiement RH',icon:'id-card',sub:'',action:null},
-  missions:{title:'Lettres de mission',icon:'edit',sub:'',action:null},
-  certifications:{title:'Suivi des certifications',icon:'cloud-check',sub:'',action:null},
-  tamponnage:{title:'Tamponnage des pièces',icon:'stamp',sub:'Bulletins, factures et imputations par projet',action:null},
-  marches:{title:'Logiciel de facturation',icon:'file',beta:true,sub:'Marchés et contrats · prix, plafonds et périodes',action:null},
+  rh:{title:'Documents de paiement RH',icon:'id-card',plain:true,sub:'',action:null},
+  missions:{title:'Lettres de mission',icon:'edit',plain:true,sub:'',action:null},
+  certifications:{title:'Suivi des certifications',icon:'cloud-check',plain:true,sub:'',action:null},
+  tamponnage:{title:'Tamponnage des pièces',icon:'stamp',plain:true,sub:'',action:null},
+  marches:{title:'Facturation',icon:'file',beta:true,plain:true,sub:'',action:null},
   agenda:{title:'Congés et déplacements',icon:'agenda',plain:true,sub:'',action:'Nouveau déplacement',actFn:()=>openAgendaTrip()},
-  budgetsprojets:{title:'Outil budgets',icon:'chart',beta:true,sub:'',action:null},
+  budgetsprojets:{title:'Outil budgets',icon:'chart',beta:true,plain:true,sub:'',action:null},
   dashboard:{title:'Tableau de bord',icon:'home',plain:true,sub:'',action:null},
   cet:{title:'Synthèse CET',icon:'movements',plain:true,sub:'',action:'Nouveau mouvement',actFn:()=>openMouvement()},
   mouvements:{title:'Mouvements CET',icon:'movements',plain:true,sub:'',action:'Nouveau mouvement',actFn:()=>openMouvement()},
   salaries:{title:'Salariés',icon:'team',plain:true,sub:'',action:'Nouveau salarié',actFn:()=>openSalarie()},
   conges:{title:'Congés payés',icon:'sun',sub:'',action:'Poser une période',actFn:()=>openConge()},
   notesfrais:{title:'Note de frais',icon:'expense-note',plain:true,sub:'',action:'Créer une note de frais',actFn:()=>openNoteFrais()},
-  facturier:{title:'Facturation',icon:'receipt',beta:true,sub:'',action:null},
-  parametres:{title:'Paramètres & données',icon:'settings',sub:'Plafonds, types de mouvements, sauvegardes',action:null}
+  facturier:{title:'Facturation',icon:'receipt',beta:true,plain:true,sub:'',action:null},
+  parametres:{title:'Paramètres & données',icon:'settings',plain:true,sub:'',action:null}
 };
 
 function renderPortalHeading(view){
@@ -2552,7 +2544,7 @@ function loadJsPDF(){
 }
 function ensureExpensePDFStyle(){
   if($('#billingStyle'))return;
-  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=navigation-20261213';document.head.append(css);
+  const css=document.createElement('link');css.id='billingStyle';css.rel='stylesheet';css.href='platform/billing.css?v=revue-20261225';document.head.append(css);
 }
 async function exportNoteFraisPDF(id,preview=false){
   if(preview&&!id)nfSync();
@@ -2903,7 +2895,7 @@ let financeModulePromise=null,financeMounted=null,financeEpoch=0,financeView=nul
 let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financeClientError=false;
 let nfPage=1,nfPer=20;
 function financeModule(){
-  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=rubriques-20261224';document.head.append(link);}
+  if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=revue-20261225';document.head.append(link);}
   return financeModulePromise ||= import('./platform/finance.js?v=revue-20261225').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
@@ -6207,10 +6199,10 @@ function agendaNotificationHTML(t){
         const link = document.createElement("link");
         link.id = "marketStyle";
         link.rel = "stylesheet";
-        link.href = "platform/markets.css?v=navigation-20261213";
+        link.href = "platform/markets.css?v=revue-20261225";
         document.head.append(link);
       }
-      marketPromise = import("./platform/markets.js?v=navigation-20261213").then((module) => {
+      marketPromise = import("./platform/markets.js?v=revue-20261225").then((module) => {
         marketModule = module;
         marketPromise = null;
         if (currentView === "marches" && allowed()) render();
@@ -7018,7 +7010,7 @@ let billingMode='modern',billingModulePromise=null,billingMounted=null,billingTr
 function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=true;}
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
-  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=avoirs-20261215';document.head.append(link);}
+  if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=revue-20261225';document.head.append(link);}
   return billingModulePromise ||= import('./platform/billing.js?v=revue-20261225').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
@@ -7133,10 +7125,10 @@ function renderStamping(){
  if(stampingMounted&&document.getElementById('stampingRoot'))return;
  stampingForget();const epoch=++stampingEpoch,user=AUTH_USER;
  if(!user||!canAccess('tamponnage')){$('#content').innerHTML='<div class="card card-pad">Le tamponnage est réservé à la direction.</div>';return;}
- if(!document.getElementById('stampingStyle')){const css=document.createElement('link');css.id='stampingStyle';css.rel='stylesheet';css.href='platform/stamping.css?v=actions-20261213';document.head.append(css);}
+ if(!document.getElementById('stampingStyle')){const css=document.createElement('link');css.id='stampingStyle';css.rel='stylesheet';css.href='platform/stamping.css?v=revue-20261225';document.head.append(css);}
  $('#content').innerHTML='<div id="stampingRoot">'+loadingMarkup('Chargement du tamponnage…')+'</div>';
  const element=document.getElementById('stampingRoot'),active=()=>epoch===stampingEpoch&&AUTH_USER===user&&currentView==='tamponnage'&&element.isConnected;
- import('./platform/stamping.js?v=actions-20261213').then(module=>{if(active()){const initialBatchId=stampingInitialBatchId;stampingInitialBatchId='';stampingMounted=module.mountStamping(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,initialBatchId,creator:owner=>({name:agendaName(owner),photo:agendaPortrait(owner)})});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
+ import('./platform/stamping.js?v=revue-20261225').then(module=>{if(active()){const initialBatchId=stampingInitialBatchId;stampingInitialBatchId='';stampingMounted=module.mountStamping(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,initialBatchId,creator:owner=>({name:agendaName(owner),photo:agendaPortrait(owner)})});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
 }
 
 let rhMounted=null,rhEpoch=0,rhInitialDocumentId='';
@@ -7151,10 +7143,10 @@ function renderRh(){
  if(rhMounted&&document.getElementById('rhRoot'))return;
  const initialDocumentId=rhInitialDocumentId;rhForget();const epoch=++rhEpoch,user=AUTH_USER;
  if(!user||!canAccess('facturier')){$('#content').innerHTML='<div class="card card-pad">Accès aux documents RH requis.</div>';return;}
- if(!document.getElementById('rhStyle')){const css=document.createElement('link');css.id='rhStyle';css.rel='stylesheet';css.href='platform/rh.css?v=actions-20261213';document.head.append(css);}
+ if(!document.getElementById('rhStyle')){const css=document.createElement('link');css.id='rhStyle';css.rel='stylesheet';css.href='platform/rh.css?v=revue-20261225';document.head.append(css);}
  $('#content').innerHTML='<div id="rhRoot">'+loadingMarkup('Chargement des documents RH…')+'</div>';
  const element=document.getElementById('rhRoot'),active=()=>epoch===rhEpoch&&AUTH_USER===user&&currentView==='rh'&&element.isConnected;
- import('./platform/rh.js?v=actions-20261213').then(module=>{if(active()){rhMounted=module.mountRh(element,{initialDocumentId,baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onStamping:()=>setView('tamponnage'),onStampBatch:id=>openRhStampingBatch(id)});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
+ import('./platform/rh.js?v=revue-20261225').then(module=>{if(active()){rhMounted=module.mountRh(element,{initialDocumentId,baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onStamping:()=>setView('tamponnage'),onStampBatch:id=>openRhStampingBatch(id)});}}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
 }
 
 let missionLettersMounted=null,missionLettersEpoch=0;
@@ -7164,10 +7156,10 @@ function renderMissionLetters(){
  if(missionLettersMounted&&document.getElementById('missionLettersRoot'))return;
  missionLettersForget();const epoch=++missionLettersEpoch,user=AUTH_USER;
  if(!user||!canAccess('missions')){$('#content').innerHTML='<div class="card card-pad" role="alert">Accès aux lettres de mission requis.</div>';return;}
- if(!document.getElementById('missionLettersStyle')){const css=document.createElement('link');css.id='missionLettersStyle';css.rel='stylesheet';css.href='platform/mission-letters.css?v=actions-20261213';document.head.append(css);}
+ if(!document.getElementById('missionLettersStyle')){const css=document.createElement('link');css.id='missionLettersStyle';css.rel='stylesheet';css.href='platform/mission-letters.css?v=revue-20261225';document.head.append(css);}
  $('#content').innerHTML='<div id="missionLettersRoot">'+loadingMarkup('Chargement des lettres de mission…')+'</div>';
  const element=document.getElementById('missionLettersRoot'),active=()=>epoch===missionLettersEpoch&&AUTH_USER===user&&currentView==='missions'&&element.isConnected;
- import('./platform/mission-letters.js?v=actions-20261213').then(module=>{if(active())missionLettersMounted=module.mountMissionLetters(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onPaymentDocument:id=>openRhPaymentDocument(id)});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
+ import('./platform/mission-letters.js?v=revue-20261225').then(module=>{if(active())missionLettersMounted=module.mountMissionLetters(element,{baseUrl:budgetsApi().replace(/\/budgets\/?$/,''),getSession:async()=>(await budgetsEnsureSession()).sessionId,isActive:active,onPaymentDocument:id=>openRhPaymentDocument(id)});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans le module pour réessayer.</div>';});
 }
 
 let certificationsMounted=null,certificationsEpoch=0;
@@ -7178,10 +7170,10 @@ function renderCertifications(){
  if(certificationsMounted&&document.getElementById('certificationsRoot'))return;
  certificationsForget();const epoch=++certificationsEpoch,user=AUTH_USER;
  if(!user||!canAccess('certifications')){$('#content').innerHTML='<div class="card card-pad" role="alert">Votre compte n’a pas accès au suivi des certifications.</div>';return;}
- if(!document.getElementById('certificationsStyle')){const css=document.createElement('link');css.id='certificationsStyle';css.rel='stylesheet';css.href='platform/certifications.css?v=20261223-11';document.head.append(css);}
+ if(!document.getElementById('certificationsStyle')){const css=document.createElement('link');css.id='certificationsStyle';css.rel='stylesheet';css.href='platform/certifications.css?v=revue-20261225';document.head.append(css);}
  $('#content').innerHTML='<div id="certificationsRoot">'+loadingMarkup('Chargement du suivi des certifications…')+'</div>';
  const element=document.getElementById('certificationsRoot'),active=()=>epoch===certificationsEpoch&&AUTH_USER===user&&currentView==='certifications'&&element.isConnected;
- import('./platform/certifications.js?v=20261223-11').then(module=>{if(active())certificationsMounted=module.mountCertifications(element,{baseUrl:location.origin,user,isActive:active,getSession:async()=>(await budgetsEnsureSession()).sessionId});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans la rubrique pour réessayer.</div>';});
+ import('./platform/certifications.js?v=revue-20261225').then(module=>{if(active())certificationsMounted=module.mountCertifications(element,{baseUrl:location.origin,user,isActive:active,getSession:async()=>(await budgetsEnsureSession()).sessionId});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans la rubrique pour réessayer.</div>';});
 }
 
 setView('dashboard');

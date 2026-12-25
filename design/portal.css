@@ -1,4 +1,4 @@
-@import url('./tokens.css?v=apple1');
+@import url('./tokens.css?v=revue-20261225');
 @font-face{font-family:'Barlow Semi Condensed';src:url('./brand/fonts/BarlowSemiCondensed-SemiBold-latin.woff2') format('woff2');font-style:normal;font-weight:600;font-display:swap}
 /* Application density uses smaller headings than the editorial website. */
 :root{--bg:var(--paper);--panel:var(--surface);--panel-2:var(--paper-tint);--muted-2:var(--muted-alt);--line-strong:var(--field-border);--accent:var(--cyan);--accent-strong:var(--cyan-hover);--accent-soft:var(--paper-tint);--font:var(--font-sans);--font-head:var(--font-sans);--radius:18px;--shadow:none;--shadow-lg:var(--shadow-menu)}
@@ -26,7 +26,7 @@ body :is(button,input,select,textarea){font-family:var(--font-sans)}
 #pageSub{color:var(--muted)}
 #pageSub:empty{display:none}
 /* En-tête simple : petit pictogramme sans tuile et titre, alignés sur le contenu. */
-.topbar[data-heading=plain] .topbar-heading{--section-icon-size:24px;--section-icon-gap:10px}
+.topbar[data-heading=plain] .topbar-heading{--section-icon-size:24px;--section-icon-gap:10px;min-height:46px}
 .topbar[data-heading=plain] .portal-section-icon{border-radius:0;background:none;color:var(--cyan)}
 .topbar[data-heading=plain] .portal-section-icon .cdi-icon{width:24px;height:24px}
 .topbar[data-heading=plain] .btn.btn{font-size:13px}

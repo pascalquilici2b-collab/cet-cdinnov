@@ -115,7 +115,9 @@ try{
   await ui.deepEqual(()=>plainHeading('.content '+root,initialSize.width),expectedHeading,view);
   if(create)await ui.equal(()=>page.getByRole('button',{name:create,exact:true}).count(),1,create);
  }
- await page.evaluate(()=>setView('parametres'));await ui.equal(()=>page.locator('#pageSub').isVisible(),true);await ui.equal(()=>page.locator('.topbar').getAttribute('data-heading'),'full');
+ await page.evaluate(()=>setView('parametres'));await ui.equal(()=>page.locator('#pageSub').isVisible(),false);await ui.equal(()=>page.locator('.topbar').getAttribute('data-heading'),'plain');
+ // A view that declares nothing keeps the full heading.
+ await page.evaluate(()=>renderPortalHeading('conges'));await ui.equal(()=>page.locator('.topbar').getAttribute('data-heading'),'full');await page.evaluate(()=>renderPortalHeading('parametres'));await ui.equal(()=>page.locator('.topbar').getAttribute('data-heading'),'plain');
  await page.evaluate(()=>setView('mouvements'));await page.getByRole('button',{name:'Synthèse CET',exact:true}).click();
  await ui.equal(()=>page.locator('#pageTitle').innerText(),'Synthèse CET');await ui.equal(()=>page.locator('#pageTitleIcon svg').isVisible(),true);
  await page.getByRole('button',{name:'Retour aux mouvements CET',exact:false}).click();

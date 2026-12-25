@@ -14,8 +14,8 @@ body :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--c
 .sidebar{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:none}
 .sidebar .brand{padding-bottom:24px}.sidebar .brand-sub{font-size:11px;letter-spacing:.025em}
 .sidebar .nav-label{letter-spacing:.08em;font-size:10px;font-weight:600;color:var(--muted)}
-.sidebar .nav-item{border-radius:11px;font-weight:400;font-size:13px;min-height:44px}
-.sidebar .nav-item.active,.sidebar .nav-item[aria-current=page]{background:var(--highlight);color:var(--cyan);box-shadow:none;font-weight:600}
+.sidebar .nav-item{flex:none;border-radius:11px;font-weight:400;font-size:13px;height:auto;min-height:44px}
+.sidebar .nav-item.active,.sidebar .nav-item[aria-current=page]{background:var(--highlight);color:var(--on-highlight);box-shadow:none;font-weight:600}
 .sidebar .nav-item>svg{color:var(--muted);stroke-width:1.6}
 .sidebar .nav-item.active>svg{color:var(--cyan)}
 .sidebar .user-chip{border-radius:11px;background:var(--paper-tint);border-color:var(--line);margin-top:10px}
@@ -57,7 +57,7 @@ body th{background:var(--paper-tint);color:var(--muted);border-color:var(--line)
 .cdi-sheets-app :is(.sv-menu,.navigation-popover,.create-popover,.context-menu,.sv-side-panel,.sv-cell-editor,.sv-detail-input,.sv-card-column){background:var(--surface);color:var(--ink);border-color:var(--line);box-shadow:none}
 .cdi-sheets-app :is(.sv-tool,.sv-view-button,.bv-tool,.icon-btn,.text-button,.document-header button,.sv-add-row){color:var(--ink)}
 .cdi-sheets-app :is(.sv-cell-editor,.modal input,.modal select,.modal textarea,.sv-modal input,.sv-modal select,.sv-modal textarea,.cloud-login input){background:var(--surface);color:var(--ink)}
-.cdi-budget-app{--radius:18px}.cdi-budget-app :is(.project-card,.project-empty,.chrono-panel,.budget-overview,.client-directory-dialog,[data-slot=card],[data-slot=dialog-content]){border-radius:18px}
+.cdi-budget-app{--radius:18px}.cdi-budget-app :is(.project-empty,.chrono-panel,.budget-overview,.client-directory-dialog,[data-slot=card],[data-slot=dialog-content]){border-radius:18px}
 .cdi-budget-app :is(th,.theme-toggle){color:var(--cdi-text-muted)}
 .cdi-budget-app :is(.bg-white,[class~="bg-[#f8fafc]"]){background:var(--surface)}
 [data-theme=dark] .cdi-budget-app [class*="text-[#"]{color:var(--ink)}
@@ -142,7 +142,7 @@ body th{background:var(--paper-tint);color:var(--muted);border-color:var(--line)
 .overlay .finance-editor :is(.nf-km,.ac-list){background:var(--surface);color:var(--ink);border-color:var(--field-border)}
 .overlay .finance-editor .nf-line{background:var(--paper-tint)}
 .overlay .finance-editor .icon-btn{background:var(--surface);color:var(--ink)}
-.sidebar .nav-item.cdi-application{border-left:0;padding-left:12px;box-shadow:none}
+.sidebar .nav-item.cdi-application{border-left:0;padding-block:5px;padding-left:12px;box-shadow:none}
 body :is(.avatar,.cdi-employee-identity img){border-radius:50%;overflow:hidden}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .cdi-employee-identity{display:inline-flex;align-items:center;gap:9px}

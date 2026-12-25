@@ -887,8 +887,8 @@ function render(preserveFields = false) {
   if (!marketModule) {
     if (marketPromise) return;
     container.innerHTML = loadingMarkup('Chargement des marchés…');
-    if (!document.getElementById("marketStyle")) { const link=document.createElement("link"); link.id="marketStyle"; link.rel="stylesheet"; link.href="platform/markets.css?v=navigation-20261213"; document.head.append(link); }
-    marketPromise = import("./platform/markets.js?v=navigation-20261213")
+    if (!document.getElementById("marketStyle")) { const link=document.createElement("link"); link.id="marketStyle"; link.rel="stylesheet"; link.href="platform/markets.css?v=revue-20261225"; document.head.append(link); }
+    marketPromise = import("./platform/markets.js?v=revue-20261225")
       .then((module) => {
         marketModule = module;
         marketPromise = null;
