@@ -4,9 +4,14 @@
 .personnel .account-role.is-admin{color:#3768b7;background:#f1f5fc;border-color:#dde6f4}.account-role>svg{flex:none;pointer-events:none}
 .personnel .account-role select{appearance:none;-webkit-appearance:none;min-width:0;width:100%;padding:9px 0;background:transparent;border:0;border-radius:6px;color:inherit;font:500 12px var(--font);cursor:pointer}
 .personnel .account-role select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.personnel .account-role select:disabled{cursor:default;opacity:.65}.personnel .account-role select option{background:var(--surface);color:var(--ink)}
-.personnel .account-role-error{display:block;max-width:250px;color:var(--warn);font-size:11px;margin-top:5px;white-space:normal}
+.personnel .account-role-error{display:block;max-width:250px;color:var(--warn);font-size:12px;margin-top:5px;white-space:normal}
 [data-theme=dark] .personnel .account-role.is-admin{color:#acc7fa;background:#232d40;border-color:#35435c}
 .account-role-spinner{animation:account-role-spin 1s linear infinite}@keyframes account-role-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.account-role-spinner{animation:none}}
 
-.cdi-export-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:18px;border:0;padding:0}.cdi-export-sections label{display:flex;align-items:center;gap:9px;font-size:13px}.cdi-export-sections input{accent-color:#007aff;width:17px;height:17px}
+.cdi-export-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:18px;border:0;padding:0}.cdi-export-sections label{display:flex;align-items:center;gap:9px;min-height:40px;font-size:13px;cursor:pointer}
+.cdi-register .help-banner{font-size:13px}
+@media(max-width:600px){.cdi-register .responsive-table .btn{font-size:13px}.cdi-register .responsive-table td{font-size:13px}}
+.personnel .chip{padding:0;background:none;color:var(--ink);font-size:12.5px}
+.personnel .b-valid{color:var(--on-highlight)}
+.cdi-export-sections input{accent-color:#007aff;width:17px;height:17px}

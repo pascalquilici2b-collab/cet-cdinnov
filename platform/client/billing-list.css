@@ -56,17 +56,29 @@
 }
 .bill-app .bill-list-table td[data-column],
 .bill-app .bill-list-table .bill-document-link strong { font-size: 13px; }
-.bill-app .bill-list-table th[data-column] { text-align: left; }
+.bill-app .bill-list-table th[data-column] {
+  text-align: left;
+  background: none;
+  color: var(--bill-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
 .bill-app .bill-list-table :is(th, td)[data-column="amount"] { text-align: right; }
 .bill-app .bill-list-table th[data-column="business-code"] { width: 62px; }
 .bill-app .bill-list-table th[data-column="document"] { width: 12%; }
 .bill-app .bill-list-table th[data-column="client"] { width: 16%; }
 .bill-app .bill-list-table th[data-column="date"] { width: 92px; }
-.bill-app .bill-list-table th[data-column="reference"] { width: 7%; }
-.bill-app .bill-list-table th[data-column="status"] { width: 11%; }
+.bill-app .bill-list-table th[data-column="reference"] { width: 86px; white-space: normal; }
+.bill-app .bill-list-table th[data-column="status"] { width: 132px; }
 .bill-app .bill-list-table th[data-column="amount"] { width: 10%; }
 .bill-app .bill-list-table th[data-column="action"] { width: 23%; }
-.bill-app .bill-list-table[data-kind="quote"] th[data-column="action"] { width: 20%; }
+.bill-app .bill-list-table[data-kind="quote"] th[data-column="action"] { width: 212px; }
+@media (min-width: 1500px) {
+  .bill-app .bill-list-table[data-kind="invoice"] th[data-column="action"] { width: 304px; }
+  .bill-app .bill-list-table[data-kind="quote"] th[data-column="action"] { width: 278px; }
+}
 .bill-app .bill-list-table th abbr { text-decoration: none; }
 .bill-app .bill-business-code-value {
   display: block;
@@ -79,6 +91,8 @@
   max-width: 100%;
   white-space: normal;
 }
+/* A status is read at a glance: its words are never cut. */
+.bill-app .bill-list-table :is(.bill-badge, .bill-status-trigger) { overflow-wrap: normal; }
 .bill-app .bill-list-table .bill-document-link {
   overflow-wrap: anywhere;
   padding: 0;
@@ -95,14 +109,16 @@
   overflow-wrap: anywhere;
   font-weight: 500;
 }
-.bill-app .bill-list-client .bill-directory-monogram {
+.bill-app .bill-list-client .bill-client-logo {
   flex: 0 0 30px;
   width: 30px;
   min-width: 0;
   height: 30px;
-  font-size: 10px;
+  padding: 3px;
+  border-radius: 6px;
 }
-.bill-app .bill-list-client .bill-client-logo { padding: 3px; border-radius: 6px; }
+/* The initials would only repeat the name printed beside them. */
+.bill-app .bill-list-client .bill-directory-monogram:not(.bill-client-logo) { display: none; }
 .bill-app .bill-list-table .bill-import-actions {
   display: flex;
   flex-wrap: wrap;
@@ -125,6 +141,12 @@
   height: 32px;
   min-height: 32px;
 }
+.bill-app .bill-list-table .bill-import-actions > .bill-button-pdf {
+  width: 32px;
+  padding: 3px;
+  border-color: transparent;
+  background: transparent;
+}
 
 /* Mid-size panels use two lines of cells. Actions can wrap without consuming
    the horizontal space needed for a client or a document description. */
@@ -143,7 +165,7 @@
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
       "document document document label label label label label client client client client"
-      "date date ref ref status status amount amount actions actions actions actions";
+      "date date ref ref status status status amount amount actions actions actions";
     align-items: start;
     gap: 12px 8px;
     padding: 16px;
@@ -172,7 +194,7 @@
   .bill-list-table td[data-column="reference"]::before {
     display: block;
     color: var(--bill-muted);
-    font-size: 11px;
+    font-size: 12px;
   }
   .bill-list-table td[data-column="business-code"]::before { content: "CA" / ""; }
   .bill-list-table td[data-column="reference"]::before { content: "Réf. affaire" / ""; }
@@ -201,6 +223,6 @@
   .bill-app .bill-list-table .bill-import-actions .bill-icon-button {
     min-height: 40px;
   }
-  .bill-app .bill-list-table .bill-import-actions .bill-icon-button { width: 40px; }
+  .bill-app .bill-list-table .bill-import-actions :is(.bill-icon-button, .bill-button-pdf) { width: 40px; }
   .bill-app .bill-list-table td[data-column="amount"] { white-space: normal; }
 }

@@ -30,10 +30,10 @@ export default function ProjectPicker({ workspace, onSelect, onNewProject, onNew
     <div className="project-grid">
       {projects.map(project => <button key={project.id} className="project-card" onClick={() => onSelect(project.id)} disabled={disabled} aria-label={"Ouvrir le projet " + project.acronym}>
         <div className="project-client client-identity"><ClientLogo client={workspace.clients.find(c=>c.id===project.clientId)}/>{workspace.clients.find(c => c.id === project.clientId)?.name}</div>
-        <div className="project-card-title"><div className="project-card-identity"><ProjectLogo project={project}/><h2>{project.acronym}</h2></div><span className="project-arrow"><ArrowUpRight/></span></div>{project.jems?.projectId&&<div className="project-jems-id">{project.jems.projectId}</div>}
+        <div className="project-card-title"><div className="project-card-identity"><ProjectLogo project={project}/><h2>{project.acronym}</h2></div></div>{project.jems?.projectId&&<div className="project-jems-id">{project.jems.projectId}</div>}
         <p className="project-name">{project.name}</p>
-        <div className="project-dates"><CalendarDays/>{date(project.start)} — {date(project.end)}</div>
-        <div className="project-card-footer"><span>Budget éligible<strong className="num">{currency(project.eligibleBudget)}</strong></span><span>{project.periods.length} périodes</span></div>
+        <div className="project-dates"><CalendarDays/>{date(project.start)} — {date(project.end)}<span>{project.periods.length} périodes</span></div>
+        <div className="project-card-footer"><span>Budget éligible<strong className="num">{currency(project.eligibleBudget)}</strong></span></div><span className="project-arrow"><ArrowUpRight/></span>
       </button>)}
     </div>
     {!projects.length && <div className="project-empty"><FolderOpen/><h2>{workspace.projects.length ? "Aucun projet trouvé" : "Votre premier projet"}</h2><p>{workspace.projects.length ? "Essayez un autre nom ou un autre client." : "Importez votre fichier JEMS : le client et son budget seront créés à partir de l’export."}</p></div>}

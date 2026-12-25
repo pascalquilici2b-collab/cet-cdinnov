@@ -1,4 +1,4 @@
-@import url('./tokens.css?v=apple1');
+@import url('./tokens.css?v=revue-20261225');
 body.cdi-sheets-app{font-family:var(--font-sans);color:var(--ink);background:var(--paper)}
 .cdi-sheets-app :is(button,input,select,textarea){font-family:inherit}
 .cdi-sheets-app :is(.sv-root,.bv-root){font-family:var(--font-sans);color:var(--ink)}
@@ -9,7 +9,7 @@ body.cdi-sheets-app{font-family:var(--font-sans);color:var(--ink);background:var
 .cdi-sheets-app :is(.rail,.workspace-sidebar,.document-header,.sv-view-subbar,.sv-query-bar,.bv-sidebar){background:var(--surface);border-color:var(--line)}
 .cdi-sheets-app :is(.rail-item,.rail-item>span,.rail-create>span,.icon-btn,.outline,.primary,.share-button,.sv-tool,.sv-view-button,.bv-tool){border-radius:var(--radius-button);box-shadow:none}
 .cdi-sheets-app .rail-item.active,.cdi-sheets-app .rail-item.active>span{background:var(--paper-tint);color:var(--ink)}
-.cdi-sheets-app :is(.primary,.share-button,.rail-create>span){background:var(--cyan);color:var(--on-cyan)}
+.cdi-sheets-app :is(.primary,.share-button,.document-header .share-button,.rail-create>span){background:var(--cyan);color:var(--on-cyan)}
 .cdi-sheets-app .home-main{background:var(--paper)}
 .cdi-sheets-app .home-scroll{padding:28px clamp(18px,2.5vw,48px) 0}
 .cdi-sheets-app .home-hero{max-width:none;margin:0 0 28px}
@@ -54,7 +54,7 @@ body.cdi-sheets-app{font-family:var(--font-sans);color:var(--ink);background:var
 @media(max-width:700px){
  .cdi-sheets-app .app-shell{flex-direction:column;min-height:0}
  .cdi-sheets-app .rail{width:100%;height:auto;min-height:60px;flex-direction:row;gap:2px;padding:4px 8px;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--line);flex-shrink:0}
- .cdi-sheets-app .rail :is(.rail-item,.rail-create){width:58px;min-width:58px;min-height:48px;font-size:9px;gap:2px;padding:3px}
+ .cdi-sheets-app .rail :is(.rail-item,.rail-create){width:auto;min-width:58px;flex:none;min-height:48px;font-size:12px;gap:2px;padding:3px}
  .cdi-sheets-app .rail-item>span{min-height:20px}
  .cdi-sheets-app .rail-item .lucide{width:20px;height:20px}
  .cdi-sheets-app .rail-create>span{width:22px;height:22px}
@@ -62,6 +62,12 @@ body.cdi-sheets-app{font-family:var(--font-sans);color:var(--ink);background:var
  .cdi-sheets-app .rail-bottom{margin:0 0 0 auto;flex-direction:row;gap:4px}
  .cdi-sheets-app .navigation-popover{left:8px;top:128px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 145px);overflow:auto}
  .cdi-sheets-app .home-scroll{padding:18px 12px 0}
+ .cdi-sheets-app .home-search{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px}
+ .cdi-sheets-app .home-search>span{order:1;flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .cdi-sheets-app .home-search>div{display:contents}
+ .cdi-sheets-app .home-search>div>svg:last-child{order:2;margin-left:0;flex:none}
+ .cdi-sheets-app .home-search kbd{display:none}
+ .cdi-sheets-app :is(.hero-actions>button,.home-help .outline,.panel-heading .outline,.panel-heading .text-button){min-height:40px}
  .cdi-sheets-app .home-panel{padding:16px;margin-bottom:18px}
  .cdi-sheets-app .home-hero{margin-bottom:22px}
  .cdi-sheets-app .home-help{flex-wrap:wrap;gap:8px;height:auto;min-height:40px}
@@ -70,15 +76,15 @@ body.cdi-sheets-app{font-family:var(--font-sans);color:var(--ink);background:var
  .cdi-sheets-app .home-footer{flex-wrap:wrap;gap:10px}
  .cdi-sheets-app .document-header{gap:6px;padding:8px 10px;min-height:50px}
  .cdi-sheets-app .document-name{max-width:calc(100% - 95px);font-size:15px;flex:1}
- .cdi-sheets-app .document-header .save-state{font-size:10px}
- .cdi-sheets-app .document-header .share-button{font-size:11px;color:var(--on-cyan);min-height:40px}
+ .cdi-sheets-app .document-header .save-state{font-size:12px}
+ .cdi-sheets-app .document-header .share-button{font-size:12px;min-height:40px}
  .cdi-sheets-app .document-header .share-button>span{display:inline}
  .cdi-sheets-app .sv-root{margin:0 6px 6px}
  .cdi-sheets-app :is(.sv-toolbar,.sv-format-toolbar){padding:4px;gap:2px}
  .cdi-sheets-app :is(.sv-tool,.sv-view-button,.sv-add-row,.icon-btn){min-height:40px}
  .cdi-sheets-app .sv-view-subbar{flex-wrap:wrap;gap:8px;padding:8px}
  .cdi-sheets-app .sv-view-subbar>div{flex-wrap:wrap}
- .cdi-sheets-app .sv-footer{gap:8px;padding:0 8px;font-size:10px}
+ .cdi-sheets-app .sv-footer{gap:8px;padding:0 8px;font-size:12px}
  .cdi-sheets-app .sv-gantt-task,.cdi-sheets-app .sv-gantt-task-head{width:170px;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:28px 28px}
  .cdi-sheets-app .sv-gantt-head{height:56px}
  .cdi-sheets-app .sv-gantt-row{height:58px}

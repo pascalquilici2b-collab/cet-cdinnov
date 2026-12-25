@@ -7,4 +7,4 @@
 .bill-credit-link b{font-variant-numeric:tabular-nums}
 .bill-credit-link svg{margin-left:auto}
 .bill-credit-panel .bill-credit-link:hover{background:color-mix(in srgb,currentColor 13%,transparent)}
-.bill-list-table .bill-document-link .bill-credit-tag{display:block;color:var(--accent,#0877d6);font-weight:700;font-size:11px}
+.bill-list-table .bill-document-link .bill-credit-tag{display:block;color:var(--accent,#0877d6);font-weight:700;font-size:12px}

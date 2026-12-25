@@ -11,7 +11,7 @@
 .mk-orders-heading{margin:22px 0 12px}.mk-order-heading{margin-bottom:12px}
 .mk-projects button{min-height:36px;border-radius:999px;padding:8px 14px;background:transparent;border:1px solid #c8d7e6;color:#0066cc}
 .mk-projects button svg{flex-shrink:0}
-.mk-projects button.mk-primary{background:#0066cc;border-color:#0066cc;color:white}
+.mk-projects button.mk-primary{background:var(--cyan,#0066cc);border-color:var(--cyan,#0066cc);color:var(--on-cyan,#fff)}
 .mk-projects button.mk-project-edit{width:36px;height:36px;padding:0;justify-content:center;border:0;background:#edf5ff}
 .mk-completion{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--surface,#f5f5f7);color:#6e6e73;flex-shrink:0}
 .mk-completion.is-complete{background:#0066cc;color:white;animation:mk-complete .25s ease}
@@ -23,5 +23,5 @@
 [data-theme=dark] .mk-project-heading,[data-theme=dark] .mk-order{background:#272729;color:#f5f5f7}
 [data-theme=dark] .mk-project,[data-theme=dark] .mk-order{border-color:#424245}
 [data-theme=dark] .mk-projects button{color:#2997ff;border-color:#424245}
-[data-theme=dark] .mk-projects button.mk-primary{color:white;border-color:#0066cc}
+
 [data-theme=dark] .mk-projects button.mk-project-edit{background:#152c40}
