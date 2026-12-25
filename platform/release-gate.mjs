@@ -75,7 +75,7 @@ const platform=`release certifications certifications-mails identity portal port
  stamping-categories-ui stamping-import-recovery-ui stamping-lots-ui stamping-zip-icons-ui
  account-access-ui agenda-browser applications-browser client-mission-branding dashboard-browser
  dashboard-today-ui evolutions-20261026-ui evolutions-quote-ui expense-editor-browser finance-browser
- interface-browser markets-browser markets-import-ui modules-markets projects-description refinement-ui
+ interface-browser portal-sync-browser markets-browser markets-import-ui modules-markets projects-description refinement-ui
  sheets-branding stamping-payment-ui stamping-pieces-ui
  billing-availability-browser billing-bpu-ui billing-browser billing-company-browser
  billing-directory-browser billing-directory-polish-ui billing-editor-motion billing-evolution

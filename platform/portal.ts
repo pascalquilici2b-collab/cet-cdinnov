@@ -84,6 +84,8 @@ async function writePortal(env:Environment,p:Document,expected:number,email:stri
 // machine fields through a full replacement, a patch or a business restore.
 function validatePortalFields(document:Document,previous:Document){
   const machine=(value:unknown)=>typeof value==='string'&&/^[\p{L}\p{N}_.:@/ -]{1,200}$/u.test(value);
+  // The project code of an invoice is an optional label, not an identifier.
+  const invoiceCode=(value:unknown)=>value===null||typeof value==='string'&&/^[^<>"'`\\\p{Cc}]{0,200}$/u.test(value);
   const date=(value:unknown)=>value===undefined||value===null||value===''||typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
   const statuses:Record<string,string[]>={conges:['En attente','Validé','Refusé','Annulé'],mouvements:['En attente','Validé'],notesFrais:['Brouillon','Envoyé','Payée','Soumis','Soumise','Validé','Validée']};
   for(const key of ['salaries','types','mouvements','conges','notesFrais','codesAffaires','factures'])for(const record of document[key]||[]){
@@ -92,7 +94,7 @@ function validatePortalFields(document:Document,previous:Document){
     const before=identity?(previous[key]||[]).find((r:Document)=>object(r)&&r[identity]===record[identity]):undefined;
     // Keep old imports editable without forcing a collaborator to repair an
     // unrelated private record. Newly supplied machine values are always checked.
-    for(const field of ['id','matricule','code'])if(record[field]!==undefined&&!same(record[field],before?.[field])&&!machine(record[field]))fail(400,'Identifiant invalide : '+key);
+    for(const field of ['id','matricule','code'])if(record[field]!==undefined&&!same(record[field],before?.[field])&&!(key==='factures'&&field==='code'?invoiceCode(record[field]):machine(record[field])))fail(400,'Identifiant invalide : '+key);
     if(statuses[key]&&record.statut!==undefined&&!same(record.statut,before?.statut)&&!statuses[key].includes(record.statut))fail(400,'Statut invalide : '+key);
     for(const field of ['date','dateDebut','dateFin','dateNote','dateDepart','dateRetour','dateFacture','dateEnvoi'])if(!same(record[field],before?.[field])&&!date(record[field]))fail(400,'Date invalide : '+key);
     if(key==='notesFrais'){
@@ -124,6 +126,8 @@ function validatePortalFields(document:Document,previous:Document){
   };
   files(document,previous);
 }
+/** Highest expense number in use, for people who only receive their own notes. */
+const lastExpenseNumber=(p:Document)=>Math.max(0,...(p.notesFrais||[]).map((r:Document)=>Number(r?.numero)||0));
 function merge(p:Document,next:Document,email:string){
   for(const key of ['salaries','types','mouvements','conges','notesFrais','codesAffaires','factures'])if(!Array.isArray(next[key]))fail(400,'Collection invalide : '+key);
   if(!object(next.params))fail(400,'Paramètres invalides.');
@@ -183,7 +187,8 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
   if(path==='/api/v1/portal'&&request.method==='GET')return reply(200,{
     workspace:portalView(p,session.email),version:row.version,
     // Keep the caller's derived identity outside the saved business document.
-    employeeMatricule:employee(p,session.email)??null
+    employeeMatricule:employee(p,session.email)??null,
+    ...(accountAccess(p.auth?.accounts?.[session.email]?.access,portalAdmin(p,session.email)).notesfrais?{lastExpenseNumber:lastExpenseNumber(p)}:{})
   });
   if(path==='/api/v1/portal'&&request.method==='PATCH'){
     // A replacement includes both the old precondition and the new value. Keep
@@ -197,7 +202,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
       if(!portalAdmin(document,session.email))await checkNewFiles(env,document,result,session.email);
       if(!changes.length)return reply(200,{version:current.version});
       const saved=await saveRecordSource(env.BUDGETS_DB.withSession('first-primary'),'portal',document,result,current.version,session.email);
-      if(saved!==null)return reply(200,{version:saved,majAt:result.majAt,majBy:result.majBy});
+      if(saved!==null)return reply(200,{version:saved,majAt:result.majAt,majBy:result.majBy,...(changes.some(c=>c.path[0]==='notesFrais')?{lastExpenseNumber:lastExpenseNumber(result)}:{})});
     }
     return reply(409,{error:'Plusieurs enregistrements sont en cours. Votre copie est conservée. Réessayez.'});
   }

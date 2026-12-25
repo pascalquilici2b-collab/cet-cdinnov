@@ -5,7 +5,7 @@ export {inCertificationTeam} from '../certification-access.ts';
 type Snapshot = {workspace: Record<string, unknown>;version: number;updatedAt?: string;updatedBy?: string};
 type Session = {email: string;sessionId: string};
 import {recordChanges} from '../record-changes.ts';
-export {recordChanges} from '../record-changes.ts';
+export {applyRecordChanges,recordChanges} from '../record-changes.ts';
 
 /** In-memory cache scoped to a signed session. Never persists financial data or tokens. */
 export function createBudgetTransport(send: typeof fetch = fetch) {

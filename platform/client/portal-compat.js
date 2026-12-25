@@ -1,6 +1,10 @@
 /* Server-authorised bridge for the remaining portal controllers. No credential
    verifier is downloaded or persisted by this client. Built into the classic shell. */
 let portalVersion=0,portalClean='',portalSending=null,portalEpoch=0,portalLoginAttempt=0;
+// Reason of the last definitive refusal, attempts since the last success, and highest expense number on the server.
+let portalRefusal='',portalRetries=0,portalLastExpenseNumber=0;
+// Load in progress, and notifications waiting for the save they announce.
+let portalLoading=null,portalNotices=[];
 const portalBlobs=new Map();
 let portalLogoutPending=false,portalSuspendedUser=null,portalSigninPending=null,portalReconnecting=false;
 function portalForgetUser(){
@@ -133,6 +137,7 @@ async function authLogout(){
 }
 function load(){return freshState();}
 function cloudURL(){return location.origin+'/api/v1/portal';}
+window.addEventListener('online',()=>{if(portalUnsaved()&&!portalRefusal&&!window.CDISession.isExpired())cloudPush();});
 function isAdmin(email){
   email=normEmail(email);const account=state.auth?.accounts?.[email];
   return account?.role!==undefined?account.role==='admin':!cloudEnabled()&&AUTH_ADMINS.includes(email);
@@ -207,16 +212,26 @@ function save(){
 }
 async function cloudLoad(options={}){
   if(!cloudEnabled()){setSync('local','Local');return true;}
+  if(portalLoading)await portalLoading;
+  const loading=portalReload(options);portalLoading=loading;
+  try{return await loading;}finally{if(portalLoading===loading)portalLoading=null;}
+}
+async function portalReload(options){
+  if(portalSending)await portalSending;
   const user=AUTH_USER,epoch=portalEpoch;if(!user)return false;
   if(portalClean&&JSON.stringify(state)!==portalClean&&!options.discard){setSync('err','Modifications à enregistrer');return false;}
   setSync('busy','Chargement…');
+  const before=JSON.stringify(state);
   try{
     const previousAccess=JSON.stringify(accountModules(user)),wasAdmin=isAdmin(user),previousEmployee=AUTH_USER_MAT[user],data=await portalRead();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
+    const edits=portalClean?portalChanges(before,JSON.stringify(state)):[];clearTimeout(cloudTimer);
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
     portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
-    portalVersion=data.version;portalClean=JSON.stringify(state);currentYear=Number(state.params.anneeSuivi)||currentYear;
+    portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;currentYear=Number(state.params.anneeSuivi)||currentYear;
     await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     setSync('ok','Synchronisé');
+    // Edits made while the server was answering are carried over to the new copy.
+    if(edits.length)try{state=CDIPlatform.applyRecordChanges(state,edits);cloudSave();}catch{toast('Les données ont été actualisées. Votre dernière modification est à refaire.');}
     if(document.body.classList.contains('authed')&&(wasAdmin!==isAdmin(user)||previousEmployee!==AUTH_USER_MAT[user]||previousAccess!==JSON.stringify(accountModules(user)))){
       dashboardForget();financeForget();billingForget();stampingForget();rhForget();missionLettersForget();certificationsForget();personnelForget();marchesForget();agendaForget();budgetsForget();facturxForgetAuth();closeModal();nfDraft=null;
       currentView=firstAllowedView();unlockApp(user);
@@ -224,9 +239,12 @@ async function cloudLoad(options={}){
     return true;
   }catch(e){if(AUTH_USER===user)setSync('err',e.status===401?'Connexion expirée':'Chargement impossible');return false;}
 }
+function portalChanges(from,to){return CDIPlatform.recordChanges(JSON.parse(from),JSON.parse(to)).filter(c=>!['majAt','majBy'].includes(c.path[0]));}
 function cloudSave(){if(!cloudEnabled()||!AUTH_USER)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),700);}
 async function cloudPush(){
   if(!cloudEnabled())return true;
+  // A save started during a reload would compare two different copies.
+  if(portalLoading)await portalLoading;
   if(portalSending)return portalSending;
   clearTimeout(cloudTimer);const user=AUTH_USER,epoch=portalEpoch;
   if(!user||!portalVersion)return false;
@@ -234,14 +252,21 @@ async function cloudPush(){
     try{
       while(AUTH_USER===user&&portalEpoch===epoch&&JSON.stringify(state)!==portalClean){
         const snapshot=JSON.stringify(state);setSync('busy','Envoi…');
-        const changes=CDIPlatform.recordChanges(JSON.parse(portalClean),JSON.parse(snapshot)).filter(c=>!['majAt','majBy'].includes(c.path[0]));
+        const changes=portalChanges(portalClean,snapshot);
         const response=await portalFetch(cloudURL(),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({changes})});
         const result=await response.json();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
-        portalVersion=result.version;portalClean=snapshot;
+        portalVersion=result.version;portalClean=snapshot;portalRefusal='';portalRetries=0;portalLastExpenseNumber=Number(result.lastExpenseNumber)||portalLastExpenseNumber;
       }
       try{localStorage.removeItem(STORE_KEY+':draft:'+user);}catch{}
-      if(AUTH_USER===user)setSync('ok','Synchronisé');return true;
-    }catch(e){if(AUTH_USER===user&&portalEpoch===epoch){setSync('err',e.status===409?'Conflit · saisie conservée dans cet onglet':'Non enregistré · gardez cet onglet ouvert');toast(e.message);}return false;}
+      if(AUTH_USER===user){setSync('ok','Synchronisé');for(const send of portalNotices.splice(0))send();}return true;
+    }catch(e){if(AUTH_USER===user&&portalEpoch===epoch){
+      const temporary=!e.status||e.status===429||e.status>=500;
+      portalRefusal=temporary?'':e.message;
+      setSync('err',temporary?'Non enregistré · nouvel essai en cours':e.status===409?'Conflit · saisie conservée dans cet onglet':'Modification refusée · touchez pour rétablir');
+      if(!temporary||!portalRetries)toast(e.message);
+      // The interruption may be brief: keep trying while the tab holds the edits.
+      if(temporary){clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),Math.min(60000,5000*2**portalRetries++));}
+    }return false;}
   })();portalSending=pending;
   try{return await pending;}finally{if(portalSending===pending)portalSending=null;}
 }
@@ -256,7 +281,9 @@ async function cloudSyncNow(){
 function notify(subject,html,to){
   if(!cloudEnabled()||!AUTH_USER)return;
   const user=AUTH_USER;
-  cloudPush().then(ok=>{if(ok&&AUTH_USER===user)return portalFetch(CLOUD_ENDPOINT.replace(/\/+$/,'')+'/notify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject,html,...(to?{to}:{})})});}).catch(()=>toast('Notification non envoyée. Les données restent enregistrées.'));
+  const send=()=>portalFetch(CLOUD_ENDPOINT.replace(/\/+$/,'')+'/notify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject,html,...(to?{to}:{})})}).catch(()=>toast('Notification non envoyée. Les données restent enregistrées.'));
+  // After an interruption, the message leaves with the save it announces.
+  cloudPush().then(ok=>{if(AUTH_USER!==user)return;if(ok)return send();if(!portalRefusal)portalNotices.push(send);});
 }
 function filesBase(){return location.origin+'/files/';}
 function isRemoteFileURL(src){try{const url=new URL(src,location.href);return [location.origin,'https://cet-data.pascalquilici2b.workers.dev'].includes(url.origin)&&url.pathname.startsWith('/files/');}catch{return false;}}
@@ -288,7 +315,7 @@ function deleteFileFromR2(url){if(isRemoteFileURL(url))cloudPush().then(ok=>ok?p
 async function toU8Async(src){if(!src)return new Uint8Array();if(String(src).startsWith('data:'))return dataURLtoU8(src);const r=await privateFileFetch(src);if(!r.ok)throw new Error('Lecture du fichier impossible.');return new Uint8Array(await r.arrayBuffer());}
 async function toDataURLAsync(src){if(!src)return null;if(String(src).startsWith('data:'))return src;const r=await privateFileFetch(src);if(!r.ok)throw new Error('Lecture du fichier impossible.');return fileToDataURL(await r.blob());}
 function portalClear(){
-  portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);portalVersion=0;portalClean='';portalSending=null;
+  portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);portalVersion=0;portalClean='';portalSending=null;portalRefusal='';portalRetries=0;portalLastExpenseNumber=0;portalNotices=[];
   portalSetEmployeeAssignments([]);
   for(const url of portalBlobs.values())URL.revokeObjectURL(url);portalBlobs.clear();
   try{localStorage.removeItem(STORE_KEY);}catch{}state=freshState();

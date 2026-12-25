@@ -1541,9 +1541,9 @@ function congeHalfChip(mat,date,half,rec,can){
   return `<span style="${style}${cur}" title="${esc(tt)}" ${can?`onclick="congeToggleHalfDay(${inlineArg(mat)},${inlineArg(date)},${inlineArg(half)})"`:''}>${lib}</span>`;
 }
 /* Période (demande) à laquelle appartient le congé d'un salarié un jour donné */
-function periodeDuJour(mat,date){
-  const Y=yearOf(date);
-  return congesPeriodes(Y,'all').find(p=>p.matricule===mat && date>=p.from && date<=p.to) || null;
+function periodeDuJour(mat,date,pending){
+  const Y=yearOf(date),jour=congesPeriodes(Y,'all').filter(p=>p.matricule===mat && date>=p.from && date<=p.to);
+  return jour.find(p=>(p.statut!=='Validé')===!!pending) || jour[0] || null;
 }
 function congeDayMenu(date){
   const ags=congesDayAgents(date); const admin=congesAdmin(); const mm=myMat();
@@ -1551,15 +1551,15 @@ function congeDayMenu(date){
   const rows = ags.length ? ags.map(a=>{
     const st = a.pending?'<span style="color:var(--pending);font-weight:700">en attente</span>':'<span style="color:var(--ok);font-weight:700">validé</span>';
     const can = (admin || mm===a.s.matricule) && !a.autoSat && !we;
-    const per = a.autoSat? null : periodeDuJour(a.s.matricule,date);
+    const per = a.autoSat? null : periodeDuJour(a.s.matricule,date,a.pending);
     const multi = per && per.from!==per.to;
     const detail = a.autoSat
       ? `<div style="font-size:12px;color:var(--muted)">${esc(a.type||'')} · samedi (convention) · ${st}</div>`
       : `<div style="font-size:12px;color:var(--muted);margin-bottom:5px">${esc(a.type||'')} · ${st}${multi?` · période ${esc(periodeLabel(per))} (${nbJours(per.jours)} j)`:''}</div>
          <div style="display:flex;gap:6px">${congeHalfChip(a.s.matricule,date,'AM',congeAt(a.s.matricule,date,'AM'),can)}${congeHalfChip(a.s.matricule,date,'PM',congeAt(a.s.matricule,date,'PM'),can)}</div>
          ${multi?`<div style="display:flex;gap:6px;margin-top:7px;flex-wrap:wrap">
-            ${(admin && a.pending)?`<button class="btn btn-primary btn-sm" style="padding:5px 10px;font-size:11.5px" onclick="validerPeriode(${inlineArg(a.s.matricule)},${inlineArg(per.from)},${inlineArg(per.to)})">${ic('check')} Valider toute la période</button>`:''}
-            ${(admin || mm===a.s.matricule)?`<button class="btn btn-ghost btn-sm" style="padding:5px 10px;font-size:11.5px" onclick="rejeterPeriode(${inlineArg(a.s.matricule)},${inlineArg(per.from)},${inlineArg(per.to)})">${ic('trash')} Retirer toute la période</button>`:''}
+            ${(admin && a.pending)?`<button class="btn btn-primary btn-sm" style="padding:5px 10px;font-size:11.5px" onclick="validerPeriode(${inlineArg(a.s.matricule)},${inlineArg(per.from)},${inlineArg(per.to)},${inlineArg(per.ids[0])})">${ic('check')} Valider toute la période</button>`:''}
+            ${(admin || mm===a.s.matricule)?`<button class="btn btn-ghost btn-sm" style="padding:5px 10px;font-size:11.5px" onclick="rejeterPeriode(${inlineArg(a.s.matricule)},${inlineArg(per.from)},${inlineArg(per.to)},${inlineArg(per.ids[0])})">${ic('trash')} Retirer toute la période</button>`:''}
          </div>`:''}`;
     return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)">${agAvatar(a.s,a.pending)}<div style="flex:1"><b>${esc(a.s.nom)} ${esc(a.s.prenom)}</b>${detail}</div>${(admin && a.pending && !a.autoSat)?`<button class="btn btn-primary btn-sm" title="Valider la journée" onclick="validerCongeDay(${inlineArg(a.s.matricule)},${inlineArg(date)})">${ic('check')}</button>`:''}${((admin || mm===a.s.matricule) && !a.autoSat)?`<button class="icon-btn" title="${a.pending?'Rejeter le congé':'Retirer ce congé'}" onclick="rejeterCongeDay(${inlineArg(a.s.matricule)},${inlineArg(date)})">${ic('trash')}</button>`:''}</div>`;
   }).join('') : '<div style="font-size:13px;color:var(--muted);padding:6px 0">Aucun congé posé ce jour.</div>';
@@ -1610,14 +1610,14 @@ function rejeterCongeDay(mat,date){ state.conges=conges().filter(c=>!(c.matricul
 /* ---- Regroupement des demi-journées en PÉRIODES (demandes) ---- */
 function jourOuvreSuivant(ds){ const d=new Date(ds+'T00:00:00'); do{ d.setDate(d.getDate()+1); }while(d.getDay()===0||d.getDay()===6); return ymd(d); }
 function congesPeriodes(Y, mode){
-  const sel=conges().filter(c=>yearOf(c.date)===Y && (mode==='pending'? c.statut!=='Validé' : (mode==='valid'? c.statut==='Validé' : true)));
+  const sel=conges().filter(c=>mode==='pending'? c.statut!=='Validé' : (mode==='valid'? c.statut==='Validé' : true));
   const groupes={};
   sel.forEach(c=>{ const k=[c.matricule,c.req||'',c.type||'',c.statut||''].join('|'); (groupes[k]=groupes[k]||[]).push(c); });
   const out=[];
   const pousser=(run)=>{
     const dates=[...new Set(run.map(c=>c.date))].sort();
     out.push({ matricule:run[0].matricule, type:run[0].type, statut:run[0].statut,
-      from:dates[0], to:dates[dates.length-1], jours:run.length*0.5, nbJoursDates:dates.length });
+      from:dates[0], to:dates[dates.length-1], jours:run.length*0.5, nbJoursDates:dates.length, ids:run.map(c=>c.id) });
   };
   Object.values(groupes).forEach(list=>{
     list.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
@@ -1629,27 +1629,35 @@ function congesPeriodes(Y, mode){
     }
     pousser(run);
   });
-  return out.sort((a,b)=>a.from.localeCompare(b.from) || a.matricule.localeCompare(b.matricule));
+  // A request that crosses New Year stays whole and appears in both years.
+  return out.filter(p=>yearOf(p.from)<=Y&&yearOf(p.to)>=Y).sort((a,b)=>a.from.localeCompare(b.from) || a.matricule.localeCompare(b.matricule));
+}
+/* Demi-journées d'une période affichée ; ref désigne l'une d'elles et exclut les autres demandes aux mêmes dates */
+function congesDeLaPeriode(mat,from,to,ref){
+  const ids=ref&&congesPeriodes(yearOf(from),'all').find(p=>p.ids.includes(ref))?.ids;
+  if(ref)return conges().filter(c=>ids?.includes(c.id));
+  return conges().filter(c=>c.matricule===mat && c.date>=from && c.date<=to);
 }
 function periodeLabel(p){
   if(p.from===p.to) return dateFR(p.from);
   return 'du '+dateFR(p.from)+' au '+dateFR(p.to);
 }
-function validerPeriode(mat,from,to){
-  let n=0; conges().forEach(c=>{ if(c.matricule===mat && c.date>=from && c.date<=to && c.statut!=='Validé'){ c.statut='Validé'; n++; } });
+function validerPeriode(mat,from,to,ref){
+  if(!congesAdmin())return;
+  let n=0; congesDeLaPeriode(mat,from,to,ref).forEach(c=>{ if(c.statut!=='Validé'){ c.statut='Validé'; n++; } });
   if(!n){ toast('Rien à valider'); return; }
   save();
   const em=salEmail(mat), s=salByMat(mat)||{};
   if(em) notify('Vos congés ont été validés','<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés '+esc(periodeLabel({from,to}))+' (<b>'+nbJours(n*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>',em);
   toastSaved(nbJours(n*0.5)+' j validés'); closeModal(); render();
 }
-function rejeterPeriode(mat,from,to){
+function rejeterPeriode(mat,from,to,ref){
   const s=salByMat(mat)||{};
-  const concernes=conges().filter(c=>c.matricule===mat && c.date>=from && c.date<=to);
+  const concernes=congesDeLaPeriode(mat,from,to,ref);
   if(!concernes.length) return;
   const nb=concernes.length*0.5;
   confirmModal('Supprimer cette période ?', (s.prenom||'')+' '+(s.nom||'')+' — '+periodeLabel({from,to})+' ('+nbJours(nb)+' j)', ()=>{
-    state.conges=conges().filter(c=>!(c.matricule===mat && c.date>=from && c.date<=to));
+    const ids=new Set(concernes.map(c=>c.id)); state.conges=conges().filter(c=>!ids.has(c.id));
     save();
     const em=salEmail(mat);
     if(em && myMat()!==mat) notify('Congés annulés','<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés '+esc(periodeLabel({from,to}))+' ont été <b>annulés</b>.</p>',em);
@@ -1670,8 +1678,8 @@ function congesPendingSide(Y){
           <div style="color:var(--ink)">${esc(periodeLabel(p))}</div>
           <div style="color:var(--pending);font-weight:600">${nbJours(p.jours)} j · ${esc(p.type||'')}</div>
         </div>
-        <button class="btn btn-primary btn-sm" style="padding:6px 9px" title="Valider toute la période" onclick="validerPeriode(${inlineArg(p.matricule)},${inlineArg(p.from)},${inlineArg(p.to)})">${ic('check')}</button>
-        <button class="icon-btn" title="Rejeter toute la période" onclick="rejeterPeriode(${inlineArg(p.matricule)},${inlineArg(p.from)},${inlineArg(p.to)})">${ic('trash')}</button>
+        <button class="btn btn-primary btn-sm" style="padding:6px 9px" title="Valider toute la période" onclick="validerPeriode(${inlineArg(p.matricule)},${inlineArg(p.from)},${inlineArg(p.to)},${inlineArg(p.ids[0])})">${ic('check')}</button>
+        <button class="icon-btn" title="Rejeter toute la période" onclick="rejeterPeriode(${inlineArg(p.matricule)},${inlineArg(p.from)},${inlineArg(p.to)},${inlineArg(p.ids[0])})">${ic('trash')}</button>
       </div>`;
     }).join('') + `<div style="font-size:12px;color:#6b520b;padding-top:10px;font-weight:600">${per.length} période(s) — ${nbJours(totJ)} j au total</div>
       <button class="btn btn-ghost btn-sm no-print" style="width:100%;justify-content:center;margin-top:8px" onclick="validerCongesAll(${Y})">${ic('check')} Tout valider</button>` : `<div style="font-size:12.5px;color:var(--muted);padding-top:10px">Aucun congé en attente.</div>`}
@@ -1918,10 +1926,10 @@ function removePayslip(mat){
   if(!isAdmin(AUTH_USER))return;
   const s=salByMat(mat); if(!s||!s.payslip) return;
   const url=s.payslip;
-  confirmModal('Retirer la fiche de paie ?','La fiche de paie de '+[s.nom,s.prenom].filter(Boolean).join(' ')+' et son coût par jour seront effacés.',()=>{
+  confirmModal('Retirer la fiche de paie ?','La fiche de paie de '+[s.nom,s.prenom].filter(Boolean).join(' ')+', son brut annuel et son coût par jour seront effacés.',()=>{
     const s=salByMat(mat); if(!isAdmin(AUTH_USER)||!s||s.payslip!==url){ closeModal(); return; }
     // The server keeps a file that is still referenced: drop the reference before asking for its deletion.
-    delete s.payslip; delete s.payslipName; s.coutJour=null; save(); deleteFileFromR2(url); closeModal(); toastSaved('Fiche de paie et coût/jour retirés'); render();
+    delete s.payslip; delete s.payslipName; s.coutJour=null; s.brutAnnuel=null; s.brutRefYear=null; save(); deleteFileFromR2(url); closeModal(); toastSaved('Fiche de paie et coût/jour retirés'); render();
   });
 }
 async function recalcPayslip(mat){
@@ -2286,7 +2294,8 @@ function nfInitSign(){
 }
 function nfSignClear(){ const cv=$('#nfSign'); if(cv){ cv.getContext('2d').clearRect(0,0,cv.width,cv.height); } if(nfDraft) nfDraft.signature=null; }
 function notesFrais(){ return state.notesFrais || (state.notesFrais=[]); }
-function nextNumNF(){ const ns=notesFrais().map(n=>Number(n.numero)||0); return (ns.length?Math.max(...ns):0)+1; }
+// A collaborator only receives their own notes: the server supplies the highest number in use.
+function nextNumNF(){ return Math.max(portalLastExpenseNumber,0,...notesFrais().map(n=>Number(n.numero)||0))+1; }
 function nfTotal(n){ return Math.round((n.lignes||[]).reduce((a,l)=>a+(Number(l.montant)||0),0)*100)/100; }
 function nfRembourse(n){ return Math.round((nfTotal(n)-(Number(n.avance)||0))*100)/100; }
 function isAlbert(){ return typeof AUTH_USER!=='undefined' && typeof normEmail==='function' && normEmail(AUTH_USER)==='boulanger.albert@cdinnov.com'; }
@@ -2507,7 +2516,7 @@ function notifyExpenseStatus(note,previousStatus){
   notify(subject,'<p>Bonjour '+esc(person.prenom)+',</p>'+payment+details+balance,email);
 }
 function saveNoteFrais(thenPdf){
-  nfSync(); const n=nfDraft;if(!financeExpenseAllowed(n))return; if(!n.matricule){ toast('Salarié requis'); return; }
+  nfSync(); const n=nfDraft;if(!financeExpenseAllowed(n)||noteFraisVerrouillee(n.id))return; if(!n.matricule){ toast('Salarié requis'); return; }
   const arr=notesFrais(); const idx=arr.findIndex(x=>x.id===n.id);
   const previousStatus=arr[idx]?.statut;
   const copy=JSON.parse(JSON.stringify(n));
@@ -2524,13 +2533,17 @@ function saveNoteFrais(thenPdf){
   if(thenPdf) exportNoteFraisPDF(n.id);
 }
 function delNoteFrais(id){
-  if(!financeExpenseAllowed(notesFrais().find(n=>n.id===id)))return;
+  if(!financeExpenseAllowed(notesFrais().find(n=>n.id===id))||noteFraisVerrouillee(id))return;
   confirmModal('Supprimer cette note de frais ?','Cette action est définitive (justificatifs inclus).',()=>{
     const n=notesFrais().find(x=>x.id===id);
     state.notesFrais=notesFrais().filter(n=>n.id!==id);
     if(n)(n.lignes||[]).forEach(l=>{if(l.justificatif&&!state.notesFrais.some(other=>(other.lignes||[]).some(line=>line.justificatif===l.justificatif)))deleteFileFromR2(l.justificatif);});
     save(); closeModal(); toastSaved('Note supprimée'); render();
   });
+}
+function noteFraisVerrouillee(id){
+  if(isAlbert()||notesFrais().find(n=>n.id===id)?.statut!=='Payée')return false;
+  toast('Cette note est payée : seule la comptabilité peut la modifier ou la supprimer.');return true;
 }
 function dupNoteFrais(id){
   const o=notesFrais().find(n=>n.id===id); if(!financeExpenseAllowed(o)) return;
@@ -2557,8 +2570,8 @@ async function exportNoteFraisPDF(id,preview=false){
   try{
     const lib=await loadJsPDF(); const doc=new lib.jsPDF({unit:'mm',format:'a4'});
     const F='helvetica'; doc.setFont(F,'normal');
-    const s=salByMat(n.matricule)||{}; const nf2=x=>(Number(x)||0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
-    const clean=t=>String(t||'').replace(/→/g,'->').replace(/×/g,'x');
+    const s=salByMat(n.matricule)||{}; const nf2=x=>(Number(x)||0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[\u202f\u00a0]/g,' ')+' €';
+    const clean=t=>String(t||'').replace(/[\u202f\u00a0]/g,' ').replace(/→/g,'->').replace(/×/g,'x');
     const logoImage=document.querySelector('.brand-logo');
     const logo=logoImage?.dataset.pdfSrc||logoImage?.src;
     if(logo){ try{ const lp=doc.getImageProperties(logo); const lw=28; doc.addImage(logo,'PNG',14,9,lw,lp.height*lw/lp.width); }catch(e){} }
@@ -2761,7 +2774,8 @@ async function saveFacture(id,d){
   const user=AUTH_USER,editor=$('#financeEditorRoot');
 
   if(!d.dateFacture && !d.number){ toast('Date ou numéro de facture requis'); return; }
-  const recordId=id||uid();
+  // A second attempt from the same form must complete the first one, never add another invoice.
+  const recordId=id||(editor.dataset.recordId||=uid());
   const originalInvoice=id?structuredClone(factures().find(x=>x.id===id)):null;
   const buttons=[...document.querySelectorAll('#overlay button')];buttons.forEach(b=>b.disabled=true);
   try {
@@ -2774,14 +2788,21 @@ async function saveFacture(id,d){
     }
     const pdfSource=await facturxSaveSelectedPdf(recordId);
     if(AUTH_USER!==user||!editor?.isConnected)throw new Error('La session ou le formulaire a changé.');
-    let f=id?factures().find(x=>x.id===id):null;
+    let f=factures().find(x=>x.id===recordId)||null;const previous=f&&structuredClone(f);
     if(id&&!f)throw new Error('La facture a été supprimée. Rouvrez le facturier.');
     const before=f?facturxSignature(f):null;
     if(f)Object.assign(f,d);else{f=Object.assign({id:recordId,createdAt:new Date().toISOString()},d);factures().push(f);}
     if(pdfSource){f.pdfSource=pdfSource;delete f.pdfRemoved;}
     if(before!==facturxSignature(f)){delete f.facturx;delete f.facturxDraft;delete f.facturxDraftProfile;delete f.facturxDraftSourceSha;}
     save();
-    if(!await cloudPush())throw new Error('La facture n’a pas été enregistrée sur le serveur. Vérifiez le solde du bon et la synchronisation. Votre saisie reste dans ce formulaire.');
+    if(!await cloudPush()){
+      if(portalRefusal){
+        // A refused invoice stays in the form only, so that it cannot block later saves.
+        if(previous)state.factures=factures().map(x=>x.id===recordId?previous:x);else state.factures=factures().filter(x=>x.id!==recordId);
+        const reason=portalRefusal;cloudSave();throw new Error(reason);
+      }
+      throw new Error('La facture n’a pas encore été enregistrée sur le serveur. Votre saisie reste dans ce formulaire. Réessayez.');
+    }
     closeModal();toastSaved('Facture enregistrée'+(pdfSource?' avec son PDF':''));renderFacturier();
   } catch(e){buttons.forEach(b=>b.disabled=false);throw e;}
 }
@@ -3005,7 +3026,7 @@ async function personnelOpenEditor(kind,record,mat){
   const employee=kind==='employee'||kind==='detail'?record&&{...record,photo:photoURL(record.photo)}:undefined;
   let run=0;const history=kind==='detail'?allEnriched().filter(m=>m.matricule===record.matricule).sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(m=>{if(m.statut==='Validé')run+=m.qteSignee;return {m,run};}).reverse():[];
   const actions={close:closeModal,saveMovement:()=>saveMouvement(record?.id||''),saveEmployee:()=>saveSalarie(record?.matricule||''),saveType:()=>saveType(record?.code||''),costPreview:salCoutPreview,regime:salRegimeChanged,photo:salPhotoUpload,removePhoto:salPhotoRemove,newMovement:()=>{closeModal();openMouvement(undefined,record.matricule);}};
-  personnelEditorDispose=module.mountPersonnelEditor(element,{kind,employee,canAddMovement:canAccess('mouvements'),movement:kind==='movement'?record:undefined,movementType:kind==='type'?record:undefined,employees:state.salaries.filter(s=>isAdmin(user)||s.matricule===AUTH_USER_MAT[user]),types:state.types,params:state.params,today:ymd(new Date()),year:currentYear,lockedMat:isAdmin(user)?null:AUTH_USER_MAT[user]||null,row:kind==='detail'?computeYear(currentYear).find(r=>r.sal.matricule===record.matricule):undefined,history,
+  personnelEditorDispose=module.mountPersonnelEditor(element,{kind,employee,canAddMovement:canAccess('mouvements'),movement:kind==='movement'?record:undefined,movementType:kind==='type'?record:undefined,employees:state.salaries.filter(s=>isAdmin(user)||s.matricule===AUTH_USER_MAT[user]),types:kind==='movement'&&!isAdmin(user)?state.types.filter(t=>t.code!=='ALIM_TRANSFO_CP'||record?.type===t.code):state.types,params:state.params,today:ymd(new Date()),year:currentYear,lockedMat:isAdmin(user)?null:AUTH_USER_MAT[user]||null,row:kind==='detail'?computeYear(currentYear).find(r=>r.sal.matricule===record.matricule):undefined,history,
    act:(name,...args)=>{if(AUTH_USER===user&&element.isConnected&&epoch===personnelEditorEpoch)return actions[name]?.(...args);},init:()=>{if(kind==='employee')salCoutPreview();}
   });
   if(kind==='movement'&&!record&&mat&&isAdmin(user))$('#mSal').value=mat;
@@ -3129,9 +3150,13 @@ function saveSalarie(mat){
 function delSalarie(mat){
   if(!isAdmin(AUTH_USER))return;
   const n=state.mouvements.filter(m=>m.matricule===mat).length;
-  confirmModal('Supprimer ce salarié ?', n?`Attention : ${n} mouvement(s) lui sont rattachés et seront aussi supprimés.`:'Aucun mouvement rattaché.',()=>{
+  const demis=conges().filter(c=>c.matricule===mat).length;
+  const attached=[n?`${n} mouvement(s)`:'',demis?`${nbJours(demis*0.5)} jour(s) de congé`:''].filter(Boolean).join(' et ');
+  confirmModal('Supprimer ce salarié ?', attached?`Attention : ${attached} lui sont rattachés et seront aussi supprimés.`:'Aucun mouvement ni congé rattaché.',()=>{
     state.salaries=state.salaries.filter(s=>s.matricule!==mat);
     state.mouvements=state.mouvements.filter(m=>m.matricule!==mat);
+    // Left in place, validated CET days would recreate the movements.
+    state.conges=conges().filter(c=>c.matricule!==mat);
     save(); closeModal(); toastSaved('Salarié supprimé'); render();
   });
 }
@@ -6366,6 +6391,10 @@ function authSetLoading(loading){
 /* Server-authorised bridge for the remaining portal controllers. No credential
    verifier is downloaded or persisted by this client. Built into the classic shell. */
 let portalVersion=0,portalClean='',portalSending=null,portalEpoch=0,portalLoginAttempt=0;
+// Reason of the last definitive refusal, attempts since the last success, and highest expense number on the server.
+let portalRefusal='',portalRetries=0,portalLastExpenseNumber=0;
+// Load in progress, and notifications waiting for the save they announce.
+let portalLoading=null,portalNotices=[];
 const portalBlobs=new Map();
 let portalLogoutPending=false,portalSuspendedUser=null,portalSigninPending=null,portalReconnecting=false;
 function portalForgetUser(){
@@ -6498,6 +6527,7 @@ async function authLogout(){
 }
 function load(){return freshState();}
 function cloudURL(){return location.origin+'/api/v1/portal';}
+window.addEventListener('online',()=>{if(portalUnsaved()&&!portalRefusal&&!window.CDISession.isExpired())cloudPush();});
 function isAdmin(email){
   email=normEmail(email);const account=state.auth?.accounts?.[email];
   return account?.role!==undefined?account.role==='admin':!cloudEnabled()&&AUTH_ADMINS.includes(email);
@@ -6572,16 +6602,26 @@ function save(){
 }
 async function cloudLoad(options={}){
   if(!cloudEnabled()){setSync('local','Local');return true;}
+  if(portalLoading)await portalLoading;
+  const loading=portalReload(options);portalLoading=loading;
+  try{return await loading;}finally{if(portalLoading===loading)portalLoading=null;}
+}
+async function portalReload(options){
+  if(portalSending)await portalSending;
   const user=AUTH_USER,epoch=portalEpoch;if(!user)return false;
   if(portalClean&&JSON.stringify(state)!==portalClean&&!options.discard){setSync('err','Modifications à enregistrer');return false;}
   setSync('busy','Chargement…');
+  const before=JSON.stringify(state);
   try{
     const previousAccess=JSON.stringify(accountModules(user)),wasAdmin=isAdmin(user),previousEmployee=AUTH_USER_MAT[user],data=await portalRead();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
+    const edits=portalClean?portalChanges(before,JSON.stringify(state)):[];clearTimeout(cloudTimer);
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
     portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
-    portalVersion=data.version;portalClean=JSON.stringify(state);currentYear=Number(state.params.anneeSuivi)||currentYear;
+    portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;currentYear=Number(state.params.anneeSuivi)||currentYear;
     await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     setSync('ok','Synchronisé');
+    // Edits made while the server was answering are carried over to the new copy.
+    if(edits.length)try{state=CDIPlatform.applyRecordChanges(state,edits);cloudSave();}catch{toast('Les données ont été actualisées. Votre dernière modification est à refaire.');}
     if(document.body.classList.contains('authed')&&(wasAdmin!==isAdmin(user)||previousEmployee!==AUTH_USER_MAT[user]||previousAccess!==JSON.stringify(accountModules(user)))){
       dashboardForget();financeForget();billingForget();stampingForget();rhForget();missionLettersForget();certificationsForget();personnelForget();marchesForget();agendaForget();budgetsForget();facturxForgetAuth();closeModal();nfDraft=null;
       currentView=firstAllowedView();unlockApp(user);
@@ -6589,9 +6629,12 @@ async function cloudLoad(options={}){
     return true;
   }catch(e){if(AUTH_USER===user)setSync('err',e.status===401?'Connexion expirée':'Chargement impossible');return false;}
 }
+function portalChanges(from,to){return CDIPlatform.recordChanges(JSON.parse(from),JSON.parse(to)).filter(c=>!['majAt','majBy'].includes(c.path[0]));}
 function cloudSave(){if(!cloudEnabled()||!AUTH_USER)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),700);}
 async function cloudPush(){
   if(!cloudEnabled())return true;
+  // A save started during a reload would compare two different copies.
+  if(portalLoading)await portalLoading;
   if(portalSending)return portalSending;
   clearTimeout(cloudTimer);const user=AUTH_USER,epoch=portalEpoch;
   if(!user||!portalVersion)return false;
@@ -6599,14 +6642,21 @@ async function cloudPush(){
     try{
       while(AUTH_USER===user&&portalEpoch===epoch&&JSON.stringify(state)!==portalClean){
         const snapshot=JSON.stringify(state);setSync('busy','Envoi…');
-        const changes=CDIPlatform.recordChanges(JSON.parse(portalClean),JSON.parse(snapshot)).filter(c=>!['majAt','majBy'].includes(c.path[0]));
+        const changes=portalChanges(portalClean,snapshot);
         const response=await portalFetch(cloudURL(),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({changes})});
         const result=await response.json();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
-        portalVersion=result.version;portalClean=snapshot;
+        portalVersion=result.version;portalClean=snapshot;portalRefusal='';portalRetries=0;portalLastExpenseNumber=Number(result.lastExpenseNumber)||portalLastExpenseNumber;
       }
       try{localStorage.removeItem(STORE_KEY+':draft:'+user);}catch{}
-      if(AUTH_USER===user)setSync('ok','Synchronisé');return true;
-    }catch(e){if(AUTH_USER===user&&portalEpoch===epoch){setSync('err',e.status===409?'Conflit · saisie conservée dans cet onglet':'Non enregistré · gardez cet onglet ouvert');toast(e.message);}return false;}
+      if(AUTH_USER===user){setSync('ok','Synchronisé');for(const send of portalNotices.splice(0))send();}return true;
+    }catch(e){if(AUTH_USER===user&&portalEpoch===epoch){
+      const temporary=!e.status||e.status===429||e.status>=500;
+      portalRefusal=temporary?'':e.message;
+      setSync('err',temporary?'Non enregistré · nouvel essai en cours':e.status===409?'Conflit · saisie conservée dans cet onglet':'Modification refusée · touchez pour rétablir');
+      if(!temporary||!portalRetries)toast(e.message);
+      // The interruption may be brief: keep trying while the tab holds the edits.
+      if(temporary){clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),Math.min(60000,5000*2**portalRetries++));}
+    }return false;}
   })();portalSending=pending;
   try{return await pending;}finally{if(portalSending===pending)portalSending=null;}
 }
@@ -6621,7 +6671,9 @@ async function cloudSyncNow(){
 function notify(subject,html,to){
   if(!cloudEnabled()||!AUTH_USER)return;
   const user=AUTH_USER;
-  cloudPush().then(ok=>{if(ok&&AUTH_USER===user)return portalFetch(CLOUD_ENDPOINT.replace(/\/+$/,'')+'/notify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject,html,...(to?{to}:{})})});}).catch(()=>toast('Notification non envoyée. Les données restent enregistrées.'));
+  const send=()=>portalFetch(CLOUD_ENDPOINT.replace(/\/+$/,'')+'/notify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject,html,...(to?{to}:{})})}).catch(()=>toast('Notification non envoyée. Les données restent enregistrées.'));
+  // After an interruption, the message leaves with the save it announces.
+  cloudPush().then(ok=>{if(AUTH_USER!==user)return;if(ok)return send();if(!portalRefusal)portalNotices.push(send);});
 }
 function filesBase(){return location.origin+'/files/';}
 function isRemoteFileURL(src){try{const url=new URL(src,location.href);return [location.origin,'https://cet-data.pascalquilici2b.workers.dev'].includes(url.origin)&&url.pathname.startsWith('/files/');}catch{return false;}}
@@ -6653,7 +6705,7 @@ function deleteFileFromR2(url){if(isRemoteFileURL(url))cloudPush().then(ok=>ok?p
 async function toU8Async(src){if(!src)return new Uint8Array();if(String(src).startsWith('data:'))return dataURLtoU8(src);const r=await privateFileFetch(src);if(!r.ok)throw new Error('Lecture du fichier impossible.');return new Uint8Array(await r.arrayBuffer());}
 async function toDataURLAsync(src){if(!src)return null;if(String(src).startsWith('data:'))return src;const r=await privateFileFetch(src);if(!r.ok)throw new Error('Lecture du fichier impossible.');return fileToDataURL(await r.blob());}
 function portalClear(){
-  portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);portalVersion=0;portalClean='';portalSending=null;
+  portalEpoch++;portalLoginAttempt++;clearTimeout(cloudTimer);portalVersion=0;portalClean='';portalSending=null;portalRefusal='';portalRetries=0;portalLastExpenseNumber=0;portalNotices=[];
   portalSetEmployeeAssignments([]);
   for(const url of portalBlobs.values())URL.revokeObjectURL(url);portalBlobs.clear();
   try{localStorage.removeItem(STORE_KEY);}catch{}state=freshState();
