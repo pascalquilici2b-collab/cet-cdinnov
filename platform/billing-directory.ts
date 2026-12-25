@@ -24,10 +24,15 @@ const directorySQL=`WITH entries AS (
  GROUP BY json_extract(b.data_json,'$.id')
 )`;
 const baseBindings=(kind:BillingDirectoryKind)=>[kind,JSON.stringify(blankParty()),kind];
-export const fold=(text:string)=>text.normalize('NFD').replace(/\p{M}/gu,'').replace(/[œŒ]/g,'oe').replace(/[æÆ]/g,'ae').toLowerCase();
-// D1's built-in lower() covers ASCII. Fold French accented names in the same way as the query.
+// D1's built-in lower() covers ASCII. The query and the stored names go through this same table:
+// a letter outside it stays as typed on both sides, so an exact spelling is always found.
+const foldings=[['àâäáãÀÂÄÁÃ','a'],['éèêëÉÈÊË','e'],['îïíìÎÏÍÌ','i'],['ôöóòõÔÖÓÒÕ','o'],['ùûüúÙÛÜÚ','u'],['ñÑ','n'],['çÇ','c'],['ÿŸ','y'],['œŒ','oe'],['æÆ','ae'],['\u0300\u0301\u0302\u0308\u0327','']];
+export const fold=(text:string)=>{
+ let result=text.normalize('NFC');for(const [letters,replacement] of foldings)for(const letter of letters)result=result.replaceAll(letter,replacement);
+ return result.replace(/[A-Z]/g,letter=>letter.toLowerCase());
+};
 export const foldSQL=(expression:string)=>{
- for(const [letters,replacement] of [['àâäÀÂÄ','a'],['éèêëÉÈÊË','e'],['îïÎÏ','i'],['ôöÔÖ','o'],['ùûüÙÛÜ','u'],['çÇ','c'],['ÿŸ','y'],['œŒ','oe'],['æÆ','ae'],['\u0300\u0301\u0302\u0308\u0327','']])for(const letter of letters)expression=`replace(${expression},'${letter}','${replacement}')`;
+ for(const [letters,replacement] of foldings)for(const letter of letters)expression=`replace(${expression},'${letter}','${replacement}')`;
  return `lower(${expression})`;
 };
 async function get(db:Database,kind:BillingDirectoryKind,id:string){return db.prepare(directorySQL+' SELECT * FROM entries WHERE id=?').bind(...baseBindings(kind),id).first<Row>();}

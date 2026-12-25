@@ -59,6 +59,12 @@ try{
  await page.evaluate(()=>{closeModal();salByMat('004').commentaire='après un refus';save();});
  await ui.equal(async()=>(await employee('004')).commentaire,'après un refus');await saved();
  assert.equal((await h.doc()).factures.some(f=>f.number==='TEST-3'),false);
+ // Same refusal after an interrupted first attempt: the invoice must not come back into the saved data.
+ failPatch();await invoice({fvNum:'TEST-4',fvDate:'2026-12-20',fvCode:'<b>',fvHT:'10',fvTTC:'12'});
+ await ui.match(()=>page.locator('#financeEditorRoot [role=alert]').textContent(),/pas été enregistrée/);await page.locator('#fvSave').click();
+ await ui.match(()=>page.locator('#financeEditorRoot [role=alert]').textContent(),/Identifiant invalide/);
+ await page.evaluate(()=>{closeModal();salByMat('004').commentaire='après deux essais';save();});
+ await ui.equal(async()=>(await employee('004')).commentaire,'après deux essais');await saved();
  console.log('OK Imported invoices: no duplicate after a retry, optional code, isolated refusal');
 
  // Paid notes are read-only outside accounting.
@@ -71,6 +77,11 @@ try{
  assert.match(pdfText,/1 234,56 €/);assert.doesNotMatch(pdfText,/[\u202f\u00a0]/);
  await page.evaluate(()=>{nfDraft=null;nfInitial=null;closeModal();});
  console.log('OK Paid expense notes are read-only and PDF amounts are printable');
+
+ // Old leave format, as in an old backup: overlapping periods give each half-day once.
+ await page.evaluate(()=>{state.conges.push(...[['2027-03-08','2027-03-10'],['2027-03-10','2027-03-11']].map(([dateDebut,dateFin],i)=>({id:'old'+i,matricule:'004',dateDebut,dateFin,type:'Congés payés',statut:'Validé'})));migrateConges();});
+ await ui.equal(async()=>(await h.doc()).conges.filter(c=>c.matricule==='004'&&c.date>='2027-03-08').length,8);await saved();
+ console.log('OK Old leave periods convert without duplicates');
 
  // Removing an employee also removes the leave that would recreate CET movements.
  await page.evaluate(()=>{setView('salaries');delSalarie('005');});await ui.match(()=>page.locator('#overlay').textContent(),/jour\(s\) de congé/);await confirm();

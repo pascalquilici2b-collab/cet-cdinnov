@@ -51,6 +51,11 @@ try{
  assert.equal((await call('/documents',{method:'POST',body:JSON.stringify({id:randomUUID(),data:accented})})).status,201);
  for(const q of ['étude','etude','ÉTUDE',"d'impact",'établissement','ETABLISSEMENT'])assert.equal((await list({kind:'quote',q})).total,1,q);
  assert.equal((await list({kind:'quote',q:'%'})).total,0);
+ for(const [name,searches] of [['Città di Forlì',['Forlì','forli','CITTÀ']],['Muñoz Cámara SL',['Muñoz','munoz','cámara']],['Łódź Åre',['Łódź','Åre']]]){
+  const foreign=blankDraft('quote','2026-10-22');foreign.title='Partenaire';foreign.buyer.name=name;
+  assert.equal((await call('/documents',{method:'POST',body:JSON.stringify({id:randomUUID(),data:foreign})})).status,201);
+  for(const q of searches)assert.equal((await list({kind:'quote',q})).total,1,q);
+ }
  for(const params of ['client=a&client=b','project=a&project=b','client='+('a'.repeat(601)),'project='+('a'.repeat(601))]){
   assert.equal((await call('/documents?'+params)).status,400);
  }

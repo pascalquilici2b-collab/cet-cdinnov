@@ -180,7 +180,7 @@ async function portalFetch(url,options={}){
   if(!response.ok){let message;try{message=(await response.json()).error;}catch{}throw Object.assign(new Error(message||'Accès au portail impossible (HTTP '+response.status+').'),{status:response.status});}
   return response;
 }
-async function portalRead(options={}){return (await portalFetch(cloudURL(),options)).json();}
+async function portalRead(options={}){return (await portalFetch(cloudURL(),{signal:AbortSignal.timeout(30000),...options})).json();}
 const portalLegacyEmails={...SAL_EMAIL};
 function portalSetEmployeeAssignments(people,user,matricule){
   // Replace both lookups together. Stale entries must not drive a personal
@@ -228,10 +228,10 @@ async function portalReload(options){
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
     portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
     portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;if(firstLoad)currentYear=Number(state.params.anneeSuivi)||currentYear;
-    await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
-    setSync('ok','Synchronisé');
     // Edits made while the server was answering are carried over to the new copy.
     if(edits.length)try{state=CDIPlatform.applyRecordChanges(state,edits);cloudSave();}catch{toast('Les données ont été actualisées. Votre dernière modification est à refaire.');}
+    await Promise.race([portalLoadPhotos(),new Promise(done=>setTimeout(done,8000))]);if(AUTH_USER!==user||portalEpoch!==epoch)return false;
+    if(!portalRefusal&&!portalUnsaved())setSync('ok','Synchronisé');
     if(document.body.classList.contains('authed')&&(wasAdmin!==isAdmin(user)||previousEmployee!==AUTH_USER_MAT[user]||previousAccess!==JSON.stringify(accountModules(user)))){
       dashboardForget();financeForget();billingForget();stampingForget();rhForget();missionLettersForget();certificationsForget();personnelForget();marchesForget();agendaForget();budgetsForget();facturxForgetAuth();closeModal();nfDraft=null;
       currentView=firstAllowedView();unlockApp(user);

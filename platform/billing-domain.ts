@@ -128,7 +128,7 @@ export function normalizeDraft(raw:unknown):BillingDraft {
 }
 
 /** French thousands separators are typed or pasted: 1 200,50 is 1200,50. Any other space stays refused. */
-export const withoutThousands=(value:string)=>value.trim().replace(/(\d)\s(?=\d{3}(?!\d))/g,'$1');
+export const withoutThousands=(value:string)=>/^\d{1,3}(?:\s\d{3})+(?:[.,]\d*)?$/.test(value.trim())?value.replace(/\s/g,''):value.trim();
 /** Unsigned decimal -> fixed integer. Empty, exponent, negative and excessive precision fail explicitly. */
 export function billingDecimal(value:string,places:number,label:string):bigint {
   const s=withoutThousands(value).replace(',','.');

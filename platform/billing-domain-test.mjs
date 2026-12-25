@@ -92,7 +92,7 @@ test('readiness adds invoice export fields without imposing them on quotes or ce
 test('typed thousands separators are accepted, ambiguous spaces are not',()=>{
   for(const value of ['1 200,50','1\u202f200,50','1\u00a0200.50'])assert.equal(billingDecimal(value,2,'Prix'),120050n);
   assert.equal(billingDecimal('1 234 567',2,'Prix'),123456700n);
-  for(const value of ['1 2','12 00,50','1 2000','1.200,50','- 1 200'])assert.throws(()=>billingDecimal(value,2,'Prix'),value);
+  for(const value of ['1 2','12 00,50','1 2000','1.200,50','- 1 200','1200 500','1,50 200'])assert.throws(()=>billingDecimal(value,2,'Prix'),value);
   const stored=normalizeDraft(document([{unitPrice:'1 200,50',quantity:'1 000'}]));
   assert.deepEqual([stored.lines[0].unitPrice,stored.lines[0].quantity],['1200,50','1000']);
 });

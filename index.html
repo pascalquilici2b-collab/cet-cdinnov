@@ -1351,13 +1351,13 @@ function migrateConges(){
   if(!congesAdmin())return;
   const arr=state.conges||[];
   if(!arr.some(c=>c && !c.half && c.dateDebut)) return;
-  const out=[];
+  const out=[],used=new Set(arr.filter(c=>c&&c.date&&c.half).map(c=>[c.matricule,c.date,c.half].join('|')));
   arr.forEach(c=>{
     if(c && c.date && c.half){ out.push(c); return; }
     if(c && c.dateDebut){
       const a=new Date(c.dateDebut+'T00:00:00'), b=new Date((c.dateFin||c.dateDebut)+'T00:00:00');
       for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6) continue;
-        const ds=ymd(d); ['AM','PM'].forEach(hf=>out.push({id:uid(),matricule:c.matricule,date:ds,half:hf,type:c.type||'Congés payés',statut:c.statut||'Validé'})); }
+        const ds=ymd(d); ['AM','PM'].forEach(hf=>{ const slot=[c.matricule,ds,hf].join('|'); if(used.has(slot))return; used.add(slot); out.push({id:uid(),matricule:c.matricule,date:ds,half:hf,type:c.type||'Congés payés',statut:c.statut||'Validé'}); }); }
     }
   });
   state.conges=out; save();
@@ -2447,9 +2447,11 @@ function nfJustif(i,input){
   uploadFileToR2(f,'justif-'+(nfDraft.id||'note')+'-'+i).then(url=>{
     if(AUTH_USER!==user)return;
     // The form was closed or the line removed meanwhile: do not leave an unused file behind.
-    if(nfDraft!==draft||!draft.lignes.includes(line)||!$('#nfLines')){deleteFileFromR2(url);return;}
-    nfSync();line.justificatif=url; line.justName=f.name; line.justType=f.type||'';
-    renderNoteEditor();
+    if(nfDraft!==draft||!draft.lignes.includes(line)){deleteFileFromR2(url);return;}
+    // During a preview the form is not on screen: the draft alone is completed.
+    const shown=!!$('#nfLines');if(shown)nfSync();
+    line.justificatif=url; line.justName=f.name; line.justType=f.type||'';
+    if(shown)renderNoteEditor();
     if(oldUrl && oldUrl!==url && !nfFileUsed(oldUrl)) deleteFileFromR2(oldUrl);
   }).catch(()=>toast('Envoi du justificatif impossible')).finally(()=>nfUploads.set(draft,nfUploads.get(draft)-1));
 }
@@ -2782,7 +2784,7 @@ async function saveFacture(id,d){
     }
     const pdfSource=await facturxSaveSelectedPdf(recordId);
     if(AUTH_USER!==user||!editor?.isConnected)throw new Error('La session ou le formulaire a changé.');
-    let f=factures().find(x=>x.id===recordId)||null;const previous=f&&structuredClone(f);
+    let f=factures().find(x=>x.id===recordId)||null;
     if(id&&!f)throw new Error('La facture a été supprimée. Rouvrez le facturier.');
     const before=f?facturxSignature(f):null;
     if(f)Object.assign(f,d);else{f=Object.assign({id:recordId,createdAt:new Date().toISOString()},d);factures().push(f);}
@@ -2792,10 +2794,12 @@ async function saveFacture(id,d){
     if(!await cloudPush()){
       if(portalRefusal){
         // A refused invoice stays in the form only, so that it cannot block later saves.
+        // Compare with the last copy the server accepted: an interrupted first attempt is not one.
+        const previous=cloudEnabled()?(JSON.parse(portalClean).factures||[]).find(x=>x.id===recordId):null;
         if(previous)state.factures=factures().map(x=>x.id===recordId?previous:x);else state.factures=factures().filter(x=>x.id!==recordId);
         const reason=portalRefusal;cloudSave();throw new Error(reason);
       }
-      throw new Error('La facture n’a pas encore été enregistrée sur le serveur. Votre saisie reste dans ce formulaire. Réessayez.');
+      throw new Error('La facture n’a pas été enregistrée sur le serveur. Votre saisie reste dans ce formulaire. Réessayez.');
     }
     closeModal();toastSaved('Facture enregistrée'+(pdfSource?' avec son PDF':''));renderFacturier();
   } catch(e){buttons.forEach(b=>b.disabled=false);throw e;}
@@ -3961,6 +3965,7 @@ function agendaBindCatalog(field,initial){
     input.required=field==='type'&&!selected.length;
   };
   const choose=value=>{
+    $('#overlay').dataset.dirty='1';
     value=value.trim();if(!value){input.focus();return;}
     if(selected.includes(value))selected=selected.filter(v=>v!==value);
     else if(selected.length<max)selected.push(value);else return;
@@ -6607,7 +6612,7 @@ async function portalFetch(url,options={}){
   if(!response.ok){let message;try{message=(await response.json()).error;}catch{}throw Object.assign(new Error(message||'Accès au portail impossible (HTTP '+response.status+').'),{status:response.status});}
   return response;
 }
-async function portalRead(options={}){return (await portalFetch(cloudURL(),options)).json();}
+async function portalRead(options={}){return (await portalFetch(cloudURL(),{signal:AbortSignal.timeout(30000),...options})).json();}
 const portalLegacyEmails={...SAL_EMAIL};
 function portalSetEmployeeAssignments(people,user,matricule){
   // Replace both lookups together. Stale entries must not drive a personal
@@ -6655,10 +6660,10 @@ async function portalReload(options){
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
     portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
     portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;if(firstLoad)currentYear=Number(state.params.anneeSuivi)||currentYear;
-    await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
-    setSync('ok','Synchronisé');
     // Edits made while the server was answering are carried over to the new copy.
     if(edits.length)try{state=CDIPlatform.applyRecordChanges(state,edits);cloudSave();}catch{toast('Les données ont été actualisées. Votre dernière modification est à refaire.');}
+    await Promise.race([portalLoadPhotos(),new Promise(done=>setTimeout(done,8000))]);if(AUTH_USER!==user||portalEpoch!==epoch)return false;
+    if(!portalRefusal&&!portalUnsaved())setSync('ok','Synchronisé');
     if(document.body.classList.contains('authed')&&(wasAdmin!==isAdmin(user)||previousEmployee!==AUTH_USER_MAT[user]||previousAccess!==JSON.stringify(accountModules(user)))){
       dashboardForget();financeForget();billingForget();stampingForget();rhForget();missionLettersForget();certificationsForget();personnelForget();marchesForget();agendaForget();budgetsForget();facturxForgetAuth();closeModal();nfDraft=null;
       currentView=firstAllowedView();unlockApp(user);
