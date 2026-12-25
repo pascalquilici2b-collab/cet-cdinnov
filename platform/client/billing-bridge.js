@@ -5,7 +5,7 @@ function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=tr
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
   if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=avoirs-20261215';document.head.append(link);}
-  return billingModulePromise ||= import('./platform/billing.js?v=avoirs-20261215').catch(error=>{billingModulePromise=null;throw error;});
+  return billingModulePromise ||= import('./platform/billing.js?v=revue-20261225').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
 function billingForget(){

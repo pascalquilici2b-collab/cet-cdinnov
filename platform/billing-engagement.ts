@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import type {Database,Environment,Reply} from './contracts';
 import type {BillingDocument} from './billing-contracts';
 import {boundedBody} from './portal';
+import {billingToday} from './billing-quote-domain';
 import {projectsForMarket} from './project-links';
 import {readVerified,type PrivateBucket} from './billing-generation';
 
@@ -28,7 +29,7 @@ export async function engagementRoute(request:Request,db:Database,env:Environmen
  const params=new URL(request.url).searchParams,refs=record.data.references;
  const marketId=params.get('marketId')??refs.marketId,projectId=params.get('projectId')??refs.projectId??'';
  const reference=(params.get('reference')??refs.orderReference??'').trim()||record.issuance?.number||'';
- const date=params.get('date')||new Date().toISOString().slice(0,10),rawAmount=params.get('amountMinor'),amountMinor=rawAmount===null?Number(record.totals?.netMinor||0):rawAmount===''?null:Number(rawAmount);
+ const date=params.get('date')||billingToday(),rawAmount=params.get('amountMinor'),amountMinor=rawAmount===null?Number(record.totals?.netMinor||0):rawAmount===''?null:Number(rawAmount);
  if(reference.length>120||!/^[\d]{4}-[\d]{2}-[\d]{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||amountMinor!==null&&(!Number.isSafeInteger(amountMinor)||amountMinor<0||amountMinor>1e14))return fail(422,'Vérifiez la référence, la date et le montant de l’engagement.');
  const markets=(await db.prepare('SELECT id,payload FROM markets').all<{id:string;payload:string}>()).results.map(m=>({id:m.id,...JSON.parse(m.payload)})),market=markets.find(m=>m.id===marketId);
  const project=market?projectsForMarket(marketId,markets).find(p=>p.id===projectId):null;

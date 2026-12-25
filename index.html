@@ -551,7 +551,7 @@ body:has(.agenda-shell) .topbar{flex-wrap:wrap;row-gap:12px}
 
 .mk-ai-proposals>div{min-width:0;overflow-wrap:anywhere}.mk-ai-proposals span{white-space:pre-wrap}.mk-panel,.mk-ai-result{min-width:0;max-width:100%;box-sizing:border-box}
 </style>
-<script src="./platform/workspace-client.js?v=certifications-20261222"></script>
+<script src="./platform/workspace-client.js?v=revue-20261225"></script>
 <style id="cdi-session-style">
 /* Shared by the portal, Budgets and Sheets. No network request on expiry. */
 body.cdi-session-locked > :not(#cdi-session-dialog):not(script):not(link):not(style) { visibility:hidden !important; }
@@ -1742,7 +1742,7 @@ function saveConge(){
   const req='dem'+uid();   // identifiant de la demande : toutes les demi-journées posées ensemble forment une seule période
   for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6) continue;
     const ds=ymd(d); congePeriodeHalves(ds,d1,d2,h1,h2).forEach(hf=>{ if(!congeAt(mat,ds,hf)){ conges().push({id:uid(),matricule:mat,date:ds,half:hf,type,statut,req}); added++; } }); }
-  save(); closeModal(); toast(added? `${added/2} jour(s) ajouté(s)` : 'Aucun jour ouvré dans la période');
+  save(); closeModal(); toast(added? `${added/2} jour(s) ajouté(s)` : congePeriodeJours(d1,d2,h1,h2)?'Des congés sont déjà posés sur ces dates':'Aucun jour ouvré dans la période');
   if(statut!=='Validé' && added) scheduleCongesNotify(mat);
   congesSal=mat; congesMonth=a.getMonth(); currentYear=a.getFullYear(); if(currentView==='agenda')agendaState.month=new Date(a.getFullYear(),a.getMonth(),1); render();
 }
@@ -2642,14 +2642,16 @@ async function exportNoteFraisPDF(id,preview=false){
     doc.text("Signature de l'intéressé(e) :",16,y+5); doc.text('Visa contrôle / Accord du directeur :',14+bw+gap+2,y+5);
     doc.setTextColor(0);
     if(n.signature){ try{ doc.addImage(n.signature,'PNG',16,y+8,bw-4,bh-12); }catch(e){} }
+    let separate=0;
     for(const l of (n.lignes||[])){
       const isImgJust = l.justType ? l.justType.indexOf('image/')===0 : /^data:image\//.test(l.justificatif||'');
+      if(l.justificatif && !isImgJust)separate++;
       if(l.justificatif && isImgJust){
         try{
-          const durl=await toDataURLAsync(l.justificatif);
+          const durl=await toDataURLAsync(l.justificatif),p=doc.getImageProperties(durl);
           doc.addPage(); doc.setFont(F,'bold'); doc.setFontSize(10); doc.text('Justificatif - '+(l.categorie||'')+(l.date?' du '+dateFR(l.date):''),14,14);
-          const p=doc.getImageProperties(durl); const w=180, hh=Math.min(p.height*w/p.width,255); doc.addImage(durl,p.fileType||'JPEG',14,20,w,hh);
-        }catch(e){}
+          const scale=Math.min(180/p.width,255/p.height); doc.addImage(durl,p.fileType||'JPEG',14,20,p.width*scale,p.height*scale);
+        }catch(e){separate++;}
       }
     }
     const filename='Note_de_frais_N'+(n.numero||'')+'_'+(s.nom||'').replace(/\s+/g,'')+'.pdf';
@@ -2661,7 +2663,7 @@ async function exportNoteFraisPDF(id,preview=false){
       $('#nfPreviewDownload').onclick=()=>doc.save(filename);
       $('#nfPreviewClose').onclick=()=>id?closeModal():renderNoteEditor();
       financeEditorDispose=module.mountExpensePreview($('#nfPreviewRoot'),blob);
-    }else{doc.save(filename);toast('PDF généré');}
+    }else{doc.save(filename);toast(separate?'PDF généré sans '+separate+' justificatif'+(separate>1?'s':'')+' non intégrable'+(separate>1?'s':'')+' (PDF ou image illisible) : à joindre à part.':'PDF généré');}
   }catch(e){ toast(e.message||'Erreur lors de la génération du PDF'); }
 }
 
@@ -2906,7 +2908,7 @@ let financeEditorDispose=null,financeEditorEpoch=0,financeClientStatus='',financ
 let nfPage=1,nfPer=20;
 function financeModule(){
   if(!$('#financeStyle')){const link=document.createElement('link');link.id='financeStyle';link.rel='stylesheet';link.href='platform/finance.css?v=rubriques-20261224';document.head.append(link);}
-  return financeModulePromise ||= import('./platform/finance.js?v=rubriques-20261224').catch(error=>{financeModulePromise=null;throw error;});
+  return financeModulePromise ||= import('./platform/finance.js?v=revue-20261225').catch(error=>{financeModulePromise=null;throw error;});
 }
 function financeForget(){financeEpoch++;financeMounted?.dispose();financeMounted=null;financeView=null;$('#financeRoot')?.remove();}
 function financeEditorForget(){financeEditorEpoch++;if(financeEditorDispose){financeEditorDispose();financeEditorDispose=null;}}
@@ -6977,7 +6979,7 @@ function billingLockForLogout(){billingLogoutPending=true;$('#content').inert=tr
 function billingUnlockLogout(){billingLogoutPending=false;$('#content').inert=false;}
 function billingModule(){
   if(!$('#billingStyle')){const link=document.createElement('link');link.id='billingStyle';link.rel='stylesheet';link.href='platform/billing.css?v=avoirs-20261215';document.head.append(link);}
-  return billingModulePromise ||= import('./platform/billing.js?v=avoirs-20261215').catch(error=>{billingModulePromise=null;throw error;});
+  return billingModulePromise ||= import('./platform/billing.js?v=revue-20261225').catch(error=>{billingModulePromise=null;throw error;});
 }
 function billingLeave(){return billingMounted?.canLeave?.()!==false;}
 function billingForget(){

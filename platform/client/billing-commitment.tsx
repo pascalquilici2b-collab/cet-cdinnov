@@ -5,11 +5,12 @@ import {Link2,Upload,X,Sparkles,Plus} from 'lucide-react';
 import type {BillingDocument,BillingInvoiceSelection,BillingTransport,BillingEngagement,BillingContext} from '../billing-contracts';
 import {Field} from './billing-fields';
 import {analyzeCommitmentFile} from './commitment-document-analysis';
+import {billingToday} from '../billing-quote-domain';
 import './billing-support.css';
 export function InvoiceFromQuote({record,disabled,transport,onBusy,onDocument,onConvert}:{record:BillingDocument;disabled:boolean;transport:BillingTransport;onBusy:(v:string)=>void;onDocument:(d:BillingDocument)=>void;onConvert:(d:BillingDocument,s?:BillingInvoiceSelection)=>Promise<void>}){
  const [open,setOpen]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState(''),[kind,setKind]=useState<BillingEngagement['kind']>('order'),[file,setFile]=useState<File|null>(null);
  const dialog=useRef<HTMLDialogElement>(null);
- const [context,setContext]=useState<BillingContext|null>(null),[reference,setReference]=useState(record.data.references.orderReference||''),[date,setDate]=useState(new Date().toISOString().slice(0,10)),[amount,setAmount]=useState(record.totals?(Number(record.totals.netMinor)/100).toFixed(2):''),[marketId,setMarketId]=useState(record.data.references.marketId),[projectId,setProjectId]=useState(record.data.references.projectId||'');
+ const [context,setContext]=useState<BillingContext|null>(null),[reference,setReference]=useState(record.data.references.orderReference||''),[date,setDate]=useState(billingToday()),[amount,setAmount]=useState(record.totals?(Number(record.totals.netMinor)/100).toFixed(2):''),[marketId,setMarketId]=useState(record.data.references.marketId),[projectId,setProjectId]=useState(record.data.references.projectId||'');
  useEffect(()=>{if(!open)return;let live=true;transport.context().then(c=>{if(live)setContext(c);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[open,transport]);
  const [engagement,setEngagement]=useState(record.data.references.engagement||''),[serviceCode,setServiceCode]=useState(record.data.references.serviceCode||''),[marketReference,setMarketReference]=useState(record.data.references.marketReference||''),[otherReference,setOtherReference]=useState(record.data.references.otherReference||''),[extra,setExtra]=useState(!!record.data.references.otherReference),[analysis,setAnalysis]=useState(''),[readingWarnings,setReadingWarnings]=useState<string[]>([]);
  const market=context?.markets.find(m=>m.id===marketId),project=market?.projects?.find(p=>p.id===projectId);
