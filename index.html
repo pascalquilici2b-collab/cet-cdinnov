@@ -278,6 +278,8 @@
   .hint{font-size:11px;color:var(--muted-2)}
   .preview{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
   .preview b{color:var(--ink)}
+  .cg-etat{color:var(--ok);font-weight:700}.cg-etat.attente{color:var(--pending)}
+  [data-theme=dark] .cg-etat{color:#6fcf9f}[data-theme=dark] .cg-etat.attente{color:#e0bd5a}
 
   /* employee detail */
   .detail-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
@@ -866,7 +868,7 @@ body.authed .auth-gate{display:none}
 <link rel="stylesheet" href="platform/design-system.css">
 <link rel="preload" href="design/brand/fonts/BarlowSemiCondensed-SemiBold-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="design/portal.css?v=revue-20261225">
-<link rel="stylesheet" href="design/apple.css?v=revue-20261225">
+<link rel="stylesheet" href="design/apple.css?v=feries-20261225">
 <link rel="stylesheet" href="design/interface-refresh.css?v=stamping-allocation-20261025">
 <link rel="stylesheet" href="design/interactions.css?v=revue-20261225">
 <link rel="stylesheet" href="design/rh-navigation.css?v=rh-workspace-20261106">
@@ -1025,7 +1027,7 @@ function setSync(kind,txt){ const p=$('#syncPill'); if(!p) return; p.dataset.sta
 let _cgNotifyTimer=null;
 function scheduleCongesNotify(mat){
   clearTimeout(_cgNotifyTimer);
-  _cgNotifyTimer=setTimeout(()=>{ const days=conges().filter(c=>c.matricule===mat && c.statut!=='Validé').length*0.5 + autoSamedisList(mat).filter(x=>x.statut!=='Validé').length; if(days>0){ const s=salByMat(mat)||{}; notify('Congés en attente — '+(s.nom||'')+' '+(s.prenom||''), '<p><b>'+esc(s.nom)+' '+esc(s.prenom)+'</b> a posé des congés <b>en attente de validation</b> : <b>'+nbJours(days)+' jour(s)</b> au total.</p><p>Connectez-vous à l\'outil pour les valider.</p>'); } }, 4500);
+  _cgNotifyTimer=setTimeout(()=>{ const days=joursDecomptes(mat).filter(x=>x.statut!=='Validé').reduce((n,x)=>n+x.days,0); if(days>0){ const s=salByMat(mat)||{}; notify('Congés en attente — '+(s.nom||'')+' '+(s.prenom||''), '<p><b>'+esc(s.nom)+' '+esc(s.prenom)+'</b> a posé des congés <b>en attente de validation</b> : <b>'+nbJours(days)+' jour(s)</b> au total.</p><p>Connectez-vous à l\'outil pour les valider.</p>'); } }, 4500);
 }
 
 
@@ -1304,7 +1306,7 @@ function congesSalList(){ return congesAdmin()? state.salaries : state.salaries.
 function congesEffStatut(){ return congesAdmin()? congesStatut : 'En attente'; }
 const SAL_EMAIL = {'001':'quilici.pascal@cdinnov.com','002':'pasqualini.david@cdinnov.com','003':'boulanger.albert@cdinnov.com','004':'calendini.matthieu@cdinnov.com','005':'vincenti.paulmichel@cdinnov.com'};
 function salEmail(mat){ return SAL_EMAIL[mat]||null; }
-function cpPris(mat,Y){ let j=conges().filter(c=>c.matricule===mat && c.type==='Congés payés' && yearOf(c.date)===Y && c.statut==='Validé').length*0.5; j+=autoSamedisList(mat).filter(x=>x.statut==='Validé' && yearOf(x.date)===Y).length; return j; }
+function cpPris(mat,Y){ return joursDecomptes(mat).filter(x=>x.type==='Congés payés' && x.statut==='Validé' && yearOf(x.date)===Y).reduce((n,x)=>n+x.days,0); }
 function migrateCP(){
   // Other employees' balances are deliberately omitted from collaborator views.
   // Missing values must not become attempted writes to their private records.
@@ -1360,7 +1362,8 @@ function reconcileCetMovements(){
   const valid={}; (state.conges||[]).forEach(c=>{ if(c && c.type==='Jour CET' && c.statut==='Validé' && c.id) valid[c.id]=c; });
   state.mouvements = state.mouvements.filter(m=> m.src!=='cetconge' || valid[m.srcConge]);
   const have=new Set(state.mouvements.filter(m=>m.src==='cetconge').map(m=>m.srcConge));
-  Object.values(valid).forEach(c=>{ if(!have.has(c.id)) state.mouvements.push({id:uid(), date:c.date, matricule:c.matricule, type:'UTIL_CP', qte:0.5, statut:'Validé', commentaire:'Jour CET (congé)', src:'cetconge', srcConge:c.id}); });
+  // Un férié ne débite pas le CET ; un mouvement déjà enregistré n'est jamais retiré pour autant.
+  Object.values(valid).forEach(c=>{ if(!have.has(c.id) && !jourFerie(c.date)) state.mouvements.push({id:uid(), date:c.date, matricule:c.matricule, type:'UTIL_CP', qte:0.5, statut:'Validé', commentaire:'Jour CET (congé)', src:'cetconge', srcConge:c.id}); });
 }
 function csvNombre(v){return csvCell(typeof v==='number'?String(v).replace('.',','):v);}
 function toggleHalf(mat,date,half){
@@ -1400,42 +1403,27 @@ function calendarHTML(mat,Y,M){
     const dow=new Date(Y,M,day).getDay(); const isSat=dow===6, isSun=dow===0, we=isSat||isSun;
     let halves, dnClick='', dnTitle='';
     if(isSun){ halves='<div class="hf we"></div><div class="hf we"></div>'; }
-    else if(isSat){ const auto=autoSamediInfo(mat,date); if(auto){ halves=autoSatHalf(auto)+autoSatHalf(auto); dnTitle='Samedi décompté (vendredi en congés payés)'; } else { halves='<div class="hf we"></div><div class="hf we"></div>'; } }
+    else if(isSat){ const auto=jourAutoInfo(mat,date); if(auto){ halves=autoSatHalf(auto)+autoSatHalf(auto); dnTitle='Samedi décompté (convention)'; } else { halves='<div class="hf we"></div><div class="hf we"></div>'; } }
     else { halves=halfCell(congeAt(mat,date,'AM'),mat,date,'AM')+halfCell(congeAt(mat,date,'PM'),mat,date,'PM'); dnClick=`onclick="toggleDay(${inlineArg(mat)},${inlineArg(date)})"`; dnTitle='Cliquer le numéro = journée entière'; }
     cells += `<div class="day ${we?'we':''}"><div class="dn" ${dnClick} title="${dnTitle}">${day}</div><div class="halves">${halves}</div></div>`;
   }
   return `<div class="cal">${heads}${cells}</div>`;
 }
-/* Convention : un vendredi entierement en Conges payes decompte aussi le samedi suivant. */
-function autoSamedisList(mat){
-  const out=[], byDate={};
-  conges().filter(c=>c.matricule===mat && c.type==='Congés payés').forEach(c=>{ (byDate[c.date]=byDate[c.date]||{})[c.half]=c; });
-  Object.keys(byDate).forEach(fd=>{ const dd=new Date(fd+'T00:00:00');
-    if(dd.getDay()===5 && byDate[fd].AM && byDate[fd].PM){ const sat=new Date(dd); sat.setDate(sat.getDate()+1); const ref=byDate[fd].PM||byDate[fd].AM;
-      out.push({date:ymd(sat), type:ref.type, statut:ref.statut}); } });
-  return out;
-}
-function autoSamediInfo(mat,date){
-  const dd=new Date(date+'T00:00:00'); if(dd.getDay()!==6) return null;
-  const fri=new Date(dd); fri.setDate(fri.getDate()-1); const fd=ymd(fri);
-  const am=congeAt(mat,fd,'AM'), pm=congeAt(mat,fd,'PM');
-  if(am&&pm){ const ref=pm||am; if(ref.type==='Congés payés') return {type:ref.type, statut:ref.statut}; }
-  return null;
-}
-function autoSatHalf(a){ const col=CONGES_TYPE_COLOR[a.type]||'#1786c9'; const pend=a.statut!=='Validé'; return `<div class="hf on ${pend?'pend':''}" style="background:${col};cursor:default" title="Samedi décompté (vendredi en congés payés)"></div>`; }
+/* Règle de décompte partagée (agenda/leave-periods.mjs) : fériés non décomptés, sauf un vendredi férié
+   quand le jeudi est posé en entier (vendredi et samedi comptent) ; un vendredi posé compte aussi le samedi. */
+function jourFerie(date){ return CDILeavePeriods.isHoliday(date); }
+function joursDecomptes(mat){ return CDILeavePeriods.leaveDays(conges().filter(c=>c.matricule===mat)); }
+function jourAutoInfo(mat,date){ return joursDecomptes(mat).find(x=>x.source && x.date===date) || null; }
+function autoSatHalf(a){ const col=CONGES_TYPE_COLOR[a.type]||'#1786c9'; const pend=a.statut!=='Validé'; return `<div class="hf on ${pend?'pend':''}" style="background:${col};cursor:default" title="Samedi décompté (convention)"></div>`; }
 function joursValideAnnee(mat,Y){
-  let j=conges().filter(c=>c.matricule===mat && yearOf(c.date)===Y && c.statut==='Validé').length*0.5;
-  j+=autoSamedisList(mat).filter(s=>s.statut==='Validé' && yearOf(s.date)===Y).length;
-  return j;
+  return joursDecomptes(mat).filter(x=>x.statut==='Validé' && yearOf(x.date)===Y).reduce((n,x)=>n+x.days,0);
 }
 
 function renderConges(){
   if(currentView==='agenda'){renderAgenda();return;}
   migrateConges(); migrateCP();
   const Y=currentYear; const cont=$('#content');
-  const list=conges().filter(c=>yearOf(c.date)===Y);
-  let satA=0; state.salaries.forEach(s=>{ autoSamedisList(s.matricule).forEach(x=>{ if(yearOf(x.date)===Y && x.statut!=='Validé') satA++; }); });
-  const totalAttente=list.filter(c=>c.statut!=='Validé').length*0.5 + satA;
+  const totalAttente=state.salaries.reduce((t,s)=>t+joursDecomptes(s.matricule).filter(x=>yearOf(x.date)===Y && x.statut!=='Validé').reduce((n,x)=>n+x.days,0),0);
   const mm=myMat();
   const legend = state.salaries.map(s=>`<span class="lg"><span class="agdot" style="background:${congesAgentColor(s.matricule)}"></span>${esc(s.prenom||s.nom)}</span>`).join('')
     + `<span class="lg"><span class="agdot" style="background:var(--muted-2);opacity:.45;border:1px dashed var(--muted)"></span>plus clair = en attente</span>`
@@ -1488,10 +1476,10 @@ function agAvatar(s,pend,half){
   return `<span class="agslot ${pend?'pend':''}" style="--agc:${col}" title="${tt}">${chip}<span class="aghalf">${half==='AM'?'M':'A-M'}</span></span>`;
 }
 function congesDayAgents(date){
-  const dd=new Date(date+'T00:00:00'); const out=[];
+  const out=[];
   state.salaries.forEach(s=>{
     const halves=conges().filter(c=>c.matricule===s.matricule && c.date===date);
-    let autoSat=null; if(dd.getDay()===6){ const ai=autoSamediInfo(s.matricule,date); if(ai) autoSat=ai; }
+    const autoSat=jourAutoInfo(s.matricule,date);
     if(halves.length||autoSat){ const allValid=halves.every(h=>h.statut==='Validé') && (!autoSat||autoSat.statut==='Validé'); out.push({s,halves,autoSat,pending:!allValid,type:(halves[0]||autoSat||{}).type}); }
   });
   return out;
@@ -1527,13 +1515,14 @@ function congeDayMenu(date){
   const ags=congesDayAgents(date); const admin=congesAdmin(); const mm=myMat();
   const dow=new Date(date+'T00:00:00').getDay(); const we=(dow===0||dow===6);
   const rows = ags.length ? ags.map(a=>{
-    const st = a.pending?'<span style="color:var(--pending);font-weight:700">en attente</span>':'<span style="color:var(--ok);font-weight:700">validé</span>';
-    const can = (admin || mm===a.s.matricule) && !a.autoSat && !we;
-    const per = a.autoSat? null : periodeDuJour(a.s.matricule,date,a.pending);
+    const st = a.pending?'<span class="cg-etat attente">en attente</span>':'<span class="cg-etat">validé</span>';
+    const conv = a.autoSat && !a.halves.length;   // jour décompté sans avoir été posé
+    const can = (admin || mm===a.s.matricule) && !conv && !we;
+    const per = conv? null : periodeDuJour(a.s.matricule,date,a.pending);
     const multi = per && per.from!==per.to;
-    const detail = a.autoSat
-      ? `<div style="font-size:12px;color:var(--muted)">${esc(a.type||'')} · samedi (convention) · ${st}</div>`
-      : `<div style="font-size:12px;color:var(--muted);margin-bottom:5px">${esc(a.type||'')} · ${st}${multi?` · période ${esc(periodeLabel(per))} (${nbJours(per.jours)} j)`:''}</div>
+    const detail = conv
+      ? `<div style="font-size:12px;color:var(--muted)">${esc(a.type||'')} · ${a.autoSat.countedHoliday?'vendredi férié décompté (jeudi posé)':'samedi (convention)'} · ${st}</div>`
+      : `<div style="font-size:12px;color:var(--muted);margin-bottom:5px">${esc(a.type||'')} · ${st}${multi?` · période ${esc(periodeLabel(per))} (${periodeJoursTexte(per)})`:''}</div>
          <div style="display:flex;gap:6px">${congeHalfChip(a.s.matricule,date,'AM',congeAt(a.s.matricule,date,'AM'),can)}${congeHalfChip(a.s.matricule,date,'PM',congeAt(a.s.matricule,date,'PM'),can)}</div>
          ${multi?`<div style="display:flex;gap:6px;margin-top:7px;flex-wrap:wrap">
             ${(admin && a.pending)?`<button class="btn btn-primary btn-sm" style="padding:5px 10px;font-size:11.5px" onclick="validerPeriode(${inlineArg(a.s.matricule)},${inlineArg(per.from)},${inlineArg(per.to)},${inlineArg(per.ids[0])})">${ic('check')} Valider toute la période</button>`:''}
@@ -1542,7 +1531,8 @@ function congeDayMenu(date){
     return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)">${agAvatar(a.s,a.pending)}<div style="flex:1"><b>${esc(a.s.nom)} ${esc(a.s.prenom)}</b>${detail}</div>${(admin && a.pending && !a.autoSat)?`<button class="btn btn-primary btn-sm" title="Valider la journée" onclick="validerCongeDay(${inlineArg(a.s.matricule)},${inlineArg(date)})">${ic('check')}</button>`:''}${((admin || mm===a.s.matricule) && !a.autoSat)?`<button class="icon-btn" title="${a.pending?'Rejeter le congé':'Retirer ce congé'}" onclick="rejeterCongeDay(${inlineArg(a.s.matricule)},${inlineArg(date)})">${ic('trash')}</button>`:''}</div>`;
   }).join('') : '<div style="font-size:13px;color:var(--muted);padding:6px 0">Aucun congé posé ce jour.</div>';
   const posteurs = admin ? state.salaries : state.salaries.filter(s=>s.matricule===mm);
-  const poser = (!we && posteurs.length) ? `
+  const ferie=jourFerie(date);
+  const poser = ferie && !we ? '<p style="font-size:13px;color:var(--muted);margin:14px 0 0">Jour férié : aucun congé à poser.</p>' : (!we && posteurs.length) ? `
     <div style="margin-top:16px;padding-top:14px;border-top:2px solid var(--line-strong)">
       <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:9px">Poser ce jour</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -1562,6 +1552,7 @@ function congePostDay(date, period){
   const mat = (congesAdmin() && selMat) ? selMat.value : myMat();
   const type = selType ? selType.value : 'Congés payés';
   if(!mat){ toast('Salarié introuvable'); return; }
+  if(jourFerie(date)){ toast('Jour férié : aucun congé à poser'); return; }
   const halves = period==='FULL' ? ['AM','PM'] : [period];
   const st=congesEffStatut(); let added=0;
   halves.forEach(hf=>{ if(!congeAt(mat,date,hf)){ conges().push({id:uid(),matricule:mat,date,half:hf,type,statut:st}); added++; } });
@@ -1574,6 +1565,7 @@ function congeToggleHalfDay(mat,date,half){
   if(!(congesAdmin() || myMat()===mat)){ toast('Action non autorisée'); return; }
   const ex=congeAt(mat,date,half);
   if(ex){ state.conges=conges().filter(c=>c!==ex); toastSaved((half==='AM'?'Matin':'Après-midi')+' retiré'); }
+  else if(jourFerie(date)){ toast('Jour férié : aucun congé à poser'); return; }
   else {
     const st=congesEffStatut();
     const ref=conges().find(c=>c.matricule===mat && c.date===date);
@@ -1586,23 +1578,31 @@ function congeToggleHalfDay(mat,date,half){
 function validerCongeDay(mat,date){ let n=0; conges().forEach(c=>{ if(c.matricule===mat && c.date===date && c.statut!=='Validé'){ c.statut='Validé'; n++; } }); save(); if(n>0){ const em=salEmail(mat); const s=salByMat(mat)||{}; if(em) notify('Congé validé','<p>Bonjour '+esc(s.prenom)+', votre congé du <b>'+dateFR(date)+'</b> a été <b>validé</b>.</p>',em); } closeModal(); renderConges(); }
 function rejeterCongeDay(mat,date){ state.conges=conges().filter(c=>!(c.matricule===mat && c.date===date)); save(); const em=salEmail(mat); const s=salByMat(mat)||{}; if(em && myMat()!==mat) notify('Congé annulé','<p>Bonjour '+esc(s.prenom)+', votre congé du <b>'+dateFR(date)+'</b> a été <b>annulé</b>.</p>',em); toastSaved('Congé retiré'); closeModal(); renderConges(); }
 /* ---- Regroupement des demi-journées en PÉRIODES (demandes) ---- */
-function jourOuvreSuivant(ds){ const d=new Date(ds+'T00:00:00'); do{ d.setDate(d.getDate()+1); }while(d.getDay()===0||d.getDay()===6); return ymd(d); }
+function jourOuvreSuivant(ds){ const d=new Date(ds+'T00:00:00'); do{ d.setDate(d.getDate()+1); }while(d.getDay()===0||d.getDay()===6||jourFerie(ymd(d))); return ymd(d); }
+/* Jours posés et jours décomptés d'un ensemble de demi-journées d'un salarié. Un jour ajouté par la convention est
+   rattaché à une seule demi-journée posée : deux demandes sur le même jour ne le comptent pas deux fois. */
+function decompteDe(liste,cache={}){
+  const jours=liste.filter(c=>!jourFerie(c.date)).length*0.5; if(!liste.length) return {jours,decompte:jours};
+  const mat=liste[0].matricule, ids=new Set(liste.map(c=>c.id));
+  const ajoutes=cache[mat]||=joursDecomptes(mat).filter(x=>x.source).map(x=>conges().filter(c=>c.matricule===mat && c.date===x.source && c.type===x.type && c.statut===x.statut).sort((a,b)=>(a.half||'').localeCompare(b.half||'')).pop()?.id);
+  return {jours,decompte:jours+ajoutes.filter(id=>ids.has(id)).length};
+}
 function congesPeriodes(Y, mode){
   const sel=conges().filter(c=>mode==='pending'? c.statut!=='Validé' : (mode==='valid'? c.statut==='Validé' : true));
   const groupes={};
   sel.forEach(c=>{ const k=[c.matricule,c.req||'',c.type||'',c.statut||''].join('|'); (groupes[k]=groupes[k]||[]).push(c); });
-  const out=[];
+  const out=[], auto={};
   const pousser=(run)=>{
     const dates=[...new Set(run.map(c=>c.date))].sort();
     out.push({ matricule:run[0].matricule, type:run[0].type, statut:run[0].statut,
-      from:dates[0], to:dates[dates.length-1], jours:run.length*0.5, nbJoursDates:dates.length, ids:run.map(c=>c.id) });
+      from:dates[0], to:dates[dates.length-1], ...decompteDe(run,auto), nbJoursDates:dates.length, ids:run.map(c=>c.id) });
   };
   Object.values(groupes).forEach(list=>{
     list.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
     let run=[list[0]];
     for(let i=1;i<list.length;i++){
       const prev=run[run.length-1].date, cur=list[i].date;
-      if(cur===prev || jourOuvreSuivant(prev)===cur) run.push(list[i]);
+      if(cur<=jourOuvreSuivant(prev)) run.push(list[i]);
       else { pousser(run); run=[list[i]]; }
     }
     pousser(run);
@@ -1616,25 +1616,29 @@ function congesDeLaPeriode(mat,from,to,ref){
   if(ref)return conges().filter(c=>ids?.includes(c.id));
   return conges().filter(c=>c.matricule===mat && c.date>=from && c.date<=to);
 }
+/* « 1 j », ou « 1 j posé, 3 j décomptés » quand la convention ajoute des jours */
+function periodeJoursTexte(p){ return p.decompte===p.jours?nbJours(p.jours)+' j':nbJours(p.jours)+' j posé'+(p.jours>=2?'s':'')+', '+nbJours(p.decompte)+' j décomptés'; }
+function periodeJoursMail(p){ return nbJours(p.jours)+' jour(s)'+(p.decompte===p.jours?'':' posé(s), '+nbJours(p.decompte)+' décompté(s)'); }
 function periodeLabel(p){
   if(p.from===p.to) return dateFR(p.from);
   return 'du '+dateFR(p.from)+' au '+dateFR(p.to);
 }
 function validerPeriode(mat,from,to,ref){
   if(!congesAdmin())return;
-  let n=0; congesDeLaPeriode(mat,from,to,ref).forEach(c=>{ if(c.statut!=='Validé'){ c.statut='Validé'; n++; } });
-  if(!n){ toast('Rien à valider'); return; }
+  const attente=congesDeLaPeriode(mat,from,to,ref).filter(c=>c.statut!=='Validé'), nb=decompteDe(attente);
+  if(!attente.length){ toast('Rien à valider'); return; }
+  attente.forEach(c=>{ c.statut='Validé'; });
   save();
   const em=salEmail(mat), s=salByMat(mat)||{};
-  if(em) notify('Vos congés ont été validés','<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés '+esc(periodeLabel({from,to}))+' (<b>'+nbJours(n*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>',em);
-  toastSaved(nbJours(n*0.5)+' j validés'); closeModal(); render();
+  if(em) notify('Vos congés ont été validés','<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés '+esc(periodeLabel({from,to}))+' (<b>'+periodeJoursMail(nb)+'</b>) ont été <b>validés</b>.</p>',em);
+  toastSaved('Congés validés ('+periodeJoursTexte(nb)+')'); closeModal(); render();
 }
 function rejeterPeriode(mat,from,to,ref){
   const s=salByMat(mat)||{};
   const concernes=congesDeLaPeriode(mat,from,to,ref);
   if(!concernes.length) return;
-  const nb=concernes.length*0.5;
-  confirmModal('Supprimer cette période ?', (s.prenom||'')+' '+(s.nom||'')+' — '+periodeLabel({from,to})+' ('+nbJours(nb)+' j)', ()=>{
+  const nb=decompteDe(concernes);
+  confirmModal('Supprimer cette période ?', (s.prenom||'')+' '+(s.nom||'')+' — '+periodeLabel({from,to})+' ('+periodeJoursTexte(nb)+')', ()=>{
     const ids=new Set(concernes.map(c=>c.id)); state.conges=conges().filter(c=>!ids.has(c.id));
     save();
     const em=salEmail(mat);
@@ -1654,7 +1658,7 @@ function congesPendingSide(Y){
         <div style="flex:1;font-size:12.5px;min-width:0">
           <b>${esc(s.prenom||'')} ${esc(s.nom||'')}</b>
           <div style="color:var(--ink)">${esc(periodeLabel(p))}</div>
-          <div style="color:var(--pending);font-weight:600">${nbJours(p.jours)} j · ${esc(p.type||'')}</div>
+          <div style="color:var(--pending);font-weight:600">${periodeJoursTexte(p)} · ${esc(p.type||'')}</div>
         </div>
         <button class="btn btn-primary btn-sm" style="padding:6px 9px" title="Valider toute la période" onclick="validerPeriode(${inlineArg(p.matricule)},${inlineArg(p.from)},${inlineArg(p.to)},${inlineArg(p.ids[0])})">${ic('check')}</button>
         <button class="icon-btn" title="Rejeter toute la période" onclick="rejeterPeriode(${inlineArg(p.matricule)},${inlineArg(p.from)},${inlineArg(p.to)},${inlineArg(p.ids[0])})">${ic('trash')}</button>
@@ -1663,8 +1667,16 @@ function congesPendingSide(Y){
       <button class="btn btn-ghost btn-sm no-print" style="width:100%;justify-content:center;margin-top:8px" onclick="validerCongesAll(${Y})">${ic('check')} Tout valider</button>` : `<div style="font-size:12.5px;color:var(--muted);padding-top:10px">Aucun congé en attente.</div>`}
   </div>`;
 }
-function validerCongesSal(mat,Y){ let n=0; conges().forEach(c=>{ if(c.matricule===mat && yearOf(c.date)===Y && c.statut!=='Validé'){ c.statut='Validé'; n++; } }); save(); if(n>0){ const em=salEmail(mat); const s=salByMat(mat)||{}; if(em) notify('Vos congés ont été validés', '<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés (<b>'+nbJours(n*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>', em); } toast(n?(n*0.5)+' j validés':'Rien à valider'); render(); }
-function validerCongesAll(Y){ const byMat={},ids=new Set(congesPeriodes(Y,'pending').flatMap(p=>p.ids)); conges().forEach(c=>{ if(ids.has(c.id) && c.statut!=='Validé'){ c.statut='Validé'; byMat[c.matricule]=(byMat[c.matricule]||0)+1; } }); const n=Object.values(byMat).reduce((a,b)=>a+b,0); save(); Object.keys(byMat).forEach(mat=>{ const em=salEmail(mat); const s=salByMat(mat)||{}; if(em) notify('Vos congés ont été validés', '<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés (<b>'+nbJours(byMat[mat]*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>', em); }); toast(n?'Congés validés ('+(n*0.5)+' j)':'Rien à valider'); render(); }
+function validerCongesListe(liste){
+  const parSalarie={}, cache={}; liste.forEach(c=>{ (parSalarie[c.matricule]||=[]).push(c); });
+  const totaux=Object.entries(parSalarie).map(([mat,l])=>({mat,...decompteDe(l,cache)}));
+  liste.forEach(c=>{ c.statut='Validé'; });
+  save();
+  totaux.forEach(t=>{ const em=salEmail(t.mat), s=salByMat(t.mat)||{}; if(em) notify('Vos congés ont été validés', '<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés (<b>'+periodeJoursMail(t)+'</b>) ont été <b>validés</b>.</p>', em); });
+  const somme=k=>totaux.reduce((n,t)=>n+t[k],0);
+  toast(liste.length?'Congés validés ('+periodeJoursTexte({jours:somme('jours'),decompte:somme('decompte')})+')':'Rien à valider'); render();
+}
+function validerCongesAll(Y){ const ids=new Set(congesPeriodes(Y,'pending').flatMap(p=>p.ids)); validerCongesListe(conges().filter(c=>ids.has(c.id) && c.statut!=='Validé')); }
 function congeCellMenu(mat,date,half){
   const rec=congeAt(mat,date,half);
   if(!rec || !congesAdmin()){ toggleHalf(mat,date,half); return; }
@@ -1688,8 +1700,7 @@ function congesRecapTable(Y){
     <tbody>
     ${congesSalList().map(s=>{
       const pm=Array(12).fill(0);
-      conges().filter(c=>c.matricule===s.matricule && yearOf(c.date)===Y && c.statut==='Validé').forEach(c=>{ pm[new Date(c.date+'T00:00:00').getMonth()]+=0.5; });
-      autoSamedisList(s.matricule).forEach(x=>{ if(yearOf(x.date)===Y && x.statut==='Validé') pm[new Date(x.date+'T00:00:00').getMonth()]+=1; });
+      joursDecomptes(s.matricule).forEach(x=>{ if(yearOf(x.date)===Y && x.statut==='Validé') pm[Number(x.date.slice(5,7))-1]+=x.days; });
       const tot=pm.reduce((a,b)=>a+b,0);
       return `<tr><td><div class="name-cell"><div class="avatar">${avInner(s)}</div><div><div class="t">${esc(s.nom)} ${esc(s.prenom)}</div><div class="s">Mat. ${esc(s.matricule)}</div></div></div></td>${pm.map(v=>`<td class="num">${v?nbJours(v):'<span style="color:var(--muted-2)">·</span>'}</td>`).join('')}<td class="num"><b>${nbJours(tot)}</b></td></tr>`;
     }).join('')}
@@ -1704,11 +1715,20 @@ function congePeriodeHalves(ds, d1, d2, h1, h2){
   return ['AM','PM'];
 }
 function congePeriodeJours(d1,d2,h1,h2){
-  if(!d1||!d2||d2<d1) return 0;
+  // Une date en cours de saisie (« 0002-… ») ne doit pas parcourir des siècles.
+  if(!d1||!d2||d2<d1||d1<'2000'||d2>'2101') return 0;
   const a=new Date(d1+'T00:00:00'), b=new Date(d2+'T00:00:00'); let n=0;
-  for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6) continue;
+  for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6||jourFerie(ymd(d))) continue;
     n += congePeriodeHalves(ymd(d),d1,d2,h1,h2).length*0.5; }
   return n;
+}
+/* Jours que cette période ajoutera au décompte du salarié, compte tenu de ses congés déjà posés */
+function congePeriodeDecompte(d1,d2,h1,h2,type,mat){
+  if(!congePeriodeJours(d1,d2,h1,h2)) return 0;
+  const poses=conges().filter(c=>c.matricule===mat), rows=[]; for(let ds=d1; ds<=d2; ds=agendaAddDays(ds,1)){ const j=new Date(ds+'T12:00:00').getDay(); if(j===0||j===6||jourFerie(ds)) continue;
+    congePeriodeHalves(ds,d1,d2,h1,h2).forEach(half=>{ if(!poses.some(c=>c.date===ds&&c.half===half)) rows.push({matricule:mat,date:ds,half,type,statut:'En attente'}); }); }
+  const total=l=>CDILeavePeriods.leaveDays(l).reduce((n,x)=>n+x.days,0);
+  return total([...poses,...rows])-total(poses);
 }
 function saveConge(){
   const mat=congesAdmin()?$('#cgSal').value:congesMyMat(), type=$('#cgType').value, statut='En attente';
@@ -1718,7 +1738,7 @@ function saveConge(){
   const h1=($('#cgH1')||{}).value||'FULL', h2=($('#cgH2')||{}).value||'FULL';
   const a=new Date(d1+'T00:00:00'), b=new Date(d2+'T00:00:00'); let added=0;
   const req='dem'+uid();   // identifiant de la demande : toutes les demi-journées posées ensemble forment une seule période
-  for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6) continue;
+  for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6||jourFerie(ymd(d))) continue;
     const ds=ymd(d); congePeriodeHalves(ds,d1,d2,h1,h2).forEach(hf=>{ if(!congeAt(mat,ds,hf)){ conges().push({id:uid(),matricule:mat,date:ds,half:hf,type,statut,req}); added++; } }); }
   save(); closeModal(); toast(added? `${nbJours(added/2)} jour(s) ajouté(s)` : congePeriodeJours(d1,d2,h1,h2)?'Des congés sont déjà posés sur ces dates':'Aucun jour ouvré dans la période');
   if(statut!=='Validé' && added) scheduleCongesNotify(mat);
@@ -1729,10 +1749,10 @@ function exportCongesCSV(){
   const lines=[head.map(csvCell).join(';')];
   conges().slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'') || (a.half||'').localeCompare(b.half||'')).forEach(c=>{
     const s=salByMat(c.matricule)||{};
-    lines.push([c.matricule,s.nom||'',s.prenom||'',c.date,c.half==='AM'?'Matin':'Après-midi',c.type||'Congés payés','0,5',c.statut].map(csvCell).join(';'));
+    lines.push([c.matricule,s.nom||'',s.prenom||'',c.date,c.half==='AM'?'Matin':'Après-midi',c.type||'Congés payés',jourFerie(c.date)?'0':'0,5',c.statut].map(csvCell).join(';'));
   });
-  state.salaries.forEach(s=>{ autoSamedisList(s.matricule).forEach(x=>{
-    lines.push([s.matricule,s.nom||'',s.prenom||'',x.date,'Journée (samedi conv.)',x.type,'1',x.statut].map(csvCell).join(';'));
+  state.salaries.forEach(s=>{ joursDecomptes(s.matricule).filter(x=>x.source).forEach(x=>{
+    lines.push([s.matricule,s.nom||'',s.prenom||'',x.date,x.countedHoliday?'Journée (vendredi férié)':'Journée (samedi conv.)',x.type,'1',x.statut].map(csvCell).join(';'));
   }); });
   dl('Conges_CDInnov.csv','﻿'+lines.join('\r\n'),'text/csv;charset=utf-8'); toast('Congés exportés');
 }
@@ -1742,26 +1762,14 @@ function exportCongesMensuelCSV(){
   const lines=[head.map(csvCell).join(';')];
   state.salaries.forEach(s=>{
     const pm=Array(12).fill(0);
-    conges().filter(c=>c.matricule===s.matricule && yearOf(c.date)===Y && c.statut==='Validé').forEach(c=>{ pm[new Date(c.date+'T00:00:00').getMonth()]+=0.5; });
-    autoSamedisList(s.matricule).forEach(x=>{ if(yearOf(x.date)===Y && x.statut==='Validé') pm[new Date(x.date+'T00:00:00').getMonth()]+=1; });
+    joursDecomptes(s.matricule).forEach(x=>{ if(yearOf(x.date)===Y && x.statut==='Validé') pm[Number(x.date.slice(5,7))-1]+=x.days; });
     lines.push([s.matricule,s.nom,s.prenom,...pm.map(v=>String(v).replace('.',',')),String(pm.reduce((a,b)=>a+b,0)).replace('.',',')].map(csvCell).join(';'));
   });
   dl('Conges_recap_mensuel_'+Y+'.csv','﻿'+lines.join('\r\n'),'text/csv;charset=utf-8'); toast('Récap mensuel exporté');
 }
 
 /* ===================== COÛT/JOUR via FICHE DE PAIE PDF ===================== */
-function easterSunday(Y){
-  const a=Y%19,b=Math.floor(Y/100),c=Y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),
-    g=Math.floor((b-f+1)/3),hh=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,
-    l=(32+2*e+2*i-hh-k)%7,m=Math.floor((a+11*hh+22*l)/451),
-    mo=Math.floor((hh+l-7*m+114)/31),da=((hh+l-7*m+114)%31)+1;
-  return new Date(Y,mo-1,da);
-}
-function joursFeries(Y){
-  const e=easterSunday(Y), add=(base,n)=>{const x=new Date(base);x.setDate(x.getDate()+n);return x;};
-  return [ new Date(Y,0,1), add(e,1), new Date(Y,4,1), new Date(Y,4,8), add(e,39), add(e,50),
-           new Date(Y,6,14), new Date(Y,7,15), new Date(Y,10,1), new Date(Y,10,11), new Date(Y,11,25) ];
-}
+function joursFeries(Y){ return CDILeavePeriods.publicHolidays(Y).map(d=>new Date(d+'T00:00:00')); }
 function joursOuvresAnnee(Y){
   let wd=0;
   for(let m=0;m<12;m++){ const dim=new Date(Y,m+1,0).getDate(); for(let day=1;day<=dim;day++){ const j=new Date(Y,m,day).getDay(); if(j!==0&&j!==6) wd++; } }
@@ -3819,7 +3827,7 @@ const agendaState={trips:[],leaves:null,members:[],loaded:false,loading:false,er
 let agendaTimer=null,agendaConfirmationTimer=null,agendaEditing=null,agendaFocus=null;
 let agendaPickers={},agendaSharedProjects=[];
 let agendaModeExplicit=false,agendaPromise=null,agendaMounted=null,agendaRenderEpoch=0,agendaEditorDispose=null,agendaEditorEpoch=0;
-function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=revue-20261225').catch(error=>{agendaPromise=null;throw error;});}
+function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=feries-20261225').catch(error=>{agendaPromise=null;throw error;});}
 function agendaStyleSheet(){if(!$('#agendaReactStyle')){const link=document.createElement('link');link.id='agendaReactStyle';link.rel='stylesheet';link.href='platform/agenda.css?v=revue-20261225';document.head.append(link);}}
 function agendaReactForget(){agendaRenderEpoch++;if(agendaMounted){agendaMounted.dispose();agendaMounted=null;}$('#agendaRoot')?.remove();}
 function agendaEditorForget(){agendaEditorEpoch++;if(agendaEditorDispose){agendaEditorDispose();agendaEditorDispose=null;}agendaPickers={};}
@@ -3827,8 +3835,8 @@ matchMedia('(max-width:650px)').addEventListener('change',e=>{if(!agendaModeExpl
 function agendaReactProps(){
  const a=agendaState,user=AUTH_USER,active=()=>AUTH_USER===user&&currentView==='agenda'&&!!$('#agendaRoot');
  const emails=agendaUnique([...Object.keys(authState().accounts),...a.trips.flatMap(agendaParticipants),...a.members.map(m=>m.email),...state.salaries.map(agendaEmployeeEmail),...agendaLeaves().map(t=>t.owner)]);
- const balances=a.panel==='balances'?congesSalList().map(s=>{const months=Array(12).fill(0);conges().filter(c=>c.matricule===s.matricule&&yearOf(c.date)===currentYear&&c.statut==='Validé').forEach(c=>months[Number(c.date.slice(5,7))-1]+=.5);autoSamedisList(s.matricule).filter(c=>yearOf(c.date)===currentYear&&c.statut==='Validé').forEach(c=>months[Number(c.date.slice(5,7))-1]++);return {id:s.matricule,name:[s.prenom,s.nom].filter(Boolean).join(' '),acquired:Number(s.cpAcquis||0),accruing:Number(s.cpEnCours||0),taken:cpPris(s.matricule,currentYear),months};}):[];
- const snapshot={entries:[...a.trips,...agendaLeaves()].map(t=>({id:t.id,kind:t.kind||'trip',owner:t.owner,participants:agendaParticipants(t),start:t.start,end:t.end,startTime:t.startTime,title:agendaTitle(t),calendarText:agendaCalendarText(t),type:t.type||'',types:agendaValues(t,'type'),location:t.location||'',client:t.client||'',days:Number(t.days||0),pending:!!t.pending})),people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),viewer:user,month:ymd(a.month).slice(0,7),day:a.day,today:ymd(new Date()),person:a.person,kind:a.kind,type:a.type,types:agendaUnique([...AGENDA_TYPES,...CONGES_TYPES]),mode:a.mode,panel:a.panel,loaded:a.loaded,loading:a.loading,error:a.error,notice:a.notice,updated:a.updated?a.updated.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'',admin:congesAdmin(),year:currentYear,years:availableYears(),balances,pending:a.panel==='balances'&&congesAdmin()?congesPeriodes(currentYear,'pending').map(p=>({...p,name:[salByMat(p.matricule)?.prenom,salByMat(p.matricule)?.nom].filter(Boolean).join(' ')})):[]};
+ const balances=a.panel==='balances'?congesSalList().map(s=>{const months=Array(12).fill(0);joursDecomptes(s.matricule).filter(c=>yearOf(c.date)===currentYear&&c.statut==='Validé').forEach(c=>months[Number(c.date.slice(5,7))-1]+=c.days);return {id:s.matricule,name:[s.prenom,s.nom].filter(Boolean).join(' '),acquired:Number(s.cpAcquis||0),accruing:Number(s.cpEnCours||0),taken:cpPris(s.matricule,currentYear),months};}):[];
+ const snapshot={entries:[...a.trips,...agendaLeaves()].map(t=>({id:t.id,kind:t.kind||'trip',owner:t.owner,participants:agendaParticipants(t),start:t.start,end:t.end,startTime:t.startTime,title:agendaTitle(t),calendarText:agendaCalendarText(t),type:t.type||'',types:agendaValues(t,'type'),location:t.location||'',client:t.client||'',days:Number(t.days||0),pending:!!t.pending})),people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),viewer:user,month:ymd(a.month).slice(0,7),day:a.day,today:ymd(new Date()),person:a.person,kind:a.kind,type:a.type,types:agendaUnique([...AGENDA_TYPES,...CONGES_TYPES]),mode:a.mode,panel:a.panel,loaded:a.loaded,loading:a.loading,error:a.error,notice:a.notice,updated:a.updated?a.updated.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'',admin:congesAdmin(),year:currentYear,years:availableYears(),balances,pending:a.panel==='balances'&&congesAdmin()?congesPeriodes(currentYear,'pending').map(p=>({...p,joursTexte:periodeJoursTexte(p),name:[salByMat(p.matricule)?.prenom,salByMat(p.matricule)?.nom].filter(Boolean).join(' ')})):[]};
  return {snapshot,change:patch=>{if(!active())return;for(const key of ['person','kind','type','mode','panel'])if(key in patch)a[key]=patch[key];if('mode' in patch)agendaModeExplicit=true;if(patch.month&&/^\d{4}-\d{2}$/.test(patch.month))a.month=new Date(patch.month+'-01T12:00:00');if(patch.year)currentYear=Number(patch.year);renderAgenda();},open:(kind,id)=>{if(active())return kind==='trip'?agendaShowTrip(id):kind==='leave'?agendaOpenLeavePeriod(id):agendaSelectDay(id);},refresh:()=>{if(active())return agendaRefresh();},balances:()=>{if(active())return agendaOpenBalances();},validate:p=>{if(active()&&congesAdmin())validerPeriode(p.matricule,p.from,p.to,p.ids?.[0]);},reject:p=>{if(active()&&congesAdmin())rejeterPeriode(p.matricule,p.from,p.to,p.ids?.[0]);},validateAll:()=>{if(active()&&congesAdmin())validerCongesAll(currentYear);},exportCSV:()=>{if(active())exportCongesCSV();}};
 }
 async function agendaOpenEditor(kind,t,day,mat){
@@ -3838,7 +3846,7 @@ async function agendaOpenEditor(kind,t,day,mat){
  try{const module=await agendaModule();if(!active())return;
   agendaSharedProjects=[];
   const emails=kind==='trip'?agendaUnique([t.owner||user,...agendaState.members.map(m=>m.email),...agendaParticipants(t)]):[];
-  agendaEditorDispose=module.mountAgendaEditor(element,{kind,trip:t,day,viewer:user,people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),employees:congesSalList().map(s=>({id:s.matricule,name:[s.nom,s.prenom].filter(Boolean).join(' ')})),selectedEmployee:congesAdmin()?mat||'':congesMyMat()||'',admin:congesAdmin(),leaveTypes:CONGES_TYPES,close:()=>{if(active())agendaClose();},saveTrip:e=>{if(active())return agendaSaveTrip(e);},saveLeave:()=>{if(active())saveConge();},leaveDays:congePeriodeJours,init:()=>{if(kind==='trip')agendaInitTripForm(t);}});
+  agendaEditorDispose=module.mountAgendaEditor(element,{kind,trip:t,day,viewer:user,people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),employees:congesSalList().map(s=>({id:s.matricule,name:[s.nom,s.prenom].filter(Boolean).join(' ')})),selectedEmployee:congesAdmin()?mat||'':congesMyMat()||'',admin:congesAdmin(),leaveTypes:CONGES_TYPES,close:()=>{if(active())agendaClose();},saveTrip:e=>{if(active())return agendaSaveTrip(e);},saveLeave:()=>{if(active())saveConge();},leaveDays:congePeriodeJours,leaveDeducted:congePeriodeDecompte,init:()=>{if(kind==='trip')agendaInitTripForm(t);}});
   if(kind==='trip')void portalFetch(budgetsApi().replace(/\/budgets\/?$/,'')+'/api/v1/projects').then(r=>r.json()).then(r=>{if(active()){agendaSharedProjects=(r.projects||[]).filter(p=>!p.archived).map(p=>({...p,activity:module.projectActivity(p)}));agendaPickers.project?.refresh();}}).catch(()=>{});
   if(kind==='leave')element.querySelector('select:not([disabled]),input:not([disabled])')?.focus();
  }catch(error){if(active()){element.textContent='Le formulaire ne peut pas être chargé. Fermez-le et réessayez.';toast(error.message);}}
@@ -4074,13 +4082,41 @@ var CDILeavePeriods = (() => {
   // agenda/leave-periods.mjs
   var leave_periods_exports = {};
   __export(leave_periods_exports, {
-    leavePeriods: () => leavePeriods
+    isHoliday: () => isHoliday,
+    leaveDays: () => leaveDays,
+    leavePeriods: () => leavePeriods,
+    publicHolidays: () => publicHolidays
   });
   var validDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value + "T12:00:00Z")) && (/* @__PURE__ */ new Date(value + "T12:00:00Z")).toISOString().slice(0, 10) === value;
   var addDay = (day) => new Date(Date.parse(day + "T12:00:00Z") + 864e5).toISOString().slice(0, 10);
   var weekday = (day) => (/* @__PURE__ */ new Date(day + "T12:00:00Z")).getUTCDay();
   var key = (...parts) => JSON.stringify(parts);
-  function leavePeriods(raw = []) {
+  var shift = (day, n) => new Date(Date.parse(day + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  var holidayCache = /* @__PURE__ */ new Map();
+  function publicHolidays(year) {
+    if (!holidayCache.has(year)) {
+      const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+      const month = Math.floor((h + l - 7 * m + 114) / 31), date = (h + l - 7 * m + 114) % 31 + 1, pad = (n) => String(n).padStart(2, "0");
+      const easter = `${year}-${pad(month)}-${pad(date)}`;
+      holidayCache.set(year, [
+        `${year}-01-01`,
+        shift(easter, 1),
+        `${year}-05-01`,
+        `${year}-05-08`,
+        shift(easter, 39),
+        shift(easter, 50),
+        `${year}-07-14`,
+        `${year}-08-15`,
+        `${year}-11-01`,
+        `${year}-11-11`,
+        `${year}-12-25`
+      ]);
+    }
+    return holidayCache.get(year);
+  }
+  var isHoliday = (day) => validDate(day) && publicHolidays(Number(day.slice(0, 4))).includes(day);
+  var offDay = (day) => [0, 6].includes(weekday(day)) || isHoliday(day);
+  function leaveDays(raw = []) {
     const groups = /* @__PURE__ */ new Map();
     const insert = (c) => {
       if (!validDate(c.date) || !["AM", "PM"].includes(c.half) || ["Refus\xE9", "Annul\xE9"].includes(c.statut)) return;
@@ -4096,21 +4132,39 @@ var CDILeavePeriods = (() => {
         }
       }
     }
-    const daily = [...groups.values()].map((c) => ({ ...c, halves: [...c.halves].sort(), days: c.halves.size / 2 }));
+    let daily = [...groups.values()].map((c) => isHoliday(c.date) ? { ...c, halves: [...c.halves].sort(), days: 0, holiday: true } : { ...c, halves: [...c.halves].sort(), days: c.halves.size / 2 });
     const occupied = new Set(daily.map((c) => key(c.matricule, c.date)));
-    const fridays = /* @__PURE__ */ new Map();
-    for (const c of daily.filter((c2) => c2.type === "Cong\xE9s pay\xE9s" && weekday(c2.date) === 5)) {
+    const fullDays = /* @__PURE__ */ new Map();
+    for (const c of daily.filter((c2) => c2.type === "Cong\xE9s pay\xE9s" && !c2.holiday && [4, 5].includes(weekday(c2.date)))) {
       const id = key(c.matricule, c.date);
-      if (!fridays.has(id)) fridays.set(id, []);
-      fridays.get(id).push(c);
+      if (!fullDays.has(id)) fullDays.set(id, []);
+      fullDays.get(id).push(c);
     }
-    for (const items of fridays.values()) {
+    for (const items of fullDays.values()) {
       if (new Set(items.flatMap((c) => c.halves)).size !== 2) continue;
-      const first = items.find((c) => c.statut !== "Valid\xE9") || items[0], date = addDay(first.date);
-      if (occupied.has(key(first.matricule, date))) continue;
-      daily.push({ ...first, date, halves: ["AM", "PM"], days: 1, countedSaturday: true });
-      occupied.add(key(first.matricule, date));
+      const first = items.find((c) => c.statut !== "Valid\xE9") || items[0], next = addDay(first.date);
+      const add = (date, reason) => {
+        if (occupied.has(key(first.matricule, date))) return;
+        daily.push({ ...first, date, halves: ["AM", "PM"], days: 1, ...reason, source: first.date });
+        occupied.add(key(first.matricule, date));
+      };
+      if (weekday(first.date) === 5) {
+        add(next, { countedSaturday: true });
+        continue;
+      }
+      if (!isHoliday(next)) continue;
+      const recorded = daily.filter((c) => c.matricule === first.matricule && c.date === next);
+      if (recorded.some((c) => c.type !== "Cong\xE9s pay\xE9s")) continue;
+      daily = daily.filter((c) => !recorded.includes(c));
+      occupied.delete(key(first.matricule, next));
+      add(next, { countedHoliday: true });
+      add(addDay(next), { countedSaturday: true });
     }
+    return daily.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function leavePeriods(raw = []) {
+    const daily = leaveDays(raw);
+    const occupied = new Set(daily.map((c) => key(c.matricule, c.date)));
     const compatible = /* @__PURE__ */ new Map();
     for (const c of daily) {
       const id = key(c.matricule, c.type, c.statut);
@@ -4126,7 +4180,7 @@ var CDILeavePeriods = (() => {
         let joins = !!previous && previous.halves.includes("PM") && entry.halves.includes("AM");
         if (joins) {
           for (let day = addDay(previous.date); day < entry.date; day = addDay(day)) {
-            if (![0, 6].includes(weekday(day)) || occupied.has(key(entry.matricule, day))) {
+            if (!offDay(day) || occupied.has(key(entry.matricule, day))) {
               joins = false;
               break;
             }
@@ -4168,7 +4222,7 @@ function agendaLeaves(){
 function agendaEntryAttribute(t){return t.kind==='leave'?`data-ag-leave-period="${esc(t.id)}"`:`data-ag-trip="${esc(t.id)}"`;}
 function agendaOpenLeavePeriod(id){
   const period=agendaLeaves().find(c=>c.id===id);if(!period){toast('Cette période a changé. Actualisez le calendrier.');return;}
-  agendaModal(`<div class="modal-head"><h3 id="agendaModalTitle">${esc(period.title)}</h3><div class="grow"></div><button class="icon-btn" type="button" onclick="agendaClose()" aria-label="Fermer">${ic('close')}</button></div><div class="modal-body">${agendaPerson(period)}<p>Du ${dateFR(period.start)} au ${dateFR(period.end)} · ${String(period.days).replace('.',',')} jour(s) décompté(s)</p><p>Choisissez une journée pour consulter ou gérer ses demi-journées.</p><div class="agenda-leave-details">${period.entries.map(c=>`<button class="btn btn-ghost" type="button" data-ag-leave="${esc(c.date)}"><span>${esc(agendaDate(c.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span><span>${c.countedSaturday?'Samedi décompté':c.halves.length===2?'Journée entière':c.halves[0]==='AM'?'Matin':'Après-midi'}</span></button>`).join('')}</div></div>`);
+  agendaModal(`<div class="modal-head"><h3 id="agendaModalTitle">${esc(period.title)}</h3><div class="grow"></div><button class="icon-btn" type="button" onclick="agendaClose()" aria-label="Fermer">${ic('close')}</button></div><div class="modal-body">${agendaPerson(period)}<p>Du ${dateFR(period.start)} au ${dateFR(period.end)} · ${String(period.days).replace('.',',')} jour(s) décompté(s)</p><p>Choisissez une journée pour consulter ou gérer ses demi-journées.</p><div class="agenda-leave-details">${period.entries.map(c=>`<button class="btn btn-ghost" type="button" data-ag-leave="${esc(c.date)}"><span>${esc(agendaDate(c.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span><span>${c.countedHoliday?'Vendredi férié décompté':c.countedSaturday?'Samedi décompté':c.holiday?'Férié, non décompté':c.halves.length===2?'Journée entière':c.halves[0]==='AM'?'Matin':'Après-midi'}</span></button>`).join('')}</div></div>`);
   agendaBindTrips($('#overlay .modal'));
 }
 async function agendaPrepareLeaves(){

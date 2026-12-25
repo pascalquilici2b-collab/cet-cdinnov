@@ -1,7 +1,7 @@
 export interface AgendaPerson {id:string;name:string;photo?:string;}
 export interface AgendaEntry {id:string;kind:'trip'|'leave';owner:string;participants:string[];start:string;end:string;startTime?:string;title:string;calendarText:string;type:string;types:string[];location:string;client?:string;days:number;pending?:boolean;}
 export interface Balance {id:string;name:string;acquired:number;accruing:number;taken:number;months:number[];}
-export interface PendingLeave {matricule:string;name:string;from:string;to:string;type:string;jours:number;}
+export interface PendingLeave {matricule:string;name:string;from:string;to:string;type:string;jours:number;decompte:number;joursTexte:string;}
 export interface AgendaSnapshot {entries:AgendaEntry[];people:AgendaPerson[];viewer:string;month:string;day:string;today:string;person:string;kind:string;type:string;types:string[];mode:'month'|'list';panel:'calendar'|'balances';loaded:boolean;loading:boolean;error:string;notice:string;updated:string;admin:boolean;year:number;years:number[];balances:Balance[];pending:PendingLeave[];}
 export const addDays=(day:string,n:number)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export const dateLabel=(day:string,options:Intl.DateTimeFormatOptions={day:'numeric',month:'short'})=>new Intl.DateTimeFormat('fr-FR',{timeZone:'UTC',...options}).format(new Date(day+'T12:00:00Z'));

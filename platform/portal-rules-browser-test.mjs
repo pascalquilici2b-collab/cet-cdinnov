@@ -51,6 +51,42 @@ try{
  await ui.equal(()=>page.locator('#agendaForm').count(),0);
  console.log('OK Unsaved input is never discarded silently');
 
+ // Public holidays: one Thursday before a Friday holiday deducts three days, other holidays none.
+ const leaveForm=async(from,to,type='Congés payés')=>{await page.evaluate(()=>openConge());await page.locator('#cgD1').waitFor();await page.selectOption('#cgSal',mine);
+  await page.fill('#cgD2',to);await page.fill('#cgD1',from);await page.fill('#cgD2',to);await page.selectOption('#cgType',type);return page.locator('#cgPrev').textContent();};
+ const taken=year=>page.evaluate(([mat,year])=>cpPris(mat,year),[mine,year]);
+ assert.match(await leaveForm('2026-12-31','2026-12-31','Maladie'),/^1 jour\(s\) ouvré\(s\) seront posés\. /);
+ await page.selectOption('#cgType','Congés payés');
+ assert.match(await page.locator('#cgPrev').textContent(),/^1 jour\(s\) ouvré\(s\) seront posés, 3 jours seront décomptés/);
+ await page.locator('.agenda-editor button[type=submit]').click();await saved(page);
+ const thursday=async()=>(await h.doc()).conges.filter(c=>c.date>='2026-12-31'&&c.date<'2027-01-31');
+ await ui.deepEqual(async()=>(await thursday()).map(c=>c.date+c.half),['2026-12-31AM','2026-12-31PM']);
+ const period=()=>page.evaluate(()=>congesPeriodes(2026,'pending').filter(p=>p.to==='2026-12-31').map(p=>periodeJoursTexte(p)));
+ assert.deepEqual(await period(),['1 j posé, 3 j décomptés']);assert.equal(await taken(2027),0);
+ await page.evaluate(mat=>validerPeriode(mat,'2026-12-31','2026-12-31'),mine);await saved(page);
+ assert.deepEqual([await taken(2026),await taken(2027)],[1,2]);
+ await page.evaluate(()=>congeDayMenu('2027-01-01'));await ui.match(()=>page.locator('#overlay').textContent(),/vendredi férié décompté/);
+ assert.match(await page.locator('#overlay').textContent(),/Jour férié : aucun congé à poser/);assert.equal(await page.locator('#cgdMat').count(),0);await page.evaluate(()=>closeModal());
+ const csv=(await page.evaluate(()=>{const old=dl;let text='';dl=(_,body)=>{text=body;};exportCongesCSV();dl=old;return text;})).replaceAll('"','');
+ assert.match(csv,/2027-01-01;Journée \(vendredi férié\);Congés payés;1;Validé/);assert.match(csv,/2027-01-02;Journée \(samedi conv\.\);Congés payés;1;Validé/);
+ // The same Thursday asked in two halves: the added days belong to one request only, and messages say what is deducted.
+ assert.match(await leaveForm('2026-12-24','2026-12-24'),/^1 jour.*3 jours seront décomptés\. Les demi-journées/);
+ await page.selectOption('#cgH1','AM');await page.locator('.agenda-editor button[type=submit]').click();await saved(page);
+ await leaveForm('2026-12-24','2026-12-24');await page.selectOption('#cgH1','PM');await ui.match(()=>page.locator('#cgPrev').textContent(),/^0,5 jour.*2,5 jours seront décomptés/);
+ await page.locator('.agenda-editor button[type=submit]').click();await saved(page);
+ const eve=()=>page.evaluate(()=>congesPeriodes(2026,'pending').filter(p=>p.to==='2026-12-24').map(p=>p.decompte).sort());
+ assert.deepEqual(await eve(),[0.5,2.5]);
+ const mails=await page.evaluate(()=>{const old=notify,sent=[];notify=(...m)=>sent.push(m[1]);validerCongesListe(conges().filter(c=>c.date==='2026-12-24'));notify=old;return sent;});
+ assert.equal(mails.length<=1,true);for(const m of mails)assert.match(m,/1 jour\(s\) posé\(s\), 3 décompté\(s\)/);
+ await ui.match(()=>page.locator('#toast').textContent(),/Congés validés \(1 j posé, 3 j décomptés\)/);await saved(page);assert.equal(await taken(2026),4);
+ // A record without a usable date is ignored instead of breaking the screens.
+ assert.equal(await page.evaluate(mat=>{const kept=state.conges;try{state.conges=[...kept,{id:'x1',matricule:mat,half:'AM',type:'Congés payés',statut:'Validé'},{id:'x2',matricule:mat,date:'',half:'PM',type:'Congés payés',statut:'Validé'}];congesPeriodes(2026,'all');congeDayMenu('2026-12-24');closeModal();return cpPris(mat,2026);}finally{state.conges=kept;}},mine),4);
+ assert.match(await leaveForm('2027-07-12','2027-07-15'),/^3 jour/);await page.locator('.agenda-editor button[type=submit]').click();await saved(page);
+ await ui.deepEqual(async()=>[...new Set((await h.doc()).conges.filter(c=>c.date>='2027-07-01').map(c=>c.date))],['2027-07-12','2027-07-13','2027-07-15']);
+ assert.deepEqual(await page.evaluate(()=>congesPeriodes(2027,'pending').filter(p=>p.from==='2027-07-12').map(p=>[p.to,p.jours,p.decompte])),[['2027-07-15',3,3]]);
+ assert.match(await leaveForm('2027-07-14','2027-07-14'),/Aucun jour ouvré/);assert.equal(await page.locator('.agenda-editor button[type=submit]').isDisabled(),true);await page.evaluate(()=>closeModal());
+ console.log('OK Public holidays and the Friday exception');
+
  // Identifiers follow the server's rule before anything is sent; an empty ceiling is kept.
  await page.evaluate(()=>openSalarie());await page.locator('#sMat').waitFor();
  await page.fill('#sMat','N°7');await page.fill('#sNom','Essai');await page.fill('#sPrenom','Fictif');await page.evaluate(()=>saveSalarie(''));

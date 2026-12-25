@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {leavePeriods} from './leave-periods.mjs';
+import {isHoliday,leaveDays,leavePeriods,publicHolidays} from './leave-periods.mjs';
 const day = (date, extra={}, halves=['AM','PM']) => halves.map(half=>({matricule:'A',date,half,type:'Congés payés',statut:'Validé',...extra}));
 const span = periods => periods.map(({start,end,days})=>({start,end,days}));
 
@@ -53,4 +53,44 @@ test('month and year boundaries are continuous',()=>{
 test('legacy periods and malformed dates are handled without mutation',()=>{
  const rows=[{matricule:'A',type:'Maladie',statut:'Validé',dateDebut:'2026-10-08',dateFin:'2026-10-13'},...day('2026-02-31'),...day('bad')];
  assert.deepEqual(span(leavePeriods(rows)),[{start:'2026-10-08',end:'2026-10-13',days:4}]);
+});
+
+const total = rows => leaveDays(rows).reduce((n,c)=>n+c.days,0);
+test('public holidays follow the French calendar',()=>{
+ assert.deepEqual(publicHolidays(2026),['2026-01-01','2026-04-06','2026-05-01','2026-05-08','2026-05-14','2026-05-25','2026-07-14','2026-08-15','2026-11-01','2026-11-11','2026-12-25']);
+ assert.deepEqual(publicHolidays(2027).slice(1,6),['2027-03-29','2027-05-01','2027-05-08','2027-05-06','2027-05-17']);
+ assert.equal(isHoliday('2026-12-24'),false);for(const bad of [undefined,'','NaN-NaN-NaN','2026-02-31'])assert.equal(isHoliday(bad),false);
+});
+test('a full Thursday before a Friday holiday deducts three days, across the year too',()=>{
+ for(const [thursday,saturday] of [['2026-12-24','2026-12-26'],['2026-04-30','2026-05-02'],['2026-12-31','2027-01-02']]){
+  const rows=day(thursday);assert.equal(total(rows),3);
+  assert.deepEqual(span(leavePeriods(rows)),[{start:thursday,end:saturday,days:3}]);
+  assert.deepEqual(leaveDays(rows).map(c=>[!!c.countedHoliday,!!c.countedSaturday]),[[false,false],[true,false],[false,true]]);
+ }
+ assert.deepEqual(leaveDays(day('2026-12-24',{statut:'En attente'})).map(c=>c.statut),Array(3).fill('En attente'));
+});
+test('the Friday exception needs a full Thursday of paid leave',()=>{
+ assert.equal(total(day('2026-12-24',{},['AM'])),0.5);
+ assert.equal(total(day('2026-12-24',{},['PM'])),0.5);
+ for(const type of ['Maladie','Autre','Jour CET'])assert.equal(total(day('2026-12-24',{type})),1);
+ assert.equal(total(day('2026-12-23')),1);
+ assert.equal(total(day('2026-12-24',{statut:'Refusé'})),0);
+});
+test('other holidays are never deducted, even when recorded, and do not split a period',()=>{
+ const week=['2026-11-09','2026-11-10','2026-11-12'].flatMap(d=>day(d)),old=[...week,...day('2026-11-11')];
+ for(const rows of [week,old])assert.deepEqual(span(leavePeriods(rows)),[{start:'2026-11-09',end:'2026-11-12',days:3}]);
+ assert.equal(total(day('2026-05-25')),0);
+ assert.equal(total([...day('2026-05-13'),...day('2026-05-14'),...day('2026-05-15')]),3);
+ assert.equal(total([...day('2026-05-22'),...day('2026-05-25'),...day('2026-05-26')]),3);
+ assert.equal(total(day('2025-05-01')),0);
+});
+test('a Friday holiday already recorded is never deducted twice',()=>{
+ assert.equal(total([...day('2026-12-24'),...day('2026-12-25')]),3);
+ assert.equal(total([...day('2026-12-24'),...day('2026-12-25',{},['AM'])]),3);
+ assert.equal(total(day('2026-12-25')),0);
+ assert.equal(total(['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-25'].flatMap(d=>day(d))),6);
+ assert.equal(total([...day('2026-12-24'),...day('2026-12-25',{type:'Maladie'})]),1);
+});
+test('a full Friday keeps deducting the Saturday, holiday or not',()=>{
+ assert.equal(total(day('2026-08-14')),2);assert.equal(total(day('2026-10-09')),2);
 });

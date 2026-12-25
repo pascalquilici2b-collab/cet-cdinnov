@@ -136,9 +136,9 @@ body th{background:var(--paper-tint);color:var(--muted);border-color:var(--line)
    previously let long expense forms extend beyond their opaque modal surface. */
 .overlay>.modal{max-height:none;flex-shrink:0}
 .overlay .finance-editor{background:var(--surface);border-radius:inherit;color:var(--ink)}
-.overlay .finance-editor .modal-head{border-radius:18px 18px 0 0}
+.overlay .modal-head{border-radius:18px 18px 0 0}
 .overlay .finance-editor .modal-body{background:var(--surface)}
-.overlay .finance-editor .modal-foot{border-radius:0 0 18px 18px}
+.overlay .modal-foot{border-radius:0 0 18px 18px}
 .overlay .finance-editor :is(.nf-km,.ac-list){background:var(--surface);color:var(--ink);border-color:var(--field-border)}
 .overlay .finance-editor .nf-line{background:var(--paper-tint)}
 .overlay .finance-editor .icon-btn{background:var(--surface);color:var(--ink)}

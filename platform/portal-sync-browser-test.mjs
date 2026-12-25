@@ -24,7 +24,7 @@ try{
  await ui.match(()=>page.locator('#overlay').textContent(),/30\/12\/2026 au 04\/01\/2027/);
  await page.getByRole('button',{name:'Valider toute la période'}).click();
  await ui.equal(async()=>(await h.doc()).conges.filter(c=>c.req==='r1'&&c.statut==='Validé').length,8);
- await ui.match(()=>h.hooks.notifications.at(-1)?.html||'',/du 30\/12\/2026 au 04\/01\/2027.*4 jour/);
+ await ui.match(()=>h.hooks.notifications.at(-1)?.html||'',/du 30\/12\/2026 au 04\/01\/2027.*3 jour\(s\) posé\(s\), 5 décompté\(s\)/);
  console.log('OK Leave periods keep other requests and cross New Year');
 
  // A brief failure is retried without any further action, with its notification.

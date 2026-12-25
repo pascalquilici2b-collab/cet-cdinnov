@@ -1,3 +1,4 @@
+import {leaveDays} from '../agenda/leave-periods.mjs';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -140,7 +141,8 @@ try{
  await ui.equal(()=>employee.locator('.sidebar [data-view="facturier"]').isVisible(),false);
  await ui.equal(()=>employee.locator('.db-request').count(),1);
  await employee.getByRole('button',{name:'Consulter',exact:false}).click();await employee.locator('.agenda-leave-details').waitFor();
- await ui.equal(()=>employee.locator('.agenda-leave-details button').count(),2);
+ // The fixture follows the current week: a Thursday before a Friday holiday also deducts Friday and Saturday.
+ await ui.equal(()=>employee.locator('.agenda-leave-details button').count(),leaveDays(fixture.conges.filter(c=>c.matricule==='004')).length);
  assert.deepEqual(JSON.parse(await ctx.kv.get('markets-test')),fixture,'Browsing did not change stored records');
  assert.deepEqual(errors,[]);assert.ok(requests.filter(r=>r.path==='/api/v1/dashboard').every(r=>r.bytes<15000));
  console.log(JSON.stringify({checks:'Desktop/mobile, badges, grouping, navigation, CET, roles, refresh failure and logout isolation',requests,errors}));
