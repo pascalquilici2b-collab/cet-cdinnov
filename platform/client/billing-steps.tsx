@@ -63,7 +63,7 @@ export function DocumentStep({section,title,summary,signature,issues,filled=true
   </summary>
   <BillingValidationContext.Provider value={{issues:globalValidation.reviewed?globalValidation.issues:issues,reviewed:attempted||globalValidation.reviewed}}>
    <div className="bill-step-body" id={bodyId} inert={!open}>{children}
-    <div className="bill-step-actions">{attempted&&(!filled||problems.length)&&<span role="alert">{problems[0]?.message||'Complétez cette section.'}</span>}<button type="button" className="bill-button bill-button-primary" onClick={validate}>{complete?'Continuer':'Valider'}<ArrowRight size={16} aria-hidden="true"/></button></div>
+    <div className="bill-step-actions">{attempted&&(!filled||problems.length>0)&&<span role="alert">{problems[0]?.message||'Complétez cette section.'}</span>}<button type="button" className="bill-button bill-button-primary" onClick={validate}>{complete?'Continuer':'Valider'}<ArrowRight size={16} aria-hidden="true"/></button></div>
    </div>
   </BillingValidationContext.Provider>
  </details>;

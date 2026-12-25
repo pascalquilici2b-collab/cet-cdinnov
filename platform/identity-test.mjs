@@ -95,6 +95,9 @@ try {
     await resetLimits();
     for(let i=0;i<20;i++)assert.equal((await post({email:'person'+i+'@example.invalid',action:'challenge'})).status,200);
     assert.equal((await post({email:'person21@example.invalid',action:'challenge'},'/budgets/session')).status,429);
+    // Refused at its address, that caller no longer uses up the attempts of the accounts it names.
+    for(let i=0;i<25;i++)assert.equal((await post({email:users[0],action:'challenge'})).status,429);
+    assert.equal((await post({email:users[0],action:'challenge'},'/api/v1/session',{'cf-connecting-ip':'192.0.2.150'})).status,200);
     await resetLimits();
   });
   await check('Account removal and credential changes invalidate existing sessions on the next request',async()=>{

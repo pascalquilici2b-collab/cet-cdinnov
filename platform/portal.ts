@@ -172,7 +172,8 @@ function checkNewLeave(before:Document,after:Document){
   for(const r of after.conges)if(!known.has(r.id)&&r.half){if(used.has(slot(r)))fail(409,'Un congé est déjà posé sur cette demi-journée. Actualisez les données.');used.add(slot(r));}
 }
 async function checkNewFiles(env:Environment,p:Document,result:Document,email:string){
-  const keys=(value:unknown,out=new Set<string>()):Set<string>=>{if(typeof value==='string'){try{const u=new URL(value);if(u.pathname.startsWith('/files/'))out.add(decodeURIComponent(u.pathname.slice(7)));}catch{}}else if(value&&typeof value==='object')Object.values(value).forEach(v=>keys(v,out));return out;};
+  const keys=(value:unknown,out=new Set<string>()):Set<string>=>{if(typeof value==='string'){// Decoded first, exactly as references() reads it: an encoded path is still a private file.
+    try{const path=decodeURIComponent(new URL(value).pathname);if(path.startsWith('/files/'))out.add(path.slice(7));}catch{}}else if(value&&typeof value==='object')Object.values(value).forEach(v=>keys(v,out));return out;};
   const previous=keys(portalView(p,email));
   for(const key of keys(portalView(result,email)))if(!previous.has(key)){
     const metadata=await (env.CET_FILES as any).head(key);
@@ -311,6 +312,8 @@ export async function filesRoute(request:Request,env:Environment,headers:Headers
   return new Response(file.body,{headers:output});
 }
 
+/** Notifications use paragraphs, bold and line breaks. Any other markup is shown as text: no link or form can be sent in the company's name. */
+export const notificationHTML=(html:string)=>html.replace(/<(?!\/?[pb]>|br>)/g,'&lt;');
 export async function notificationRequest(request:Request,env:Environment):Promise<Request>{
   const session=await sessionIdentity(request,env);if(!session)fail(401,'Connexion requise.');
   if(request.method!=='POST')fail(405,'Méthode non autorisée.');
@@ -321,5 +324,5 @@ export async function notificationRequest(request:Request,env:Environment):Promi
   const id='notify:'+session!.email,now=Date.now();
   const limit=await env.BUDGETS_DB.prepare('INSERT INTO budgets_login_limits(id,attempts,until_at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN until_at<? THEN 1 ELSE attempts+1 END,until_at=CASE WHEN until_at<? THEN excluded.until_at ELSE until_at END RETURNING attempts').bind(id,now+60000,now,now).first<{attempts:number}>();
   if(!limit||limit.attempts>20)fail(429,'Trop de notifications. Réessayez dans une minute.');
-  return new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(data)});
+  return new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({...data,html:notificationHTML(data.html)})});
 }

@@ -2,7 +2,7 @@ import {normalizeClientContacts} from './billing-client-contacts.ts';
 import {validClientLogoData} from './billing-client-logo.ts';
 import {clientBrands} from './billing-client-brands.ts';
 import type {BillingClientData,BillingDirectoryData,BillingDirectoryKind,BillingLine,BillingServiceData} from './billing-contracts';
-import {blankDraft,blankParty,calculateBilling,inspectDraft,newLine,normalizeBillingParty} from './billing-domain.ts';
+import {blankDraft,blankParty,calculateBilling,inspectDraft,newLine,normalizeBillingParty,withoutThousands} from './billing-domain.ts';
 import {normalizeClientDetails} from './billing-client-details.ts';
 
 export const blankClient=():BillingClientData=>({schemaVersion:1,party:blankParty(),notes:'',archived:false});
@@ -27,7 +27,7 @@ export function normalizeDirectory(kind:BillingDirectoryKind,raw:unknown):Billin
   let details;try{if(value.details!==undefined)details=normalizeClientDetails(value.details);}catch(e){return fail((e as Error).message);}
   return {schemaVersion:1,party,notes:field(value,'notes',4000),archived:value.archived,...(value.contacts!==undefined?{contacts:normalizeClientContacts(value.contacts)}:{}),...(details?{details}:{}),...(value.logoKey!==undefined?{logoKey:value.logoKey as string}:{}),...(value.logoData!==undefined?{logoData:value.logoData as string}:{})};
  }
- const data:BillingServiceData={schemaVersion:1,reference:field(value,'reference',80).trim(),label:field(value,'label',160).trim(),description:field(value,'description',3500),unitCode:field(value,'unitCode',3),unitPrice:field(value,'unitPrice',40),vatRate:field(value,'vatRate',40),vatCategory:field(value,'vatCategory',2) as BillingServiceData['vatCategory'],exemptionReason:field(value,'exemptionReason',1000),archived:value.archived};
+ const data:BillingServiceData={schemaVersion:1,reference:field(value,'reference',80).trim(),label:field(value,'label',160).trim(),description:field(value,'description',3500),unitCode:field(value,'unitCode',3),unitPrice:withoutThousands(field(value,'unitPrice',40)),vatRate:field(value,'vatRate',40),vatCategory:field(value,'vatCategory',2) as BillingServiceData['vatCategory'],exemptionReason:field(value,'exemptionReason',1000),archived:value.archived};
  data.reference=data.reference.toUpperCase();if(data.reference.length>80)return fail('La référence de prestation est trop longue.');
  if(!data.label)return fail('Renseignez le nom de la prestation.');
  if(!['S','Z','E','AE','O'].includes(data.vatCategory))return fail('Catégorie de TVA non reconnue.');

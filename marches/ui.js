@@ -138,7 +138,7 @@ async function enter() {
   }
   if (s.loaded) {
     render(true);
-    const epoch=s.epoch,user=AUTH_USER;
+    const epoch=s.epoch,user=AUTH_USER,shown=s.current;
     const message='L’annuaire client n’a pas pu être actualisé. Votre saisie et les choix précédents sont conservés.';
     if(!clientRefresh||clientRefresh.epoch!==epoch||clientRefresh.user!==user){
       const request={epoch,user,promise:api()};clientRefresh=request;
@@ -148,7 +148,14 @@ async function enter() {
       const result=await clientRefresh.promise;
       if(epoch!==s.epoch||user!==AUTH_USER)return;
       s.clients=result.clients||[];
+      if(!s.busy)s.rows=result.markets||s.rows;
       if(s.error===message)s.error='';
+      // Quotes and orders linked in Facturation change these figures. Input in progress is never replaced.
+      if(shown?.version&&s.current===shown&&!s.dirty&&!s.busy&&currentView==='marches'){
+        const fresh=await api('/'+shown.id);
+        if(epoch!==s.epoch||user!==AUTH_USER)return;
+        if(s.current===shown&&!s.dirty&&!s.busy){s.current={...fresh.market,conditions:fresh.market.conditions||[]};s.docs=fresh.documents;if(currentView==='marches')render();return;}
+      }
     }catch(e){if(epoch===s.epoch&&user===AUTH_USER&&!s.error)s.error=message;}
     if(epoch===s.epoch&&user===AUTH_USER&&currentView==='marches')render(true);
     return;
@@ -468,6 +475,12 @@ function bind() {
       return;
     }
     if (s.busy) return;
+    // These actions redraw the form: an amount that could not be read would silently fall back to an earlier value.
+    const redraws=['tab','add','addExpense','addOrder','toggleProject','toggleOrder','suggestion','remove'].some(k=>b.dataset[k]!==undefined)||b.dataset.addMilestone!==undefined||b.dataset.action==='add-project';
+    if(redraws){
+      const refused=[...(el('mkForm')?.elements||[])].find(field=>field.validity?.customError&&!(b.dataset.remove&&field.dataset.path?.startsWith(b.dataset.remove+'.')));
+      if(refused){refused.reportValidity();return;}
+    }
     if(b.dataset.engagementFile){
       setBusy(true);try{const session=await budgetsEnsureSession();const r=await fetch(budgetsApi()+'/billing/documents/'+encodeURIComponent(b.dataset.engagementFile)+'/engagement',{credentials:'same-origin',cache:'no-store'});if(r.status===401)window.CDISession.expire({sessionId:session.sessionId,reason:'unauthorized'});if(!r.ok)throw new Error('La pièce ne peut pas être chargée.');const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=s.current.linkedEngagements?.find(x=>x.documentId===b.dataset.engagementFile)?.filename||'engagement.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){error(e.message);}finally{setBusy(false);}return;
     }

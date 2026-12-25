@@ -42,7 +42,7 @@ export const DocumentStatus=forwardRef<DocumentStatusHandle,Props>(function Docu
    onBusy('issue');setPhase('preparing');
    if(!current.issuance){const key=current.id+':'+current.version;if(attempt.current?.key!==key)attempt.current={key,id:crypto.randomUUID()};current=await transport.issue(current.id,current.version,attempt.current.id,'automatic');if(!live.current)return;onDocument(current);}
    setPhase('rendering');current=await transport.finalize(current.id,current.version);if(!live.current)return;
-   onDocument(current);if(current.status==='issued')showSuccess((current.data.creditNote?'Avoir ':current.data.kind==='invoice'?'Facture ':'Devis ')+current.issuance!.number+' finalisé'+(!current.data.creditNote&&current.data.kind==='invoice'?'e':''));else{const notice=current.status==='issue_failed'?'Le PDF n’a pas pu être généré. Le numéro '+current.issuance!.number+' est conservé. Cliquez sur Reprendre.':'Le PDF n’est pas encore prêt. Cliquez sur Reprendre pour terminer la finalisation.';setError(notice);onNotice(notice);}
+   onDocument(current);if(current.status==='issued'){onNotice('');showSuccess((current.data.creditNote?'Avoir ':current.data.kind==='invoice'?'Facture ':'Devis ')+current.issuance!.number+' finalisé'+(!current.data.creditNote&&current.data.kind==='invoice'?'e':''));}else{const notice=current.status==='issue_failed'?'Le PDF n’a pas pu être généré. Le numéro '+current.issuance!.number+' est conservé. Cliquez sur Reprendre.':'Le PDF n’est pas encore prêt. Cliquez sur Reprendre pour terminer la finalisation.';setError(notice);onNotice(notice);}
    return current;
   }catch(e){
    if(!live.current)return;setError(message(e));setPhase('checking');

@@ -956,22 +956,10 @@ const TYPES_DEFAULT = [
   {code:'UTIL_AJUST',   libelle:'Ajustement négatif (régularisation)',         categorie:'Utilisation',  signe:-1, compteCP:'Non', epargne:'Non', monetisation:'Non'}
 ];
 
-const SALARIES_DEFAULT = [
-  {matricule:'001', nom:'QUILICI',    prenom:'Pascal',      dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null},
-  {matricule:'002', nom:'PASQUALINI', prenom:'David',       dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null},
-  {matricule:'003', nom:'BOULANGER',  prenom:'Albert',      dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:160},
-  {matricule:'004', nom:'CALENDINI',  prenom:'Matthieu',    dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null},
-  {matricule:'005', nom:'VINCENTI',   prenom:'Paul-Michel', dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null}
-];
+// No employee data in this file: it is served before sign-in. Records come from the private portal.
+const SALARIES_DEFAULT = [];
 
-const MOUVEMENTS_DEFAULT = [
-  {id:'m1', date:'2026-06-09', matricule:'001', type:'ALIM_CP',       qte:10, statut:'Validé', commentaire:''},
-  {id:'m2', date:'2026-06-09', matricule:'002', type:'ALIM_CP',       qte:3,  statut:'Validé', commentaire:''},
-  {id:'m3', date:'2026-06-09', matricule:'001', type:'UTIL_CP',       qte:1,  statut:'Validé', commentaire:''},
-  {id:'m4', date:'2026-06-04', matricule:'003', type:'ALIM_CP',       qte:2,  statut:'Validé', commentaire:''},
-  {id:'m5', date:'2026-06-04', matricule:'003', type:'UTIL_PEI',      qte:1,  statut:'Validé', commentaire:''},
-  {id:'m6', date:'2026-06-04', matricule:'003', type:'UTIL_PERECOLI', qte:1,  statut:'Validé', commentaire:''}
-];
+const MOUVEMENTS_DEFAULT = [];
 
 const PARAMS_DEFAULT = {
   entreprise:'Conseil Développement Innovation',
@@ -984,9 +972,7 @@ const PARAMS_DEFAULT = {
 
 const STORE_KEY = 'cet_cdinnov_v1';
 let STORAGE_OK = true;   // passe a false si le navigateur bloque le stockage local
-const SALARIES_PWD = 'Cdinnov1986';
 let salariesUnlocked = false;
-const MOV_USER_PWD = { 'cdinnov-pascal':'001', 'cdinnov-david':'002', 'cdinnov-albert':'003', 'cdinnov4':'004', 'cdinnov5':'005' };
 let movAccess = null; // null | 'admin' | matricule
 let movLockProfile = null; // profil sélectionné sur l'écran d'accès
 
@@ -1327,12 +1313,11 @@ function congesEffStatut(){ return congesAdmin()? congesStatut : 'En attente'; }
 const SAL_EMAIL = {'001':'quilici.pascal@cdinnov.com','002':'pasqualini.david@cdinnov.com','003':'boulanger.albert@cdinnov.com','004':'calendini.matthieu@cdinnov.com','005':'vincenti.paulmichel@cdinnov.com'};
 function salEmail(mat){ return SAL_EMAIL[mat]||null; }
 function cpPris(mat,Y){ let j=conges().filter(c=>c.matricule===mat && c.type==='Congés payés' && yearOf(c.date)===Y && c.statut==='Validé').length*0.5; j+=autoSamedisList(mat).filter(x=>x.statut==='Validé' && yearOf(x.date)===Y).length; return j; }
-const CP_INIT={'001':{a:21.5,e:32.5},'002':{a:80.5,e:30},'003':{a:9.5,e:30},'004':{a:0,e:10},'005':{a:0.5,e:32.5}};
 function migrateCP(){
   // Other employees' balances are deliberately omitted from collaborator views.
   // Missing values must not become attempted writes to their private records.
   if(!congesAdmin())return;
-  let ch=false; state.salaries.forEach(s=>{ if(s.cpAcquis==null){ s.cpAcquis=CP_INIT[s.matricule]?CP_INIT[s.matricule].a:0; ch=true; } if(s.cpEnCours==null){ s.cpEnCours=CP_INIT[s.matricule]?CP_INIT[s.matricule].e:0; ch=true; } }); if(ch) save();
+  let ch=false; state.salaries.forEach(s=>{ if(s.cpAcquis==null){ s.cpAcquis=0; ch=true; } if(s.cpEnCours==null){ s.cpEnCours=0; ch=true; } }); if(ch) save();
 }
 function cpCounterWidget(mat,Y){ const s=salByMat(mat); if(!s) return '';
   const acq=Number(s.cpAcquis||0), enc=Number(s.cpEnCours||0), pris=cpPris(mat,Y);
@@ -3275,7 +3260,7 @@ function importJSON(ev){
   rd.readAsText(f); ev.target.value='';
 }
 function resetAll(){
-  confirmModal('Réinitialiser toutes les données ?','Le contenu actuel sera remplacé par le jeu de données d\'origine (5 salariés). Pensez à sauvegarder avant.',()=>{
+  confirmModal('Réinitialiser toutes les données ?','Le contenu actuel sera effacé. Pensez à sauvegarder avant.',()=>{
     state=freshState(); currentYear=Number(state.params.anneeSuivi); save(); closeModal(); toastSaved('Données réinitialisées'); setView('dashboard');
   });
 }
@@ -5402,7 +5387,7 @@ function agendaNotificationHTML(t){
     }
     if (s.loaded) {
       render(true);
-      const epoch2 = s.epoch, user = AUTH_USER;
+      const epoch2 = s.epoch, user = AUTH_USER, shown = s.current;
       const message = "L\u2019annuaire client n\u2019a pas pu \xEAtre actualis\xE9. Votre saisie et les choix pr\xE9c\xE9dents sont conserv\xE9s.";
       if (!clientRefresh || clientRefresh.epoch !== epoch2 || clientRefresh.user !== user) {
         const request = { epoch: epoch2, user, promise: api() };
@@ -5417,7 +5402,18 @@ function agendaNotificationHTML(t){
         const result = await clientRefresh.promise;
         if (epoch2 !== s.epoch || user !== AUTH_USER) return;
         s.clients = result.clients || [];
+        if (!s.busy) s.rows = result.markets || s.rows;
         if (s.error === message) s.error = "";
+        if (shown?.version && s.current === shown && !s.dirty && !s.busy && currentView === "marches") {
+          const fresh = await api("/" + shown.id);
+          if (epoch2 !== s.epoch || user !== AUTH_USER) return;
+          if (s.current === shown && !s.dirty && !s.busy) {
+            s.current = { ...fresh.market, conditions: fresh.market.conditions || [] };
+            s.docs = fresh.documents;
+            if (currentView === "marches") render();
+            return;
+          }
+        }
       } catch (e) {
         if (epoch2 === s.epoch && user === AUTH_USER && !s.error) s.error = message;
       }
@@ -5756,6 +5752,14 @@ function agendaNotificationHTML(t){
         return;
       }
       if (s.busy) return;
+      const redraws = ["tab", "add", "addExpense", "addOrder", "toggleProject", "toggleOrder", "suggestion", "remove"].some((k) => b.dataset[k] !== void 0) || b.dataset.addMilestone !== void 0 || b.dataset.action === "add-project";
+      if (redraws) {
+        const refused = [...el("mkForm")?.elements || []].find((field) => field.validity?.customError && !(b.dataset.remove && field.dataset.path?.startsWith(b.dataset.remove + ".")));
+        if (refused) {
+          refused.reportValidity();
+          return;
+        }
+      }
       if (b.dataset.engagementFile) {
         setBusy(true);
         try {
