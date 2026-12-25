@@ -134,3 +134,25 @@ test('a failed or cross-session directory refresh keeps local work and cannot po
  await h.api.enter();h.set({current:market(),dirty:true});const before=h.snapshot().current;await h.api.enter();assert.deepEqual(h.snapshot().clients,clients);assert.deepEqual(h.snapshot().current,before);assert.equal(h.snapshot().dirty,true);assert.match(h.snapshot().error,/annuaire client/);
  const pending=h.api.enter();while(!release)await new Promise(resolve=>setImmediate(resolve));h.api.forget();h.context.AUTH_USER='other@example.test';release(Response.json({markets:[],clients:[{id:'private',name:'Autre compte'}]}));await pending;assert.deepEqual(h.snapshot().clients,[]);assert.equal(h.snapshot().current,null);
 });
+
+test('an unreadable amount blocks every action that redraws the form, except removing its own line',async()=>{
+ const h=fixture({markets:[market()]});h.set({current:market({prices:[price('p1'),price('p2')]}),loaded:true});
+ const reported=[],field={dataset:{path:'prices.1.amountMinor'},validity:{customError:true},reportValidity:()=>reported.push('shown')};
+ const lookup=h.context.document.getElementById;h.context.document.getElementById=id=>id==='mkForm'?{addEventListener(){},elements:[field],querySelector:()=>null}:lookup(id);
+ h.context.confirm=()=>true;h.api.bind();
+ const click=dataset=>h.listeners.get('click')({target:{closest:()=>({dataset})}});
+ for(const dataset of [{add:'prices'},{addMilestone:''},{addExpense:'km'},{remove:'prices.0'},{action:'add-project'},{tab:'summary'}])await click(dataset);
+ assert.equal(reported.length,6);assert.equal(h.snapshot().current.prices.length,2);
+ await click({remove:'prices.1'});assert.deepEqual(h.snapshot().current.prices.map(p=>p.id),['p1']);
+});
+test('returning to a market refreshes its linked figures, never input in progress',async()=>{
+ const h=fixture({markets:[market({orders:[]})]}); const lookup=h.context.document.getElementById;h.context.currentView='marches';h.context.loadingMarkup=()=>'';
+ Object.assign(h.context.document,{getElementById:id=>id==='content'?{append(){}}:lookup(id),createElement:()=>({}),head:{append(){}}});
+ h.set({current:market({version:3}),rows:[],loaded:true,dirty:false});
+ h.stored.set('market-fict',market({version:4,title:'Marché actualisé'}));
+ await h.api.enter();
+ assert.equal(h.snapshot().rows[0].title,'Marché actualisé');assert.equal(h.snapshot().current.title,'Marché actualisé');
+ h.set({current:market({version:4,title:'Saisie en cours'}),dirty:true});
+ h.stored.set('market-fict',market({version:5,title:'Autre onglet'}));await h.api.enter();
+ assert.equal(h.snapshot().current.title,'Saisie en cours');assert.equal(h.snapshot().current.version,4);
+});

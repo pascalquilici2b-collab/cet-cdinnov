@@ -46,6 +46,11 @@ try{
  const linked=await list({kind:'invoice',project:'id:project-linked',client:'id:client-a'});
  assert.equal(linked.total,1);assert.equal(linked.documents[0].id,ids[0]);
  assert.equal((await list({kind:'invoice',client:'id:client-a'})).total,23);
+ // Accents and capitals never hide a document, in its title or in its client name.
+ const accented=blankDraft('quote','2026-10-21');accented.title="Étude d'impact";accented.buyer.name='Établissement Fictif';
+ assert.equal((await call('/documents',{method:'POST',body:JSON.stringify({id:randomUUID(),data:accented})})).status,201);
+ for(const q of ['étude','etude','ÉTUDE',"d'impact",'établissement','ETABLISSEMENT'])assert.equal((await list({kind:'quote',q})).total,1,q);
+ assert.equal((await list({kind:'quote',q:'%'})).total,0);
  for(const params of ['client=a&client=b','project=a&project=b','client='+('a'.repeat(601)),'project='+('a'.repeat(601))]){
   assert.equal((await call('/documents?'+params)).status,400);
  }

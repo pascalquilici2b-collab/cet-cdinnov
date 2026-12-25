@@ -111,7 +111,7 @@ export function normalizeDraft(raw:unknown):BillingDraft {
     if(seen.has(id))fail('Identifiant de ligne invalide ou en double.');
     seen.add(id);
     if(!categories.includes(row.vatCategory as VatCategory))fail('Catégorie de TVA non reconnue.');
-    return {...Object.fromEntries(lineKeys.map(k=>[k,textField(row,k,k==='description'?4000:k==='exemptionReason'?1000:k==='id'?36:k==='unitCode'?3:40)])),id} as unknown as BillingLine;
+    return {...Object.fromEntries(lineKeys.map(k=>[k,textField(row,k,k==='description'?4000:k==='exemptionReason'?1000:k==='id'?36:k==='unitCode'?3:40)])),...Object.fromEntries(['quantity','unitPrice','discountPercent','vatRate'].map(k=>[k,withoutThousands(textField(row,k,40))])),id} as unknown as BillingLine;
   });
   const references=object(value.references,[...referenceKeys,'projectId','orderId','quoteNumber','otherReference','additionalReferences'],'Références');
   return {
@@ -127,9 +127,11 @@ export function normalizeDraft(raw:unknown):BillingDraft {
   };
 }
 
+/** French thousands separators are typed or pasted: 1 200,50 is 1200,50. Any other space stays refused. */
+export const withoutThousands=(value:string)=>value.trim().replace(/(\d)\s(?=\d{3}(?!\d))/g,'$1');
 /** Unsigned decimal -> fixed integer. Empty, exponent, negative and excessive precision fail explicitly. */
 export function billingDecimal(value:string,places:number,label:string):bigint {
-  const s=value.trim().replace(',','.');
+  const s=withoutThousands(value).replace(',','.');
   if(!new RegExp('^\\d{1,10}(?:\\.\\d{1,'+places+'})?$').test(s))return fail(label+' : nombre positif, avec au plus '+places+' décimales.');
   const [whole,fraction='']=s.split('.');
   return BigInt(whole)*10n**BigInt(places)+BigInt(fraction.padEnd(places,'0'));

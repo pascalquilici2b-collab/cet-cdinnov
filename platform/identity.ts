@@ -179,8 +179,9 @@ export async function login(request:Request,env:Environment,db:Database,reply:Re
   if(request.method!=='POST')return reply(405,{error:'Méthode non autorisée.'});
   const key=secret(env),input=await loginBody(request),email=normalize(input?.email);
   if(!input || !validEmail(email) || typeof input.action!=='string' || !['challenge','verify'].includes(input.action))return reply(400,{error:'Identifiants invalides.'});
-  const limitKeys=['email:'+email,'ip:'+(request.headers.get('cf-connecting-ip') || 'unknown')].map(value=>createHash('sha256').update(value).digest('hex'));
-  if(input.action==='challenge') for(const id of limitKeys) {
+  // The address comes first: once it is refused, it no longer uses up the attempts of the account it targets.
+  const [ipKey,emailKey]=['ip:'+(request.headers.get('cf-connecting-ip') || 'unknown'),'email:'+email].map(value=>createHash('sha256').update(value).digest('hex'));
+  if(input.action==='challenge') for(const id of [ipKey,emailKey]) {
     const limit=await db.prepare('INSERT INTO budgets_login_limits (id,attempts,until_at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN until_at<? THEN 1 ELSE attempts+1 END, until_at=CASE WHEN until_at<? THEN excluded.until_at ELSE until_at END RETURNING attempts').bind(id,now+900000,now,now).first<{attempts:number}>();
     if(!limit)throw new Error('Login limit unavailable');
     if(limit.attempts>20)return reply(429,{error:'Trop de tentatives. Réessayez dans 15 minutes.'});
@@ -190,7 +191,8 @@ export async function login(request:Request,env:Environment,db:Database,reply:Re
     challenge:encode({aud:challengeAudience,email,exp:now+60000,fingerprint:challengeFingerprint(current,email,key),nonce:randomBytes(24).toString('hex')},key),
     salt:current?.salt || unknownSalt(email,key),iter:current?.iter || 150000
   });
-  const denied=()=>reply(401,{error:'Connexion CDInnov invalide ou expirée. Reconnectez-vous.'});
+  // One answer for every refusal, so that it does not reveal which accounts exist.
+  const denied=()=>reply(401,{error:'Adresse e-mail ou mot de passe incorrect. Réessayez.'});
   if(typeof input.proof!=='string' || !/^[a-f0-9]{64}$/.test(input.proof))return denied();
   const challenge=decode(input.challenge,key,challengeAudience,now);
   if(!challenge || challenge.email!==email || !current || !equal(challenge.fingerprint,challengeFingerprint(current,email,key)))return denied();
@@ -204,6 +206,6 @@ export async function login(request:Request,env:Environment,db:Database,reply:Re
   const sessionId=randomBytes(16).toString('hex');
   const token=encode({aud:sessionAudience,email,exp:expiresAt,fingerprint:sessionFingerprint(current,email,key),nonce:sessionId},key);
   await revokeSession(request,env,now);
-  await db.prepare('DELETE FROM budgets_login_limits WHERE id=? OR until_at<?').bind(limitKeys[0],now).run();
+  await db.prepare('DELETE FROM budgets_login_limits WHERE id=? OR until_at<?').bind(emailKey,now).run();
   return withSessionCookie(reply(200,{email,expiresAt,sessionId}),token,expiresAt);
 }

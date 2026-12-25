@@ -551,7 +551,7 @@ body:has(.agenda-shell) .topbar{flex-wrap:wrap;row-gap:12px}
 
 .mk-ai-proposals>div{min-width:0;overflow-wrap:anywhere}.mk-ai-proposals span{white-space:pre-wrap}.mk-panel,.mk-ai-result{min-width:0;max-width:100%;box-sizing:border-box}
 </style>
-<script src="./platform/workspace-client.js?v=certifications-20261222"></script>
+<script src="./platform/workspace-client.js?v=revue-20261225"></script>
 <style id="cdi-session-style">
 /* Shared by the portal, Budgets and Sheets. No network request on expiry. */
 body.cdi-session-locked > :not(#cdi-session-dialog):not(script):not(link):not(style) { visibility:hidden !important; }
@@ -948,22 +948,10 @@ const TYPES_DEFAULT = [
   {code:'UTIL_AJUST',   libelle:'Ajustement négatif (régularisation)',         categorie:'Utilisation',  signe:-1, compteCP:'Non', epargne:'Non', monetisation:'Non'}
 ];
 
-const SALARIES_DEFAULT = [
-  {matricule:'001', nom:'QUILICI',    prenom:'Pascal',      dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null},
-  {matricule:'002', nom:'PASQUALINI', prenom:'David',       dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null},
-  {matricule:'003', nom:'BOULANGER',  prenom:'Albert',      dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:160},
-  {matricule:'004', nom:'CALENDINI',  prenom:'Matthieu',    dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null},
-  {matricule:'005', nom:'VINCENTI',   prenom:'Paul-Michel', dateEntree:'2022-10-27', tempsPartiel:100, statut:'Actif', commentaire:'', coutJour:null}
-];
+// No employee data in this file: it is served before sign-in. Records come from the private portal.
+const SALARIES_DEFAULT = [];
 
-const MOUVEMENTS_DEFAULT = [
-  {id:'m1', date:'2026-06-09', matricule:'001', type:'ALIM_CP',       qte:10, statut:'Validé', commentaire:''},
-  {id:'m2', date:'2026-06-09', matricule:'002', type:'ALIM_CP',       qte:3,  statut:'Validé', commentaire:''},
-  {id:'m3', date:'2026-06-09', matricule:'001', type:'UTIL_CP',       qte:1,  statut:'Validé', commentaire:''},
-  {id:'m4', date:'2026-06-04', matricule:'003', type:'ALIM_CP',       qte:2,  statut:'Validé', commentaire:''},
-  {id:'m5', date:'2026-06-04', matricule:'003', type:'UTIL_PEI',      qte:1,  statut:'Validé', commentaire:''},
-  {id:'m6', date:'2026-06-04', matricule:'003', type:'UTIL_PERECOLI', qte:1,  statut:'Validé', commentaire:''}
-];
+const MOUVEMENTS_DEFAULT = [];
 
 const PARAMS_DEFAULT = {
   entreprise:'Conseil Développement Innovation',
@@ -976,9 +964,7 @@ const PARAMS_DEFAULT = {
 
 const STORE_KEY = 'cet_cdinnov_v1';
 let STORAGE_OK = true;   // passe a false si le navigateur bloque le stockage local
-const SALARIES_PWD = 'Cdinnov1986';
 let salariesUnlocked = false;
-const MOV_USER_PWD = { 'cdinnov-pascal':'001', 'cdinnov-david':'002', 'cdinnov-albert':'003', 'cdinnov4':'004', 'cdinnov5':'005' };
 let movAccess = null; // null | 'admin' | matricule
 let movLockProfile = null; // profil sélectionné sur l'écran d'accès
 
@@ -1296,8 +1282,8 @@ function renderParametres(){renderReactPersonnel('parametres');}
 function saveParams(){
   if(!isAdmin(AUTH_USER))return;
   state.params.entreprise=$('#pEnt').value.trim();
-  state.params.plafondGlobal=Number($('#pPg').value)||0;
-  state.params.plafondCPan=Number($('#pPcp').value)||0;
+  // An empty field keeps the current ceiling: only a typed 0 means zero.
+  for(const [key,id] of [['plafondGlobal','#pPg'],['plafondCPan','#pPcp']])if($(id).value.trim()!=='')state.params[key]=Number($(id).value)||0;
   state.params.anneeSuivi=Number($('#pAn').value)||new Date().getFullYear();
   state.params.unite=$('#pUnite').value.trim();
   state.params.dispositifs=$('#pDisp').value.trim();
@@ -1319,12 +1305,11 @@ function congesEffStatut(){ return congesAdmin()? congesStatut : 'En attente'; }
 const SAL_EMAIL = {'001':'quilici.pascal@cdinnov.com','002':'pasqualini.david@cdinnov.com','003':'boulanger.albert@cdinnov.com','004':'calendini.matthieu@cdinnov.com','005':'vincenti.paulmichel@cdinnov.com'};
 function salEmail(mat){ return SAL_EMAIL[mat]||null; }
 function cpPris(mat,Y){ let j=conges().filter(c=>c.matricule===mat && c.type==='Congés payés' && yearOf(c.date)===Y && c.statut==='Validé').length*0.5; j+=autoSamedisList(mat).filter(x=>x.statut==='Validé' && yearOf(x.date)===Y).length; return j; }
-const CP_INIT={'001':{a:21.5,e:32.5},'002':{a:80.5,e:30},'003':{a:9.5,e:30},'004':{a:0,e:10},'005':{a:0.5,e:32.5}};
 function migrateCP(){
   // Other employees' balances are deliberately omitted from collaborator views.
   // Missing values must not become attempted writes to their private records.
   if(!congesAdmin())return;
-  let ch=false; state.salaries.forEach(s=>{ if(s.cpAcquis==null){ s.cpAcquis=CP_INIT[s.matricule]?CP_INIT[s.matricule].a:0; ch=true; } if(s.cpEnCours==null){ s.cpEnCours=CP_INIT[s.matricule]?CP_INIT[s.matricule].e:0; ch=true; } }); if(ch) save();
+  let ch=false; state.salaries.forEach(s=>{ if(s.cpAcquis==null){ s.cpAcquis=0; ch=true; } if(s.cpEnCours==null){ s.cpEnCours=0; ch=true; } }); if(ch) save();
 }
 function cpCounterWidget(mat,Y){ const s=salByMat(mat); if(!s) return '';
   const acq=Number(s.cpAcquis||0), enc=Number(s.cpEnCours||0), pris=cpPris(mat,Y);
@@ -1377,6 +1362,7 @@ function reconcileCetMovements(){
   const have=new Set(state.mouvements.filter(m=>m.src==='cetconge').map(m=>m.srcConge));
   Object.values(valid).forEach(c=>{ if(!have.has(c.id)) state.mouvements.push({id:uid(), date:c.date, matricule:c.matricule, type:'UTIL_CP', qte:0.5, statut:'Validé', commentaire:'Jour CET (congé)', src:'cetconge', srcConge:c.id}); });
 }
+function csvNombre(v){return csvCell(typeof v==='number'?String(v).replace('.',','):v);}
 function toggleHalf(mat,date,half){
   const ex=congeAt(mat,date,half);
   if(ex) state.conges=conges().filter(c=>c!==ex);
@@ -1678,7 +1664,7 @@ function congesPendingSide(Y){
   </div>`;
 }
 function validerCongesSal(mat,Y){ let n=0; conges().forEach(c=>{ if(c.matricule===mat && yearOf(c.date)===Y && c.statut!=='Validé'){ c.statut='Validé'; n++; } }); save(); if(n>0){ const em=salEmail(mat); const s=salByMat(mat)||{}; if(em) notify('Vos congés ont été validés', '<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés (<b>'+nbJours(n*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>', em); } toast(n?(n*0.5)+' j validés':'Rien à valider'); render(); }
-function validerCongesAll(Y){ const byMat={}; conges().forEach(c=>{ if(yearOf(c.date)===Y && c.statut!=='Validé'){ c.statut='Validé'; byMat[c.matricule]=(byMat[c.matricule]||0)+1; } }); const n=Object.values(byMat).reduce((a,b)=>a+b,0); save(); Object.keys(byMat).forEach(mat=>{ const em=salEmail(mat); const s=salByMat(mat)||{}; if(em) notify('Vos congés ont été validés', '<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés (<b>'+nbJours(byMat[mat]*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>', em); }); toast(n?'Congés validés ('+(n*0.5)+' j)':'Rien à valider'); render(); }
+function validerCongesAll(Y){ const byMat={},ids=new Set(congesPeriodes(Y,'pending').flatMap(p=>p.ids)); conges().forEach(c=>{ if(ids.has(c.id) && c.statut!=='Validé'){ c.statut='Validé'; byMat[c.matricule]=(byMat[c.matricule]||0)+1; } }); const n=Object.values(byMat).reduce((a,b)=>a+b,0); save(); Object.keys(byMat).forEach(mat=>{ const em=salEmail(mat); const s=salByMat(mat)||{}; if(em) notify('Vos congés ont été validés', '<p>Bonjour '+esc(s.prenom)+',</p><p>Vos congés (<b>'+nbJours(byMat[mat]*0.5)+' jour(s)</b>) ont été <b>validés</b>.</p>', em); }); toast(n?'Congés validés ('+(n*0.5)+' j)':'Rien à valider'); render(); }
 function congeCellMenu(mat,date,half){
   const rec=congeAt(mat,date,half);
   if(!rec || !congesAdmin()){ toggleHalf(mat,date,half); return; }
@@ -1734,7 +1720,7 @@ function saveConge(){
   const req='dem'+uid();   // identifiant de la demande : toutes les demi-journées posées ensemble forment une seule période
   for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ const j=d.getDay(); if(j===0||j===6) continue;
     const ds=ymd(d); congePeriodeHalves(ds,d1,d2,h1,h2).forEach(hf=>{ if(!congeAt(mat,ds,hf)){ conges().push({id:uid(),matricule:mat,date:ds,half:hf,type,statut,req}); added++; } }); }
-  save(); closeModal(); toast(added? `${added/2} jour(s) ajouté(s)` : 'Aucun jour ouvré dans la période');
+  save(); closeModal(); toast(added? `${added/2} jour(s) ajouté(s)` : congePeriodeJours(d1,d2,h1,h2)?'Des congés sont déjà posés sur ces dates':'Aucun jour ouvré dans la période');
   if(statut!=='Validé' && added) scheduleCongesNotify(mat);
   congesSal=mat; congesMonth=a.getMonth(); currentYear=a.getFullYear(); if(currentView==='agenda')agendaState.month=new Date(a.getFullYear(),a.getMonth(),1); render();
 }
@@ -1860,7 +1846,7 @@ function parseBrutAnnuel(text){
   if(m){ const v=normNum(m[1]); if(v) return {brut:v, via:'1ere valeur Annee du bulletin'}; }
   return {brut:null, via:''};
 }
-const payslipRequests=new WeakMap();
+const payslipRequests=new WeakMap(),nfUploads=new WeakMap();
 async function onPayslip(mat, input){
   if(!isAdmin(AUTH_USER))return;
   const user=AUTH_USER,view=currentView,epoch=personnelEditorEpoch;
@@ -2449,14 +2435,17 @@ function nfJustif(i,input){
   const f=input&&input.files&&input.files[0]; if(!f) return; input.value='';
   nfSync();
   const draft=nfDraft,line=draft.lignes[i],user=AUTH_USER;if(!line)return;const oldUrl=line.justificatif;
-  toast('Envoi du justificatif…');
+  toast('Envoi du justificatif…');nfUploads.set(draft,(nfUploads.get(draft)||0)+1);
   uploadFileToR2(f,'justif-'+(nfDraft.id||'note')+'-'+i).then(url=>{
-    if(AUTH_USER!==user||nfDraft!==draft||!draft.lignes.includes(line)||!$('#nfLines'))return;
+    if(AUTH_USER!==user)return;
+    // The form was closed or the line removed meanwhile: do not leave an unused file behind.
+    if(nfDraft!==draft||!draft.lignes.includes(line)||!$('#nfLines')){deleteFileFromR2(url);return;}
     nfSync();line.justificatif=url; line.justName=f.name; line.justType=f.type||'';
     renderNoteEditor();
-    if(oldUrl && oldUrl!==url) deleteFileFromR2(oldUrl);
-  }).catch(()=>toast('Envoi du justificatif impossible'));
+    if(oldUrl && oldUrl!==url && !nfFileUsed(oldUrl)) deleteFileFromR2(oldUrl);
+  }).catch(()=>toast('Envoi du justificatif impossible')).finally(()=>nfUploads.set(draft,nfUploads.get(draft)-1));
 }
+function nfFileUsed(url){return notesFrais().some(note=>(note.lignes||[]).some(line=>line.justificatif===url));}
 function nfJustifRemove(i){ nfSync(); const l=nfDraft.lignes[i];if(!l)return;delete l.justificatif;delete l.justName;delete l.justType;renderNoteEditor(); }
 async function nfJustifPreview(i,button){
   nfSync();
@@ -2509,15 +2498,18 @@ function notifyExpenseStatus(note,previousStatus){
 }
 function saveNoteFrais(thenPdf){
   nfSync(); const n=nfDraft;if(!financeExpenseAllowed(n)||noteFraisVerrouillee(n.id))return; if(!n.matricule){ toast('Salarié requis'); return; }
+  if(nfUploads.get(n)){ toast('Un justificatif est en cours d’envoi. Enregistrez dans un instant.'); return; }
+  if(n.dateDepart&&n.dateRetour&&n.dateRetour<n.dateDepart){ toast('La date de retour précède la date de départ'); return; }
   const arr=notesFrais(); const idx=arr.findIndex(x=>x.id===n.id);
-  const previousStatus=arr[idx]?.statut;
+  const previousStatus=arr[idx]?.statut,previousFiles=(arr[idx]?.lignes||[]).map(line=>line.justificatif).filter(Boolean);
   const copy=JSON.parse(JSON.stringify(n));
   for(const line of copy.lignes||[]){
     if(line.categorie==='Frais kilométriques'&&Array.isArray(line.etapes))line.etapes=nfMileagePath(line).slice(1,-1);
   }
   if(idx<0)copy.createdAt=new Date().toISOString();
   if(idx>=0) arr[idx]=copy; else arr.push(copy);
-  save(); toastSaved('Note de frais enregistrée');
+  save();for(const url of previousFiles)if(!nfFileUsed(url))deleteFileFromR2(url);
+  toastSaved('Note de frais enregistrée');
   notifyExpenseStatus(copy,previousStatus);
   nfDraft=null;
   nfInitial=null;
@@ -2634,14 +2626,16 @@ async function exportNoteFraisPDF(id,preview=false){
     doc.text("Signature de l'intéressé(e) :",16,y+5); doc.text('Visa contrôle / Accord du directeur :',14+bw+gap+2,y+5);
     doc.setTextColor(0);
     if(n.signature){ try{ doc.addImage(n.signature,'PNG',16,y+8,bw-4,bh-12); }catch(e){} }
+    let separate=0;
     for(const l of (n.lignes||[])){
       const isImgJust = l.justType ? l.justType.indexOf('image/')===0 : /^data:image\//.test(l.justificatif||'');
+      if(l.justificatif && !isImgJust)separate++;
       if(l.justificatif && isImgJust){
         try{
-          const durl=await toDataURLAsync(l.justificatif);
+          const durl=await toDataURLAsync(l.justificatif),p=doc.getImageProperties(durl);
           doc.addPage(); doc.setFont(F,'bold'); doc.setFontSize(10); doc.text('Justificatif - '+(l.categorie||'')+(l.date?' du '+dateFR(l.date):''),14,14);
-          const p=doc.getImageProperties(durl); const w=180, hh=Math.min(p.height*w/p.width,255); doc.addImage(durl,p.fileType||'JPEG',14,20,w,hh);
-        }catch(e){}
+          const scale=Math.min(180/p.width,255/p.height); doc.addImage(durl,p.fileType||'JPEG',14,20,p.width*scale,p.height*scale);
+        }catch(e){separate++;}
       }
     }
     const filename='Note_de_frais_N'+(n.numero||'')+'_'+(s.nom||'').replace(/\s+/g,'')+'.pdf';
@@ -2653,7 +2647,7 @@ async function exportNoteFraisPDF(id,preview=false){
       $('#nfPreviewDownload').onclick=()=>doc.save(filename);
       $('#nfPreviewClose').onclick=()=>id?closeModal():renderNoteEditor();
       financeEditorDispose=module.mountExpensePreview($('#nfPreviewRoot'),blob);
-    }else{doc.save(filename);toast('PDF généré');}
+    }else{doc.save(filename);toast(separate?'PDF généré sans '+separate+' justificatif'+(separate>1?'s':'')+' non intégrable'+(separate>1?'s':'')+' (PDF ou image illisible) : à joindre à part.':'PDF généré');}
   }catch(e){ toast(e.message||'Erreur lors de la génération du PDF'); }
 }
 
@@ -3032,7 +3026,8 @@ function modal(html,wide,protect=false){
   const o=$('#overlay');
   o.innerHTML=`<div class="modal ${wide?'wide':''}">${html}</div>`;
   o.toggleAttribute('data-protected',protect);
-  $('#portalApp').inert=protect;
+  if(!o.classList.contains('show'))modalReturnFocus=document.activeElement;
+  delete o.dataset.dirty;$('#portalApp').inert=true;
   o.classList.add('show');
   if(protect){
     const panel=o.firstElementChild,title=panel.querySelector('h3');
@@ -3040,10 +3035,14 @@ function modal(html,wide,protect=false){
     if(title){title.id||='protectedModalTitle';panel.setAttribute('aria-labelledby',title.id);}
     panel.focus({preventScroll:true});
   }
-  o.onclick=e=>{ if(e.target===o&&!protect) closeModal(); };
+  o.oninput=o.onchange=e=>{ if(e.target.closest('#personnelEditorRoot,#agendaEditorRoot,#financeEditorRoot'))o.dataset.dirty='1'; };
+  o.onclick=e=>{ if(e.target===o&&!protect) modalDismiss(); };
 }
-function closeModal(){ agendaEditorForget();financeEditorForget();personnelEditorForget(); facturxCloseViewer(); $('#portalApp').inert=false; $('#overlay').removeAttribute('data-protected'); $('#overlay').classList.remove('show'); $('#overlay').innerHTML=''; if(typeof _facturxSession!=='undefined') _facturxSession=null; if(typeof _fvPdfFile!=='undefined') _fvPdfFile=null; }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('#overlay').hasAttribute('data-protected')) closeModal(); });
+let modalReturnFocus=null;
+// Escape and a click outside never discard typed input without asking.
+function modalDismiss(){ if(!$('#overlay').dataset.dirty||window.confirm('Fermer et perdre la saisie en cours ?'))closeModal(); }
+function closeModal(){ agendaEditorForget();financeEditorForget();personnelEditorForget(); facturxCloseViewer(); $('#portalApp').inert=false; $('#overlay').removeAttribute('data-protected'); $('#overlay').classList.remove('show'); $('#overlay').innerHTML=''; if(typeof _facturxSession!=='undefined') _facturxSession=null; if(typeof _fvPdfFile!=='undefined') _fvPdfFile=null; const back=modalReturnFocus;modalReturnFocus=null;if(back?.isConnected&&(!document.activeElement||document.activeElement===document.body))back.focus({preventScroll:true}); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#overlay').classList.contains('show')&&!$('#overlay').hasAttribute('data-protected')) modalDismiss(); });
 document.addEventListener('click', ()=>{ if(typeof $$==='function') $$('.salpick-list').forEach(l=>l.style.display='none'); });
 
 /* --- Mouvement form --- */
@@ -3051,6 +3050,17 @@ function openMouvement(id,mat){const m=id?state.mouvements.find(x=>x.id===id):nu
 function migrateTypes(){ if(!isAdmin(AUTH_USER))return; if(!state.types) state.types=[]; if(!state.types.some(t=>t.code==='ALIM_TRANSFO_CP')){ const nt={code:'ALIM_TRANSFO_CP',libelle:'Alimentation – Transformation CP en CET',categorie:'Alimentation',signe:1,compteCP:'Non',epargne:'Oui',monetisation:'Oui'}; const i=state.types.findIndex(t=>t.code==='ALIM_CP'); if(i>=0) state.types.splice(i+1,0,nt); else state.types.push(nt); save(); } }
 function transfoDeduct(m){ const s=salByMat(m.matricule); if(!s) return; const qte=Number(m.qte)||0; const acq=Number(s.cpAcquis)||0; const fromAcq=Math.max(0,Math.min(qte,acq)); const fromEnc=qte-fromAcq; s.cpAcquis=acq-fromAcq; s.cpEnCours=(Number(s.cpEnCours)||0)-fromEnc; m.transfoAcq=fromAcq; m.transfoEnc=fromEnc; }
 function transfoRestore(m){ const s=salByMat(m.matricule); if(!s){ m.transfoAcq=0; m.transfoEnc=0; return; } if(m.transfoAcq==null && m.transfoEnc==null){ s.cpAcquis=(Number(s.cpAcquis)||0)+(Number(m.qte)||0); } else { s.cpAcquis=(Number(s.cpAcquis)||0)+(Number(m.transfoAcq)||0); s.cpEnCours=(Number(s.cpEnCours)||0)+(Number(m.transfoEnc)||0); } m.transfoAcq=0; m.transfoEnc=0; }
+/* Solde qui deviendrait négatif, sans compter le mouvement en cours de modification */
+function mouvementAlerte(id,m){
+  const s=salByMat(m.matricule)||{},ancien=id?state.mouvements.find(x=>x.id===id):null,jours=n=>nbJours(Math.round(n*100)/100)+' j';
+  if(m.type==='ALIM_TRANSFO_CP'){
+    const dispo=(Number(s.cpAcquis)||0)+(Number(s.cpEnCours)||0)+(ancien?.type===m.type&&ancien.matricule===m.matricule?Number(ancien.qte)||0:0);
+    return m.qte>dispo?'Seulement '+jours(dispo)+' de congés payés disponibles pour '+jours(m.qte)+' à transformer.':'';
+  }
+  if(m.statut!=='Validé'||!(Number(typeByCode(m.type)?.signe)<0))return '';
+  const solde=allEnriched().filter(x=>x.matricule===m.matricule&&x.statut==='Validé'&&x.id!==id).reduce((total,x)=>total+x.qteSignee,0);
+  return m.qte>solde?'Le solde CET est de '+jours(solde)+' : il deviendrait négatif.':'';
+}
 function saveMouvement(id){
   if(!personnelMovementAllowed(id?state.mouvements.find(x=>x.id===id):null))return;
   const date=$('#mDate').value, type=$('#mType').value;
@@ -3059,6 +3069,8 @@ function saveMouvement(id){
   const qte=Number($('#mQte').value), statut=$('#mStatut').value, comm=$('#mComm').value.trim();
   if(!date||!mat||!type){ toast('Date, salarié et type sont requis'); return; }
   if(!(qte>0)){ toast('Saisissez une quantité positive'); return; }
+  const alerte=mouvementAlerte(id,{matricule:mat,type,qte,statut});
+  if(alerte&&!window.confirm(alerte+'\n\nEnregistrer quand même ?'))return;
   if(id){ const m=state.mouvements.find(x=>x.id===id); if(m.type==='ALIM_TRANSFO_CP') transfoRestore(m); Object.assign(m,{date,matricule:mat,type,qte,statut,commentaire:comm}); if(type==='ALIM_TRANSFO_CP') transfoDeduct(m); }
   else { const _nm={id:uid(),date,matricule:mat,type,qte,statut,commentaire:comm}; state.mouvements.push(_nm); movSort={key:'date',dir:'desc'}; if(type==='ALIM_TRANSFO_CP') transfoDeduct(_nm); const _t=typeByCode(type); if(_t && _t.categorie==='Utilisation'){ const _s=salByMat(mat)||{}; notify('Utilisation CET — '+(_s.nom||'')+' '+(_s.prenom||''), '<p><b>'+esc(_s.nom)+' '+esc(_s.prenom)+'</b> a saisi une utilisation CET :</p><p>'+esc(_t.libelle)+' : <b>'+qte+' j</b> le '+dateFR(date)+(comm?'<br>Commentaire : '+esc(comm):'')+'</p>'); } }
   save(); closeModal(); toastSaved(id?'Mouvement modifié':'Mouvement ajouté'); render();
@@ -3112,6 +3124,8 @@ function salCoutPreview(){
     det.innerHTML = `${ic('calendar')}<span>${base}<br>${calc}</span>`;
   }
 }
+// Same rule as the server, which refuses any other identifier.
+function identifiantValide(value){return /^[\p{L}\p{N}_.:@/ -]{1,200}$/u.test(value);}
 function saveSalarie(mat){
   if(!isAdmin(AUTH_USER))return;
   const isNew=!mat;
@@ -3120,6 +3134,7 @@ function saveSalarie(mat){
   const nom=$('#sNom').value.trim(), prenom=$('#sPrenom').value.trim();
   if(!matricule){ toast('Matricule requis'); return; }
   if(!nom){ toast('Nom requis'); return; }
+  if(isNew && !identifiantValide(matricule)){ toast('Matricule invalide : utilisez des lettres, chiffres, espaces ou - _ . : @ /'); return; }
   if(isNew && salByMat(matricule)){ toast('Ce matricule existe déjà'); return; }
   const brut = $('#sBrut').value===''?null:Number($('#sBrut').value);
   const brutY = Number($('#sBrutY').value)||Number(state.params.anneeSuivi);
@@ -3144,7 +3159,7 @@ function delSalarie(mat){
   const n=state.mouvements.filter(m=>m.matricule===mat).length;
   const demis=conges().filter(c=>c.matricule===mat).length;
   const attached=[n?`${n} mouvement(s)`:'',demis?`${nbJours(demis*0.5)} jour(s) de congé`:''].filter(Boolean).join(' et ');
-  confirmModal('Supprimer ce salarié ?', attached?`Attention : ${attached} lui sont rattachés et seront aussi supprimés.`:'Aucun mouvement ni congé rattaché.',()=>{
+  confirmModal('Supprimer ce salarié ?', (attached?`Attention : ${attached} lui sont rattachés et seront aussi supprimés.`:'Aucun mouvement ni congé rattaché.')+(notesFrais().some(n=>n.matricule===mat)?' Ses notes de frais seront conservées.':''),()=>{
     state.salaries=state.salaries.filter(s=>s.matricule!==mat);
     state.mouvements=state.mouvements.filter(m=>m.matricule!==mat);
     // Left in place, validated CET days would recreate the movements.
@@ -3160,6 +3175,7 @@ function saveType(code){
   const isNew=!code;
   const c = isNew ? $('#tCode').value.trim().toUpperCase() : code;
   if(!c){ toast('Code requis'); return; }
+  if(isNew && !identifiantValide(c)){ toast('Code invalide : utilisez des lettres, chiffres, espaces ou - _ . : @ /'); return; }
   if(isNew && typeByCode(c)){ toast('Ce code existe déjà'); return; }
   const data={code:c, libelle:$('#tLib').value.trim()||c, categorie:$('#tCat').value,
     signe:Number($('#tSigne').value), compteCP:$('#tCp').value, epargne:$('#tEp').value, monetisation:$('#tMon').value};
@@ -3185,7 +3201,7 @@ function confirmModal(title,msg,onYes){
       <button class="btn btn-ghost" onclick="closeModal()">${ic('close')} Annuler</button>
       <button class="btn btn-danger" id="cYes">${ic('trash')} Confirmer</button>
     </div>`);
-  $('#cYes').onclick=onYes;
+  const yes=$('#cYes');yes.onclick=async()=>{yes.disabled=true;try{await onYes();}finally{yes.disabled=false;}};
 }
 
 /* ===================== EXPORT / IMPORT ===================== */
@@ -3199,7 +3215,7 @@ function exportCSV(){
   const head=['Matricule','Nom','Prénom','Solde début','Crédits année','Débits année','Solde fin','CP affectés','Alerte CP','Alerte plafond','Valorisation €','PEI jours','PEI €','PERECOLI jours','PERECOLI €'];
   const lines=[head.map(csvCell).join(';')];
   rows.forEach(r=>lines.push([r.sal.matricule,r.sal.nom,r.sal.prenom,r.soldeDebut,r.credits,r.debits,r.soldeFin,r.cpAffectes,
-    r.alerteCP?'OUI':'non',r.alertePlafond?'OUI':'non',r.montant==null?'':r.montant,r.peiJ,r.peiE==null?'':r.peiE,r.perJ,r.perE==null?'':r.perE].map(csvCell).join(';')));
+    r.alerteCP?'OUI':'non',r.alertePlafond?'OUI':'non',r.montant==null?'':r.montant,r.peiJ,r.peiE==null?'':r.peiE,r.perJ,r.perE==null?'':r.perE].map(csvNombre).join(';')));
   dl(`CET_Synthese_${currentYear}.csv`, '﻿'+lines.join('\r\n'), 'text/csv;charset=utf-8');
   toast('Synthèse exportée');
 }
@@ -3210,7 +3226,7 @@ function exportMouvCSV(){
   const own = (typeof movAccess!=='undefined' && movAccess && movAccess!=='admin') ? movAccess : null;
   allEnriched().filter(m=>!own||m.matricule===own).sort((a,b)=>(a.date||'').localeCompare(b.date||'')).forEach(m=>lines.push([
     m.date, m.matricule, m.sal?m.sal.nom+' '+m.sal.prenom:'', m.type, m.libelle, m.categorie, m.qte, m.signe, m.qteSignee,
-    m.montant==null?'':m.montant, m.annee, m.cp, m.epargne, m.statut, m.commentaire||''].map(csvCell).join(';')));
+    m.montant==null?'':m.montant, m.annee, m.cp, m.epargne, m.statut, m.commentaire||''].map(csvNombre).join(';')));
   dl(`CET_Mouvements.csv`, '﻿'+lines.join('\r\n'), 'text/csv;charset=utf-8');
   toast('Mouvements exportés');
 }
@@ -3226,9 +3242,9 @@ function importJSON(ev){
       for(const key of ['types','mouvements','conges','notesFrais','factures','codesAffaires'])if(Object.hasOwn(d,key)&&!Array.isArray(d[key]))throw 0;
       if(Object.hasOwn(d,'auth')&&(!d.auth||typeof d.auth!=='object'||Array.isArray(d.auth)))throw 0;
       if(AUTH_USER!==user||personnelEpoch!==epoch||!isAdmin(user))return;
-      confirmModal('Importer cette sauvegarde ?', 'Les données présentes dans le fichier remplaceront les données correspondantes. Les rubriques absentes et les accès actuels seront conservés.',async()=>{
+      confirmModal('Importer cette sauvegarde ?', (d.salaries.length?'Cette sauvegarde contient '+d.salaries.length+' salarié(s). ':'Attention : cette sauvegarde ne contient aucun salarié, la liste actuelle sera vidée. ')+'Les données présentes dans le fichier remplaceront les données correspondantes. Les rubriques absentes et les accès actuels seront conservés.',async()=>{
         if(AUTH_USER!==user||!isAdmin(user))return;
-        if(cloudEnabled()){try{if(!await cloudPush())return;await portalFetch(cloudURL()+'/restore',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':String(portalVersion)},body:JSON.stringify(d)});await cloudLoad({discard:true});closeModal();personnelForget();toastSaved('Données importées, accès actuels conservés');render();}catch(e){toast(e.message);}return;}
+        if(cloudEnabled()){try{if(!await cloudPush())return;await portalFetch(cloudURL()+'/restore',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':String(portalVersion)},body:JSON.stringify(d)});await cloudLoad({discard:true});currentYear=Number(state.params.anneeSuivi)||currentYear;closeModal();personnelForget();toastSaved('Données importées, accès actuels conservés');render();}catch(e){toast(e.message);}return;}
         state={...state,...d,params:{...structuredClone(PARAMS_DEFAULT),...state.params,...d.params}};
         currentYear=Number(state.params.anneeSuivi);save();closeModal();personnelForget();toastSaved('Données importées');render();
       });
@@ -3236,7 +3252,7 @@ function importJSON(ev){
   rd.readAsText(f); ev.target.value='';
 }
 function resetAll(){
-  confirmModal('Réinitialiser toutes les données ?','Le contenu actuel sera remplacé par le jeu de données d\'origine (5 salariés). Pensez à sauvegarder avant.',()=>{
+  confirmModal('Réinitialiser toutes les données ?','Le contenu actuel sera effacé. Pensez à sauvegarder avant.',()=>{
     state=freshState(); currentYear=Number(state.params.anneeSuivi); save(); closeModal(); toastSaved('Données réinitialisées'); setView('dashboard');
   });
 }
@@ -3245,7 +3261,9 @@ function resetAll(){
 function optAll(label){ return `<option value="">${label}</option>`; }
 function emptyState(t,d){ return `<div class="empty">${ic('inbox')}<div style="font-weight:600;color:var(--ink)">${esc(t)}</div><div>${esc(d)}</div></div>`; }
 function toastSaved(msg){ window.CDIActionFeedback?.success(msg); }
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2200); }
+const MESSAGES_FR=[[/^(Failed to fetch|Load failed|NetworkError.*)$/,'Connexion au serveur impossible. Vérifiez votre réseau et réessayez.'],[/^Invalid PDF structure\.?$/,'Ce PDF est illisible ou endommagé.'],[/^(The operation was aborted.*|signal timed out|The operation timed out\.?)$/,'Le serveur met trop de temps à répondre. Réessayez.'],[/^No password given$/,'Ce PDF est protégé par un mot de passe.']];
+function messageFr(msg){return MESSAGES_FR.find(([pattern])=>pattern.test(msg))?.[1]||msg;}
+function toast(msg){ const t=$('#toast'); t.textContent=messageFr(msg); t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2200); }
 
 function ic(name){ return CDIIcons.markup(name); }
 
@@ -3807,7 +3825,7 @@ function agendaReactProps(){
  const emails=agendaUnique([...Object.keys(authState().accounts),...a.trips.flatMap(agendaParticipants),...a.members.map(m=>m.email),...state.salaries.map(agendaEmployeeEmail),...agendaLeaves().map(t=>t.owner)]);
  const balances=a.panel==='balances'?congesSalList().map(s=>{const months=Array(12).fill(0);conges().filter(c=>c.matricule===s.matricule&&yearOf(c.date)===currentYear&&c.statut==='Validé').forEach(c=>months[Number(c.date.slice(5,7))-1]+=.5);autoSamedisList(s.matricule).filter(c=>yearOf(c.date)===currentYear&&c.statut==='Validé').forEach(c=>months[Number(c.date.slice(5,7))-1]++);return {id:s.matricule,name:[s.prenom,s.nom].filter(Boolean).join(' '),acquired:Number(s.cpAcquis||0),accruing:Number(s.cpEnCours||0),taken:cpPris(s.matricule,currentYear),months};}):[];
  const snapshot={entries:[...a.trips,...agendaLeaves()].map(t=>({id:t.id,kind:t.kind||'trip',owner:t.owner,participants:agendaParticipants(t),start:t.start,end:t.end,startTime:t.startTime,title:agendaTitle(t),calendarText:agendaCalendarText(t),type:t.type||'',types:agendaValues(t,'type'),location:t.location||'',client:t.client||'',days:Number(t.days||0),pending:!!t.pending})),people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),viewer:user,month:ymd(a.month).slice(0,7),day:a.day,today:ymd(new Date()),person:a.person,kind:a.kind,type:a.type,types:agendaUnique([...AGENDA_TYPES,...CONGES_TYPES]),mode:a.mode,panel:a.panel,loaded:a.loaded,loading:a.loading,error:a.error,notice:a.notice,updated:a.updated?a.updated.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'',admin:congesAdmin(),year:currentYear,years:availableYears(),balances,pending:a.panel==='balances'&&congesAdmin()?congesPeriodes(currentYear,'pending').map(p=>({...p,name:[salByMat(p.matricule)?.prenom,salByMat(p.matricule)?.nom].filter(Boolean).join(' ')})):[]};
- return {snapshot,change:patch=>{if(!active())return;for(const key of ['person','kind','type','mode','panel'])if(key in patch)a[key]=patch[key];if('mode' in patch)agendaModeExplicit=true;if(patch.month&&/^\d{4}-\d{2}$/.test(patch.month))a.month=new Date(patch.month+'-01T12:00:00');if(patch.year)currentYear=Number(patch.year);renderAgenda();},open:(kind,id)=>{if(active())return kind==='trip'?agendaShowTrip(id):kind==='leave'?agendaOpenLeavePeriod(id):agendaSelectDay(id);},refresh:()=>{if(active())return agendaRefresh();},balances:()=>{if(active())return agendaOpenBalances();},validate:p=>{if(active()&&congesAdmin())validerPeriode(p.matricule,p.from,p.to);},reject:p=>{if(active()&&congesAdmin())rejeterPeriode(p.matricule,p.from,p.to);},validateAll:()=>{if(active()&&congesAdmin())validerCongesAll(currentYear);},exportCSV:()=>{if(active())exportCongesCSV();}};
+ return {snapshot,change:patch=>{if(!active())return;for(const key of ['person','kind','type','mode','panel'])if(key in patch)a[key]=patch[key];if('mode' in patch)agendaModeExplicit=true;if(patch.month&&/^\d{4}-\d{2}$/.test(patch.month))a.month=new Date(patch.month+'-01T12:00:00');if(patch.year)currentYear=Number(patch.year);renderAgenda();},open:(kind,id)=>{if(active())return kind==='trip'?agendaShowTrip(id):kind==='leave'?agendaOpenLeavePeriod(id):agendaSelectDay(id);},refresh:()=>{if(active())return agendaRefresh();},balances:()=>{if(active())return agendaOpenBalances();},validate:p=>{if(active()&&congesAdmin())validerPeriode(p.matricule,p.from,p.to,p.ids?.[0]);},reject:p=>{if(active()&&congesAdmin())rejeterPeriode(p.matricule,p.from,p.to,p.ids?.[0]);},validateAll:()=>{if(active()&&congesAdmin())validerCongesAll(currentYear);},exportCSV:()=>{if(active())exportCongesCSV();}};
 }
 async function agendaOpenEditor(kind,t,day,mat){
  const user=AUTH_USER;if(!user)return;agendaStyleSheet();
@@ -5361,7 +5379,7 @@ function agendaNotificationHTML(t){
     }
     if (s.loaded) {
       render(true);
-      const epoch2 = s.epoch, user = AUTH_USER;
+      const epoch2 = s.epoch, user = AUTH_USER, shown = s.current;
       const message = "L\u2019annuaire client n\u2019a pas pu \xEAtre actualis\xE9. Votre saisie et les choix pr\xE9c\xE9dents sont conserv\xE9s.";
       if (!clientRefresh || clientRefresh.epoch !== epoch2 || clientRefresh.user !== user) {
         const request = { epoch: epoch2, user, promise: api() };
@@ -5376,7 +5394,18 @@ function agendaNotificationHTML(t){
         const result = await clientRefresh.promise;
         if (epoch2 !== s.epoch || user !== AUTH_USER) return;
         s.clients = result.clients || [];
+        if (!s.busy) s.rows = result.markets || s.rows;
         if (s.error === message) s.error = "";
+        if (shown?.version && s.current === shown && !s.dirty && !s.busy && currentView === "marches") {
+          const fresh = await api("/" + shown.id);
+          if (epoch2 !== s.epoch || user !== AUTH_USER) return;
+          if (s.current === shown && !s.dirty && !s.busy) {
+            s.current = { ...fresh.market, conditions: fresh.market.conditions || [] };
+            s.docs = fresh.documents;
+            if (currentView === "marches") render();
+            return;
+          }
+        }
       } catch (e) {
         if (epoch2 === s.epoch && user === AUTH_USER && !s.error) s.error = message;
       }
@@ -5715,6 +5744,14 @@ function agendaNotificationHTML(t){
         return;
       }
       if (s.busy) return;
+      const redraws = ["tab", "add", "addExpense", "addOrder", "toggleProject", "toggleOrder", "suggestion", "remove"].some((k) => b.dataset[k] !== void 0) || b.dataset.addMilestone !== void 0 || b.dataset.action === "add-project";
+      if (redraws) {
+        const refused = [...el("mkForm")?.elements || []].find((field) => field.validity?.customError && !(b.dataset.remove && field.dataset.path?.startsWith(b.dataset.remove + ".")));
+        if (refused) {
+          refused.reportValidity();
+          return;
+        }
+      }
       if (b.dataset.engagementFile) {
         setBusy(true);
         try {
@@ -6603,13 +6640,13 @@ async function portalReload(options){
   const user=AUTH_USER,epoch=portalEpoch;if(!user)return false;
   if(portalClean&&JSON.stringify(state)!==portalClean&&!options.discard){setSync('err','Modifications à enregistrer');return false;}
   setSync('busy','Chargement…');
-  const before=JSON.stringify(state);
+  const before=JSON.stringify(state),firstLoad=!portalClean;
   try{
     const previousAccess=JSON.stringify(accountModules(user)),wasAdmin=isAdmin(user),previousEmployee=AUTH_USER_MAT[user],data=await portalRead();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     const edits=portalClean?portalChanges(before,JSON.stringify(state)):[];clearTimeout(cloudTimer);
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
     portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
-    portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;currentYear=Number(state.params.anneeSuivi)||currentYear;
+    portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;if(firstLoad)currentYear=Number(state.params.anneeSuivi)||currentYear;
     await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     setSync('ok','Synchronisé');
     // Edits made while the server was answering are carried over to the new copy.

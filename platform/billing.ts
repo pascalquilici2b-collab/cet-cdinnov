@@ -36,7 +36,7 @@ import {automaticNumberSeries} from './billing-numbering';
 import {createNumberSeries,reserveIssuance} from './billing-issuance';
 import {preflightIssuance,generateIssuance,issuedFile} from './billing-generation';
 import {clientEmployeesRoute} from './client-employees';
-import {billingDirectoryRoute} from './billing-directory';
+import {billingDirectoryRoute,fold,foldSQL} from './billing-directory';
 import {billingQuoteRoute,quoteJSON} from './billing-quote';
 import {billingPaymentRoute,settlementJSON} from './billing-payments';
 import {confirmOutlookSent,sentAtSQL} from './billing-outlook-confirm';
@@ -198,7 +198,9 @@ async function list(request:Request,db:Database,reply:Reply) {
    ELSE 'name:'||coalesce(json_extract(data_json,'$.references.project'),'') END AS project_key,
   CASE WHEN billing_documents.kind='invoice' THEN ${invoiceQuoteIdSQL('billing_documents.id')} END AS linked_quote_id,${followupJSON} AS followup_json,${sentAtSQL} AS sent_at,${rectificationJSON()} AS rectification_json,${reservedNumberJSON} AS reserved_number_json,${retiredNumberJSON} AS retired_number_json,${regularizationJSON} AS regularization_json,${numberingReviewSQL} AS numbering_review,(SELECT number FROM billing_draft_numbers WHERE document_id=billing_documents.id) AS historical_number,${issuanceJSON} AS issuance_json,${quoteJSON()} AS quote_json,${settlementJSON()} AS settlement_json,${hasCreditsSQL} AS has_credits FROM billing_documents WHERE (? IS NULL OR kind=?) AND (EXISTS(SELECT 1 FROM billing_document_trash t WHERE t.document_id=billing_documents.id)=?)
  ), classified AS (SELECT *,CASE WHEN json_extract(issuance_json,'$.state')='ready' THEN 'issued' WHEN json_extract(issuance_json,'$.state')='failed' THEN 'issue_failed' WHEN issuance_json IS NOT NULL THEN 'finalizing' ELSE 'draft' END AS effective_status FROM enriched),
- filtered AS (SELECT * FROM classified WHERE (?='' OR client_key=?) AND (?='' OR project_key=?) AND (CASE
+ -- Materialized on its own: the accent folding would otherwise exceed D1's expression depth inside the filter.
+ searchable AS MATERIALIZED (SELECT *,${foldSQL("coalesce(json_extract(followup_json,'$.title'),json_extract(data_json,'$.title'),'')||char(10)||coalesce(json_extract(data_json,'$.buyer.name'),'')||' '||coalesce(client_label,'')")} AS search_text FROM classified),
+ filtered AS (SELECT * FROM searchable WHERE (?='' OR client_key=?) AND (?='' OR project_key=?) AND (CASE
   WHEN ?='trash' THEN 1
   WHEN ?='credits' THEN json_extract(data_json,'$.creditNote.invoiceId') IS NOT NULL
   WHEN ?='sent' AND kind='invoice' THEN effective_status='issued' AND sent_at IS NOT NULL AND json_extract(settlement_json,'$.state')='unpaid' AND json_extract(settlement_json,'$.overdue')=0
@@ -207,13 +209,13 @@ async function list(request:Request,db:Database,reply:Reply) {
   WHEN ?='abandoned' THEN kind='quote' AND json_extract(quote_json,'$.revision.abandoned')=1
   ELSE (kind<>'quote' OR (?='all' AND ?<>'') OR (json_extract(quote_json,'$.revision.currentId')=id AND json_extract(quote_json,'$.revision.abandoned')=0))
    AND (?='all' OR effective_status=? OR (effective_status='issued' AND json_extract(quote_json,'$.state')=?) OR (effective_status='issued' AND (json_extract(settlement_json,'$.state')=? OR (?='overdue' AND json_extract(settlement_json,'$.overdue')=1)))) END)
-  AND (?='' OR instr(lower(coalesce(json_extract(followup_json,'$.title'),json_extract(data_json,'$.title'))),lower(?))>0 OR instr(lower(json_extract(data_json,'$.buyer.name')||' '||client_label),lower(?))>0 OR instr(lower(replace(effective_business_code,' ','')),lower(replace(?,' ','')))>0 OR instr(lower(coalesce(json_extract(issuance_json,'$.number'),'')||' '||coalesce(historical_number,'')||' '||coalesce(json_extract(data_json,'$.creditNote.invoiceNumber'),'')),lower(?))>0))
+  AND (?='' OR instr(search_text,?)>0 OR instr(lower(replace(effective_business_code,' ','')),lower(replace(?,' ','')))>0 OR instr(lower(coalesce(json_extract(issuance_json,'$.number'),'')||' '||coalesce(historical_number,'')||' '||coalesce(json_extract(data_json,'$.creditNote.invoiceNumber'),'')),lower(?))>0))
  SELECT (SELECT count(*) FROM filtered) AS total,
  (SELECT json_group_array(json(item)) FROM (SELECT json_object('value',client_key,'label',max(client_label)) AS item FROM classified WHERE coalesce(client_label,'')<>'' AND client_key<>'name:' GROUP BY client_key ORDER BY max(client_label) COLLATE NOCASE)) AS clients_json,
  (SELECT json_group_array(json(item)) FROM (SELECT json_object('value',project_key,'label',max(json_extract(data_json,'$.references.project'))) AS item FROM classified WHERE coalesce(json_extract(data_json,'$.references.project'),'')<>'' GROUP BY project_key ORDER BY max(json_extract(data_json,'$.references.project')) COLLATE NOCASE)) AS projects_json,
  (SELECT json_group_array(json(row_json)) FROM (
  SELECT json_object('id',id,'kind',kind,'status',status,'version',version,'data_json',data_json,'business_code_association_json',business_code_association_json,'totals_json',totals_json,'issues_json',issues_json,'source_document_id',source_document_id,'linked_quote_id',linked_quote_id,'created_at',created_at,'updated_at',updated_at,'created_by',created_by,'updated_by',updated_by,'followup_json',followup_json,'sent_at',sent_at,'rectification_json',rectification_json,'reserved_number_json',reserved_number_json,'retired_number_json',retired_number_json,'regularization_json',regularization_json,'numbering_review',numbering_review,'numbering_review_number',historical_number,'issuance_json',issuance_json,'quote_json',quote_json,'settlement_json',settlement_json,'has_credits',has_credits) AS row_json
- FROM filtered ORDER BY updated_at DESC,id LIMIT ? OFFSET ?)) AS rows_json`).bind(JSON.stringify(clientProjection.native),kind,kind,state==='trash'?1:0,client,client,project,project,state,state,state,state,state,state,state,q,state,state,state,state,state,q,q,q,q,q,limit,offset).first<{total:number;rows_json:string;clients_json:string;projects_json:string}>();
+ FROM filtered ORDER BY updated_at DESC,id LIMIT ? OFFSET ?)) AS rows_json`).bind(JSON.stringify(clientProjection.native),kind,kind,state==='trash'?1:0,client,client,project,project,state,state,state,state,state,state,state,q,state,state,state,state,state,q,fold(q),q,q,limit,offset).first<{total:number;rows_json:string;clients_json:string;projects_json:string}>();
  const clients=[...new Map([...clientProjection.clients,...JSON.parse(row?.clients_json||'[]')].map(c=>[c.value,c])).values()].sort((a,b)=>a.label.localeCompare(b.label,'fr'));
  return reply(200,{documents:JSON.parse(row?.rows_json||'[]').map(document),total:row?.total||0,limit,offset,filters:{clients,importedClients:clientProjection.imported,importedBusinessCodes:Object.fromEntries(codeAssociations.imported),projects:JSON.parse(row?.projects_json||'[]')}});
 }

@@ -221,13 +221,13 @@ async function portalReload(options){
   const user=AUTH_USER,epoch=portalEpoch;if(!user)return false;
   if(portalClean&&JSON.stringify(state)!==portalClean&&!options.discard){setSync('err','Modifications à enregistrer');return false;}
   setSync('busy','Chargement…');
-  const before=JSON.stringify(state);
+  const before=JSON.stringify(state),firstLoad=!portalClean;
   try{
     const previousAccess=JSON.stringify(accountModules(user)),wasAdmin=isAdmin(user),previousEmployee=AUTH_USER_MAT[user],data=await portalRead();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     const edits=portalClean?portalChanges(before,JSON.stringify(state)):[];clearTimeout(cloudTimer);
     state={...freshState(),...data.workspace,params:data.workspace.params||structuredClone(PARAMS_DEFAULT)};
     portalSetEmployeeAssignments(state.salaries,user,data.employeeMatricule);
-    portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;currentYear=Number(state.params.anneeSuivi)||currentYear;
+    portalVersion=data.version;portalClean=JSON.stringify(state);portalRefusal='';portalRetries=0;portalNotices=[];portalLastExpenseNumber=Number(data.lastExpenseNumber)||0;if(firstLoad)currentYear=Number(state.params.anneeSuivi)||currentYear;
     await portalLoadPhotos();if(AUTH_USER!==user||portalEpoch!==epoch)return false;
     setSync('ok','Synchronisé');
     // Edits made while the server was answering are carried over to the new copy.

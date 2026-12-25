@@ -1,3 +1,4 @@
+import {build} from 'esbuild';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createHmac,pbkdf2Sync} from 'node:crypto';
@@ -50,10 +51,16 @@ try{
    assert.equal((await call('/files/receipt.pdf',{method:'DELETE'},staff)).status,409);
    assert.equal((await call('/files/draft.pdf',{method:'DELETE'},staff)).status,200);
    const s=await get(staff);s.workspace.notesFrais[0].lignes.push({justificatif:file});assert.equal((await put(s.workspace,s.version,staff)).status,403,'Cannot attach a guessed URL to grant oneself access');
+   for(const disguised of [file.replace('/files/','/%66iles/'),file.replace('/files/','/files%2F'),'https://other.example.invalid/%66iles/private.pdf']){const own=await get(staff);own.workspace.notesFrais[0].lignes.push({justificatif:disguised});assert.equal((await put(own.workspace,own.version,staff)).status,403,'An encoded link is refused too: '+disguised);}
+   assert.equal((await call('/files/private.pdf',{},staff)).status,403);
    const r=await call('/files/private.pdf',{},admin);assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(await r.text(),'%PDF-private.pdf');
  });
  await check('Notifications require an identity and cannot relay to an arbitrary recipient',async()=>{
    assert.equal((await call('/notify',{method:'POST',body:JSON.stringify({subject:'test',html:'test',to:'external@example.invalid'})},admin)).status,403);
+   const {outputFiles}=await build({entryPoints:[new URL('./portal.ts',import.meta.url).pathname],bundle:true,write:false,format:'esm',platform:'node'});
+   const {notificationHTML}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+   const ordinary='<p>Bonjour Ana,</p><p>Avance : 10 €<br>Net : <b>5 €</b></p>';assert.equal(notificationHTML(ordinary),ordinary);
+   for(const hostile of ['<a href="https://piege.test">Reconnectez-vous</a>','<P onclick=x>','<form>','<br onload=x>','<<b>img src=x>','</p ><script>'])assert.doesNotMatch(notificationHTML(hostile),/<(?!\/?[pb]>|br>)/,hostile);
  });
  await check('Admin backup omits sign-in material and business restore preserves live access',async()=>{
    assert.equal((await call('/api/v1/portal/backup',{},staff)).status,403);

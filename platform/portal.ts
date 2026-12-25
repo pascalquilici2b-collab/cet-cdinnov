@@ -158,12 +158,22 @@ function merge(p:Document,next:Document,email:string){
     for(const r of result.notesFrais){const before=old.get(r.id) as Document|undefined;if(r.statut==='Payée'&&before?.statut!=='Payée')fail(403,'Seule la comptabilité peut marquer une note comme payée.');if(before?.statut==='Payée'&&!same(r,before))fail(403,'Une note payée est verrouillée.');}
     for(const r of p.notesFrais||[])if(r.statut==='Payée'&&!result.notesFrais.some((x:Document)=>x.id===r.id))fail(403,'Une note payée est verrouillée.');
   }
+  // The CET debit of a validated leave day disappears with that day, whoever removes it.
+  const removedLeave=new Set((p.conges||[]).map((r:Document)=>r.id));for(const r of result.conges)removedLeave.delete(r.id);
+  if(removedLeave.size)result.mouvements=result.mouvements.filter((r:Document)=>r.src!=='cetconge'||!removedLeave.has(r.srcConge));
   validatePortalFields(result,p);
   result.majAt=new Date().toISOString();result.majBy=email;return result;
 }
 
+/** Two tabs may add the same half-day: the second one is refused, existing data are left alone. */
+function checkNewLeave(before:Document,after:Document){
+  const slot=(r:Document)=>[r.matricule,r.date,r.half].join('|'),known=new Set((before.conges||[]).map((r:Document)=>r.id)),used=new Set<string>();
+  for(const r of after.conges)if(known.has(r.id))used.add(slot(r));
+  for(const r of after.conges)if(!known.has(r.id)&&r.half){if(used.has(slot(r)))fail(409,'Un congé est déjà posé sur cette demi-journée. Actualisez les données.');used.add(slot(r));}
+}
 async function checkNewFiles(env:Environment,p:Document,result:Document,email:string){
-  const keys=(value:unknown,out=new Set<string>()):Set<string>=>{if(typeof value==='string'){try{const u=new URL(value);if(u.pathname.startsWith('/files/'))out.add(decodeURIComponent(u.pathname.slice(7)));}catch{}}else if(value&&typeof value==='object')Object.values(value).forEach(v=>keys(v,out));return out;};
+  const keys=(value:unknown,out=new Set<string>()):Set<string>=>{if(typeof value==='string'){// Decoded first, exactly as references() reads it: an encoded path is still a private file.
+    try{const path=decodeURIComponent(new URL(value).pathname);if(path.startsWith('/files/'))out.add(path.slice(7));}catch{}}else if(value&&typeof value==='object')Object.values(value).forEach(v=>keys(v,out));return out;};
   const previous=keys(portalView(p,email));
   for(const key of keys(portalView(result,email)))if(!previous.has(key)){
     const metadata=await (env.CET_FILES as any).head(key);
@@ -198,7 +208,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     for(let attempt=0;attempt<6;attempt++){
       const current=attempt?await readPortal(env):row,document=JSON.parse(current.payload);
       const next=applyRecordChanges(portalView(document,session.email),changes);
-      const result=merge(document,next,session.email);
+      const result=merge(document,next,session.email);checkNewLeave(document,result);
       if(!portalAdmin(document,session.email))await checkNewFiles(env,document,result,session.email);
       if(!changes.length)return reply(200,{version:current.version});
       const saved=await saveRecordSource(env.BUDGETS_DB.withSession('first-primary'),'portal',document,result,current.version,session.email);
@@ -302,6 +312,8 @@ export async function filesRoute(request:Request,env:Environment,headers:Headers
   return new Response(file.body,{headers:output});
 }
 
+/** Notifications use paragraphs, bold and line breaks. Any other markup is shown as text: no link or form can be sent in the company's name. */
+export const notificationHTML=(html:string)=>html.replace(/<(?!\/?[pb]>|br>)/g,'&lt;');
 export async function notificationRequest(request:Request,env:Environment):Promise<Request>{
   const session=await sessionIdentity(request,env);if(!session)fail(401,'Connexion requise.');
   if(request.method!=='POST')fail(405,'Méthode non autorisée.');
@@ -312,5 +324,5 @@ export async function notificationRequest(request:Request,env:Environment):Promi
   const id='notify:'+session!.email,now=Date.now();
   const limit=await env.BUDGETS_DB.prepare('INSERT INTO budgets_login_limits(id,attempts,until_at) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN until_at<? THEN 1 ELSE attempts+1 END,until_at=CASE WHEN until_at<? THEN excluded.until_at ELSE until_at END RETURNING attempts').bind(id,now+60000,now,now).first<{attempts:number}>();
   if(!limit||limit.attempts>20)fail(429,'Trop de notifications. Réessayez dans une minute.');
-  return new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(data)});
+  return new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({...data,html:notificationHTML(data.html)})});
 }

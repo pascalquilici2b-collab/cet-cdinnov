@@ -23,7 +23,7 @@ body.cdi-budget-app{font-family:var(--font-sans);color:var(--ink);background:var
 .cdi-budget-app .project-title-row,.cdi-budget-app .project-date-summary{flex-wrap:wrap}
 .cdi-budget-app :is(.chrono-toolbar,.chrono-panel-toolbar,.budget-summary,.import-actions,.chrono-legend){gap:12px;flex-wrap:wrap}
 .cdi-budget-app .budget-summary strong{font-weight:530;color:var(--blue)}
-.cdi-budget-app .budget-summary strong.text-destructive{color:light-dark(#b3261e,#ff9d95)}
+.cdi-budget-app :is(.budget-summary strong,.line-value>span).text-destructive{color:light-dark(#b3261e,#ff9d95)}
 .cdi-budget-app [data-slot=table-container]{max-width:100%;overscroll-behavior-x:contain}
 .cdi-budget-app :is(.workspace-content,.project-context,.project-picker,.chrono-panel,.project-navigation){min-width:0}
 .cdi-budget-app :is(button,input,select,textarea):focus-visible{outline:2px solid var(--cyan);outline-offset:3px}

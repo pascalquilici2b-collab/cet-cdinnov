@@ -14,7 +14,7 @@
 @media(prefers-reduced-motion:reduce){.bill-engagement-consumption-track>*{transition:none}}
 
 /* Each market keeps its own card: identity on a plain surface, then its purchase orders. */
-.bill-engagement-tracking{--bill-ink:#142132;--bill-muted:#4a5666;--bill-line:var(--line);--bill-surface:var(--surface);--bill-raised:var(--paper);--eng-blue:#07549e}
+.bill-engagement-tracking{--bill-ink:#142132;--bill-muted:#4a5666;--bill-line:var(--line,#e0e0e0);--bill-surface:var(--surface,#fff);--bill-raised:var(--paper,#f5f5f7);--eng-blue:#07549e}
 .bill-engagement-tracking .bill-engagement-tabs{gap:6px;padding:5px;border-color:#aab8c8;background:#e4eaf1;border-radius:12px}
 .bill-engagement-tracking .bill-engagement-tabs button{min-height:44px;padding:10px 17px;gap:9px;font-size:13px;font-weight:550;color:#263a50;border:1px solid transparent;border-radius:8px}
 .bill-engagement-tracking .bill-engagement-tabs button[aria-selected=true]{background:#07549e;color:#fff;border-color:#07549e;font-weight:650;box-shadow:0 1px 3px #00234a2b}
@@ -41,7 +41,7 @@
 .bill-engagement-market-tag{font-size:12px;font-weight:650}
 .bill-engagement-market-title,.bill-engagement-market-client,.bill-engagement-period,.bill-engagement-market-card>footer{font-size:12px}
 .bill-engagement-market-consumption>span,.bill-engagement-market-orders>summary{font-size:12px}
-[data-theme=dark] .bill-engagement-tracking{--bill-ink:#f7f9fc;--bill-muted:#c7d0dc;--bill-raised:var(--paper-tint);--eng-blue:#8dc6ff}
+[data-theme=dark] .bill-engagement-tracking{--bill-ink:#f7f9fc;--bill-muted:#c7d0dc;--bill-line:var(--line,#3a3a3c);--bill-surface:var(--surface,#222224);--bill-raised:var(--paper-tint,#2a2a2c);--eng-blue:#8dc6ff}
 [data-theme=dark] .bill-engagement-tracking .bill-engagement-tabs{background:#252f3c;border-color:#70829a}
 [data-theme=dark] .bill-engagement-tracking .bill-engagement-tabs button{color:#e3eaf5}
 [data-theme=dark] .bill-engagement-tracking .bill-engagement-tabs button[aria-selected=true]{background:#1667b2;border-color:#6fb6ff;color:#fff}
