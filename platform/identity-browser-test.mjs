@@ -55,7 +55,7 @@ try {
   });
   const page=await context.newPage();page.on('pageerror',e=>{errors.push(e.message);console.error('BROWSER',e.message);});await page.goto(base);
   const enterEmail=async email=>{if(await page.locator('#authStepRecent').isVisible())await page.locator('#authStepRecent .auth-other-account').click();await page.locator('#authEmail').fill(email);await page.locator('#authEmail').press('Enter');await page.locator('#authPw').waitFor({state:'visible'});};
-  await enterEmail(users[0]);await page.locator('#authPw').fill('wrong-password');await page.locator('#authPw').press('Enter');await page.getByText('Connexion CDInnov invalide ou expirée. Reconnectez-vous.',{exact:true}).waitFor();
+  await enterEmail(users[0]);await page.locator('#authPw').fill('wrong-password');await page.locator('#authPw').press('Enter');await page.getByText('Adresse e-mail ou mot de passe incorrect. Réessayez.',{exact:true}).waitFor();
   assert.equal(requests.filter(r=>['/budgets/session','/api/v1/session'].includes(r.path)&&r.method==='POST').length,2);
   await page.locator('#authPw').fill(ctx.password);await page.locator('#authPw').press('Enter');
   await page.waitForFunction(()=>!!budgetsCurrentSession());

@@ -158,10 +158,19 @@ function merge(p:Document,next:Document,email:string){
     for(const r of result.notesFrais){const before=old.get(r.id) as Document|undefined;if(r.statut==='Payée'&&before?.statut!=='Payée')fail(403,'Seule la comptabilité peut marquer une note comme payée.');if(before?.statut==='Payée'&&!same(r,before))fail(403,'Une note payée est verrouillée.');}
     for(const r of p.notesFrais||[])if(r.statut==='Payée'&&!result.notesFrais.some((x:Document)=>x.id===r.id))fail(403,'Une note payée est verrouillée.');
   }
+  // The CET debit of a validated leave day disappears with that day, whoever removes it.
+  const removedLeave=new Set((p.conges||[]).map((r:Document)=>r.id));for(const r of result.conges)removedLeave.delete(r.id);
+  if(removedLeave.size)result.mouvements=result.mouvements.filter((r:Document)=>r.src!=='cetconge'||!removedLeave.has(r.srcConge));
   validatePortalFields(result,p);
   result.majAt=new Date().toISOString();result.majBy=email;return result;
 }
 
+/** Two tabs may add the same half-day: the second one is refused, existing data are left alone. */
+function checkNewLeave(before:Document,after:Document){
+  const slot=(r:Document)=>[r.matricule,r.date,r.half].join('|'),known=new Set((before.conges||[]).map((r:Document)=>r.id)),used=new Set<string>();
+  for(const r of after.conges)if(known.has(r.id))used.add(slot(r));
+  for(const r of after.conges)if(!known.has(r.id)&&r.half){if(used.has(slot(r)))fail(409,'Un congé est déjà posé sur cette demi-journée. Actualisez les données.');used.add(slot(r));}
+}
 async function checkNewFiles(env:Environment,p:Document,result:Document,email:string){
   const keys=(value:unknown,out=new Set<string>()):Set<string>=>{if(typeof value==='string'){try{const u=new URL(value);if(u.pathname.startsWith('/files/'))out.add(decodeURIComponent(u.pathname.slice(7)));}catch{}}else if(value&&typeof value==='object')Object.values(value).forEach(v=>keys(v,out));return out;};
   const previous=keys(portalView(p,email));
@@ -198,7 +207,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     for(let attempt=0;attempt<6;attempt++){
       const current=attempt?await readPortal(env):row,document=JSON.parse(current.payload);
       const next=applyRecordChanges(portalView(document,session.email),changes);
-      const result=merge(document,next,session.email);
+      const result=merge(document,next,session.email);checkNewLeave(document,result);
       if(!portalAdmin(document,session.email))await checkNewFiles(env,document,result,session.email);
       if(!changes.length)return reply(200,{version:current.version});
       const saved=await saveRecordSource(env.BUDGETS_DB.withSession('first-primary'),'portal',document,result,current.version,session.email);

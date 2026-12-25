@@ -190,7 +190,8 @@ export async function login(request:Request,env:Environment,db:Database,reply:Re
     challenge:encode({aud:challengeAudience,email,exp:now+60000,fingerprint:challengeFingerprint(current,email,key),nonce:randomBytes(24).toString('hex')},key),
     salt:current?.salt || unknownSalt(email,key),iter:current?.iter || 150000
   });
-  const denied=()=>reply(401,{error:'Connexion CDInnov invalide ou expirée. Reconnectez-vous.'});
+  // One answer for every refusal, so that it does not reveal which accounts exist.
+  const denied=()=>reply(401,{error:'Adresse e-mail ou mot de passe incorrect. Réessayez.'});
   if(typeof input.proof!=='string' || !/^[a-f0-9]{64}$/.test(input.proof))return denied();
   const challenge=decode(input.challenge,key,challengeAudience,now);
   if(!challenge || challenge.email!==email || !current || !equal(challenge.fingerprint,challengeFingerprint(current,email,key)))return denied();
