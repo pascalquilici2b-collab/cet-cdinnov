@@ -25,7 +25,8 @@ const offDay = day => [0, 6].includes(weekday(day)) || isHoliday(day);
 /**
  * Leave days actually deducted, one entry per person, date, type and status.
  * - A public holiday is not deducted (days: 0).
- * - Exception for paid leave: a full Thursday before a Friday holiday also deducts that Friday and the Saturday.
+ * - Exception for paid leave: a Thursday afternoon off before a Friday holiday also deducts that Friday and the Saturday.
+ *   Any other Thursday counts for itself only.
  * - Collective agreement: a Friday afternoon of paid leave (alone or with the morning) deducts the Saturday, even
  *   when that Saturday is a holiday. A Friday morning alone does not.
  * Deducted days that nobody recorded carry `source`, the recorded day that causes them.
@@ -58,8 +59,8 @@ export function leaveDays(raw = []) {
   }
   for (const items of lastDays.values()) {
     const friday = weekday(items[0].date) === 5;
-    if (!friday && new Set(items.flatMap(c => c.halves)).size !== 2) continue;
-    const causes = friday ? items.filter(c => c.halves.includes('PM')) : items;
+    // Continuity: only an afternoon off runs into the following days.
+    const causes = items.filter(c => c.halves.includes('PM'));
     if (!causes.length) continue;
     const first = causes.find(c => c.statut !== 'Validé') || causes[0], next = addDay(first.date);
     const add = (date, reason) => {

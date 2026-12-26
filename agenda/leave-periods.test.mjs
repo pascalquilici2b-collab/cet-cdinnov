@@ -69,9 +69,10 @@ test('a full Thursday before a Friday holiday deducts three days, across the yea
  }
  assert.deepEqual(leaveDays(day('2026-12-24',{statut:'En attente'})).map(c=>c.statut),Array(3).fill('En attente'));
 });
-test('the Friday exception needs a full Thursday of paid leave',()=>{
+test('the Friday exception needs a Thursday afternoon of paid leave',()=>{
  assert.equal(total(day('2026-12-24',{},['AM'])),0.5);
- assert.equal(total(day('2026-12-24',{},['PM'])),0.5);
+ assert.equal(total(day('2026-12-24',{},['PM'])),2.5);
+ for(const ordinary of ['2026-12-17','2026-10-08','2027-01-07']){assert.equal(total(day(ordinary)),1);assert.equal(total(day(ordinary,{},['PM'])),0.5);}
  for(const type of ['Maladie','Autre','Jour CET'])assert.equal(total(day('2026-12-24',{type})),1);
  assert.equal(total(day('2026-12-23')),1);
  assert.equal(total(day('2026-12-24',{statut:'Refusé'})),0);

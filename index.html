@@ -1410,7 +1410,7 @@ function calendarHTML(mat,Y,M){
   return `<div class="cal">${heads}${cells}</div>`;
 }
 /* Règle de décompte partagée (agenda/leave-periods.mjs) : fériés non décomptés, sauf un vendredi férié
-   quand le jeudi est posé en entier (vendredi et samedi comptent) ; un vendredi après-midi posé compte aussi le samedi. */
+   quand le jeudi après-midi est posé (vendredi et samedi comptent) ; un vendredi après-midi posé compte aussi le samedi. */
 function jourFerie(date){ return CDILeavePeriods.isHoliday(date); }
 function joursDecomptes(mat){ return CDILeavePeriods.leaveDays(conges().filter(c=>c.matricule===mat)); }
 function jourAutoInfo(mat,date){ return joursDecomptes(mat).find(x=>x.source && x.date===date) || null; }
@@ -4142,8 +4142,7 @@ var CDILeavePeriods = (() => {
     }
     for (const items of lastDays.values()) {
       const friday = weekday(items[0].date) === 5;
-      if (!friday && new Set(items.flatMap((c) => c.halves)).size !== 2) continue;
-      const causes = friday ? items.filter((c) => c.halves.includes("PM")) : items;
+      const causes = items.filter((c) => c.halves.includes("PM"));
       if (!causes.length) continue;
       const first = causes.find((c) => c.statut !== "Valid\xE9") || causes[0], next = addDay(first.date);
       const add = (date, reason) => {
