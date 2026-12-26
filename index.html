@@ -1410,7 +1410,7 @@ function calendarHTML(mat,Y,M){
   return `<div class="cal">${heads}${cells}</div>`;
 }
 /* Règle de décompte partagée (agenda/leave-periods.mjs) : fériés non décomptés, sauf un vendredi férié
-   quand le jeudi est posé en entier (vendredi et samedi comptent) ; un vendredi posé compte aussi le samedi. */
+   quand le jeudi est posé en entier (vendredi et samedi comptent) ; un vendredi après-midi posé compte aussi le samedi. */
 function jourFerie(date){ return CDILeavePeriods.isHoliday(date); }
 function joursDecomptes(mat){ return CDILeavePeriods.leaveDays(conges().filter(c=>c.matricule===mat)); }
 function jourAutoInfo(mat,date){ return joursDecomptes(mat).find(x=>x.source && x.date===date) || null; }
@@ -4134,21 +4134,24 @@ var CDILeavePeriods = (() => {
     }
     let daily = [...groups.values()].map((c) => isHoliday(c.date) ? { ...c, halves: [...c.halves].sort(), days: 0, holiday: true } : { ...c, halves: [...c.halves].sort(), days: c.halves.size / 2 });
     const occupied = new Set(daily.map((c) => key(c.matricule, c.date)));
-    const fullDays = /* @__PURE__ */ new Map();
+    const lastDays = /* @__PURE__ */ new Map();
     for (const c of daily.filter((c2) => c2.type === "Cong\xE9s pay\xE9s" && !c2.holiday && [4, 5].includes(weekday(c2.date)))) {
       const id = key(c.matricule, c.date);
-      if (!fullDays.has(id)) fullDays.set(id, []);
-      fullDays.get(id).push(c);
+      if (!lastDays.has(id)) lastDays.set(id, []);
+      lastDays.get(id).push(c);
     }
-    for (const items of fullDays.values()) {
-      if (new Set(items.flatMap((c) => c.halves)).size !== 2) continue;
-      const first = items.find((c) => c.statut !== "Valid\xE9") || items[0], next = addDay(first.date);
+    for (const items of lastDays.values()) {
+      const friday = weekday(items[0].date) === 5;
+      if (!friday && new Set(items.flatMap((c) => c.halves)).size !== 2) continue;
+      const causes = friday ? items.filter((c) => c.halves.includes("PM")) : items;
+      if (!causes.length) continue;
+      const first = causes.find((c) => c.statut !== "Valid\xE9") || causes[0], next = addDay(first.date);
       const add = (date, reason) => {
         if (occupied.has(key(first.matricule, date))) return;
         daily.push({ ...first, date, halves: ["AM", "PM"], days: 1, ...reason, source: first.date });
         occupied.add(key(first.matricule, date));
       };
-      if (weekday(first.date) === 5) {
+      if (friday) {
         add(next, { countedSaturday: true });
         continue;
       }

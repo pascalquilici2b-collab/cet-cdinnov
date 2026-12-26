@@ -84,6 +84,8 @@ try{
  assert.match(await leaveForm('2027-07-12','2027-07-15'),/^3 jour/);await page.locator('.agenda-editor button[type=submit]').click();await saved(page);
  await ui.deepEqual(async()=>[...new Set((await h.doc()).conges.filter(c=>c.date>='2027-07-01').map(c=>c.date))],['2027-07-12','2027-07-13','2027-07-15']);
  assert.deepEqual(await page.evaluate(()=>congesPeriodes(2027,'pending').filter(p=>p.from==='2027-07-12').map(p=>[p.to,p.jours,p.decompte])),[['2027-07-15',3,3]]);
+ await leaveForm('2027-09-10','2027-09-10');await page.selectOption('#cgH1','PM');await ui.match(()=>page.locator('#cgPrev').textContent(),/^0,5 jour.*1,5 jours seront décomptés/);
+ await page.selectOption('#cgH1','AM');await ui.match(()=>page.locator('#cgPrev').textContent(),/^0,5 jour\(s\) ouvré\(s\) seront posés\./);await page.evaluate(()=>closeModal());
  assert.match(await leaveForm('2027-07-14','2027-07-14'),/Aucun jour ouvré/);assert.equal(await page.locator('.agenda-editor button[type=submit]').isDisabled(),true);await page.evaluate(()=>closeModal());
  console.log('OK Public holidays and the Friday exception');
 

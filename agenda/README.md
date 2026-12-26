@@ -2,7 +2,7 @@
 
 `leave-periods.mjs` derives continuous display periods from half-day records or legacy date ranges. It never writes requests, approvals or balances. Adjacent compatible absences can cross a weekend; a missing working half-day, different status/type/person or intervening absence keeps periods separate. The existing paid-leave Saturday convention is retained.
 
-`leaveDays` is the single source for deducted days (counters, monthly recap, CSV, calendar, dashboard). Public holidays are not deducted. Exception, paid leave only: a full Thursday before a Friday holiday also deducts that Friday and the Saturday (one day requested, three deducted). A full ordinary Friday still deducts the Saturday, even when that Saturday is a holiday. Rows added by these rules carry `source`, the recorded day that causes them; nothing is stored.
+`leaveDays` is the single source for deducted days (counters, monthly recap, CSV, calendar, dashboard). Public holidays are not deducted. Exception, paid leave only: a full Thursday before a Friday holiday also deducts that Friday and the Saturday (one day requested, three deducted). A Friday afternoon (alone or with the morning) also deducts the Saturday, even when that Saturday is a holiday; a Friday morning alone does not. Rows added by these rules carry `source`, the recorded day that causes them; nothing is stored.
 
 The portal calendar clips these periods at week and month boundaries, just like trips. Clicking a period shows its recorded days and opens the existing day management dialog.
 

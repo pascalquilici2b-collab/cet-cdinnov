@@ -26,7 +26,8 @@ const offDay = day => [0, 6].includes(weekday(day)) || isHoliday(day);
  * Leave days actually deducted, one entry per person, date, type and status.
  * - A public holiday is not deducted (days: 0).
  * - Exception for paid leave: a full Thursday before a Friday holiday also deducts that Friday and the Saturday.
- * - A full ordinary Friday of paid leave deducts the Saturday, as before (even when that Saturday is a holiday).
+ * - Collective agreement: a Friday afternoon of paid leave (alone or with the morning) deducts the Saturday, even
+ *   when that Saturday is a holiday. A Friday morning alone does not.
  * Deducted days that nobody recorded carry `source`, the recorded day that causes them.
  */
 export function leaveDays(raw = []) {
@@ -49,21 +50,24 @@ export function leaveDays(raw = []) {
     ? {...c, halves:[...c.halves].sort(), days:0, holiday:true}
     : {...c, halves:[...c.halves].sort(), days:c.halves.size / 2});
   const occupied = new Set(daily.map(c => key(c.matricule, c.date)));
-  const fullDays = new Map();
+  const lastDays = new Map();
   for (const c of daily.filter(c => c.type === 'Congés payés' && !c.holiday && [4, 5].includes(weekday(c.date)))) {
     const id = key(c.matricule, c.date);
-    if (!fullDays.has(id)) fullDays.set(id, []);
-    fullDays.get(id).push(c);
+    if (!lastDays.has(id)) lastDays.set(id, []);
+    lastDays.get(id).push(c);
   }
-  for (const items of fullDays.values()) {
-    if (new Set(items.flatMap(c => c.halves)).size !== 2) continue;
-    const first = items.find(c => c.statut !== 'Validé') || items[0], next = addDay(first.date);
+  for (const items of lastDays.values()) {
+    const friday = weekday(items[0].date) === 5;
+    if (!friday && new Set(items.flatMap(c => c.halves)).size !== 2) continue;
+    const causes = friday ? items.filter(c => c.halves.includes('PM')) : items;
+    if (!causes.length) continue;
+    const first = causes.find(c => c.statut !== 'Validé') || causes[0], next = addDay(first.date);
     const add = (date, reason) => {
       if (occupied.has(key(first.matricule, date))) return;
       daily.push({...first, date, halves:['AM', 'PM'], days:1, ...reason, source:first.date});
       occupied.add(key(first.matricule, date));
     };
-    if (weekday(first.date) === 5) { add(next, {countedSaturday:true}); continue; }
+    if (friday) { add(next, {countedSaturday:true}); continue; }
     if (!isHoliday(next)) continue;
     // Older requests may hold records on the holiday itself: they are replaced, never added to.
     const recorded = daily.filter(c => c.matricule === first.matricule && c.date === next);

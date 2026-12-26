@@ -94,3 +94,10 @@ test('a Friday holiday already recorded is never deducted twice',()=>{
 test('a full Friday keeps deducting the Saturday, holiday or not',()=>{
  assert.equal(total(day('2026-08-14')),2);assert.equal(total(day('2026-10-09')),2);
 });
+test('the Friday afternoon alone deducts the Saturday, the morning alone does not',()=>{
+ assert.equal(total(day('2026-10-09',{},['PM'])),1.5);assert.equal(total(day('2026-10-09',{},['AM'])),0.5);
+ assert.deepEqual(span(leavePeriods(day('2026-10-09',{},['PM']))),[{start:'2026-10-09',end:'2026-10-10',days:1.5}]);
+ assert.equal(total(day('2026-10-09',{type:'Maladie'},['PM'])),0.5);
+ const mixed=leaveDays([...day('2026-10-09',{statut:'En attente'},['AM']),...day('2026-10-09',{},['PM'])]);
+ assert.equal(mixed.find(c=>c.countedSaturday).statut,'Validé');
+});
