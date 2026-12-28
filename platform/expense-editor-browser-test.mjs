@@ -380,7 +380,7 @@ try {
   const payslip = await page.evaluate(async () => {
     const url = await uploadFileToR2(new File(['%PDF-fictif'], 'bulletin.pdf', {type: 'application/pdf'}), 'paie-fictive');
     const person = state.salaries[0]; Object.assign(person, {payslip: url, payslipName: 'bulletin.pdf', coutJour: 210});
-    save(); if (!await cloudPush()) throw new Error('Enregistrement refusé'); setView('salaries');
+    save(); if (!await cloudPush()) throw new Error('Enregistrement refusé'); setView('parametres');
     return {url, nom: person.nom, matricule: person.matricule};
   });
   const storedPayslip = () => page.evaluate(async url => (await fetch(url, {headers: {'X-CDInnov-Request': '1'}})).status, payslip.url);

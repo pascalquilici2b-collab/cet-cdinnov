@@ -14,13 +14,17 @@ export interface AccountSummary {email:string;name:string;admin:boolean;active:b
 export interface MovementFilter {sal:string;type:string;cat:string;q:string;}
 export type SortKey = 'date'|'sal'|'type'|'qte'|'statut'|'montant';
 export interface MovementSort {key:SortKey;dir:'asc'|'desc';}
-export type PersonnelView = 'cet'|'mouvements'|'salaries'|'parametres';
+export type PersonnelView = 'cet'|'mouvements'|'profil'|'parametres';
 export interface PersonnelSnapshot {
  view:PersonnelView;admin:boolean;access:string|null;year:number;years:number[];hoursPerDay:number;
  employees:Employee[];types:MovementType[];movements:EnrichedMovement[];rows:YearRow[];params:Parameters;
  filter:MovementFilter;sort:MovementSort;accounts:AccountSummary[];cloud:boolean;
+ /** Record of the signed-in person, administrators included. */
+ own:string|null;
+ /** Employees nothing refers to: only these can be removed. */
+ removable:string[];
 }
-export type PersonnelAction = 'summary'|'movements'|'detail'|'newMovement'|'editMovement'|'deleteMovement'|'importCET'|'exportSummary'|'exportMovements'|'print'|'newEmployee'|'editEmployee'|'deleteEmployee'|'payslip'|'previewPayslip'|'removePayslip'|'newType'|'editType'|'deleteType'|'saveParams'|'backup'|'importJSON'|'migrateFiles'|'reset'|'addAccount'|'resetAccount'|'removeAccount'|'grantAdmin'|'revokeAdmin';
+export type PersonnelAction = 'summary'|'movements'|'detail'|'newMovement'|'editMovement'|'deleteMovement'|'importCET'|'exportSummary'|'exportMovements'|'print'|'newEmployee'|'editEmployee'|'deleteEmployee'|'payslip'|'previewPayslip'|'removePayslip'|'dailyCost'|'profilePhoto'|'newType'|'editType'|'deleteType'|'saveParams'|'backup'|'importJSON'|'migrateFiles'|'reset'|'addAccount'|'resetAccount'|'removeAccount'|'grantAdmin'|'revokeAdmin';
 export function filterMovements(source:EnrichedMovement[],year:number,access:string|null,filter:MovementFilter,sort:MovementSort){
  if(!access)return [];
  const query=filter.q.toLowerCase();

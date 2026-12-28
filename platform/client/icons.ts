@@ -54,6 +54,7 @@ const paths:Record<string,string>={
     car:'<path d="M3 13l2-5.2A2 2 0 0 1 6.9 6.5h10.2A2 2 0 0 1 19 7.8L21 13v5h-2M3 18v-5m0 5h2m14 0H7"/><circle cx="7.5" cy="16.5" r="1.6"/><circle cx="16.5" cy="16.5" r="1.6"/>'
   };
 paths["home"]="<path d=\"M3 21V8h7v13m0-16h10v16M1 21h22M6 11v1m0 3v1m7-7h4m-4 4h4m-4 4h4\"></path>";
+paths["user"]="<circle cx=\"12\" cy=\"8\" r=\"4\"></circle><path d=\"M4 21v-1a8 8 0 0 1 16 0v1\"></path>";
 paths["team"]="<circle cx=\"12\" cy=\"7\" r=\"3\"></circle><path d=\"M6 21v-4a6 6 0 0 1 12 0v4M4 6a3 3 0 0 0 0 6m16-6a3 3 0 0 1 0 6M1 20v-4m22 4v-4\"></path>";
 paths["chart"]="<path d=\"M3 3v18h18M7 16v-4m5 4V9m5 7V5M6 7l5-3 4 1 6-3\"></path>";
 paths["shield"]="<path d=\"m12 2 8 3v7c0 5-8 10-8 10S4 17 4 12V5Z\"></path><path d=\"m8 12 3 3 5-6\"></path>";

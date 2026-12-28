@@ -89,10 +89,10 @@ try{
  assert.match(await leaveForm('2027-07-14','2027-07-14'),/Aucun jour ouvré/);assert.equal(await page.locator('.agenda-editor button[type=submit]').isDisabled(),true);await page.evaluate(()=>closeModal());
  console.log('OK Public holidays and the Friday exception');
 
- // Identifiers follow the server's rule before anything is sent; an empty ceiling is kept.
- await page.evaluate(()=>openSalarie());await page.locator('#sMat').waitFor();
- await page.fill('#sMat','N°7');await page.fill('#sNom','Essai');await page.fill('#sPrenom','Fictif');await page.evaluate(()=>saveSalarie(''));
- await ui.match(()=>page.locator('#toast').textContent(),/Matricule invalide/);await page.evaluate(()=>closeModal());
+ // A new employee gets an internal reference nobody types, accepted by the server; an empty ceiling is kept.
+ await page.evaluate(()=>openSalarie());await page.locator('#sNom').waitFor();
+ await page.fill('#sNom','Essai');await page.fill('#sPrenom','Fictif');await page.evaluate(()=>saveSalarie(''));
+ await ui.deepEqual(async()=>(await h.doc()).salaries.filter(s=>s.nom==='Essai').map(s=>s.matricule),['006']);
  await page.evaluate(()=>setView('parametres'));await page.locator('#pPg').waitFor();await page.fill('#pPg','');await page.evaluate(()=>saveParams());await saved(page);
  assert.equal((await h.doc()).params.plafondGlobal,150);
  assert.equal(await page.getByRole('button',{name:'Réinitialiser',exact:true}).count(),0);

@@ -2,7 +2,6 @@
 export const accessModules = [
  {key:'dashboard',label:'Tableau de bord',group:'Pilotage',default:true},
  {key:'mouvements',label:'Mouvements CET',group:'Pilotage',default:true},
- {key:'salaries',label:'Salariés',group:'Pilotage',default:false},
  {key:'notesfrais',label:'Notes de frais',group:'Pilotage',default:true},
  {key:'agenda',label:'Congés et déplacements',group:'Pilotage',default:true},
  {key:'tamponnage',label:'Tamponnage des pièces',group:'Applications',default:false},
@@ -19,6 +18,8 @@ export function accountAccess(value:unknown,admin=false):ModuleAccess {
 export function hasAccess(account:{admin:boolean;access?:unknown},key:AccessKey):boolean {
  return account.admin||accountAccess(account.access)[key];
 }
+// Pages opened before « Salariés » became « Profil » still send its former key.
+const formerModules=['salaries'];
 export function validAccess(value:unknown):value is ModuleAccess {
- return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===accessModules.length&&accessModules.every(m=>typeof (value as ModuleAccess)[m.key]==='boolean');
+ return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(key=>formerModules.includes(key)||accessModules.some(m=>m.key===key))&&accessModules.every(m=>typeof (value as ModuleAccess)[m.key]==='boolean');
 }

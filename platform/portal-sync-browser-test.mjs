@@ -83,10 +83,10 @@ try{
  await ui.equal(async()=>(await h.doc()).conges.filter(c=>c.matricule==='004'&&c.date>='2027-03-08').length,8);await saved();
  console.log('OK Old leave periods convert without duplicates');
 
- // Removing an employee also removes the leave that would recreate CET movements.
- await page.evaluate(()=>{setView('salaries');delSalarie('005');});await ui.match(()=>page.locator('#overlay').textContent(),/jour\(s\) de congé/);await confirm();
- await ui.equal(async()=>{const d=await h.doc();return [d.salaries,d.conges,d.mouvements].map(list=>list.filter(r=>r.matricule==='005').length).join();},'0,0,0');
- console.log('OK Employee removal leaves no orphan leave or movement');
+ // Leave, movements and notes are attributed through the employee record: it cannot go while they exist.
+ const before=await h.doc();await page.evaluate(()=>{setView('parametres');delSalarie('005');});await page.locator('#toast').filter({hasText:'Passez son statut à « Sorti »'}).waitFor();assert.equal(await page.locator('#overlay.show').count(),0);
+ assert.deepEqual((await h.doc()).salaries.map(s=>s.matricule),before.salaries.map(s=>s.matricule));
+ console.log('OK An employee with leave, movements or notes cannot be removed');
 
  // Collaborator: no refused transformation, and a number that follows everyone's notes.
  const colleague=await h.open(1);

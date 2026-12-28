@@ -14,10 +14,13 @@ async function settle(check){
 export const ui=Object.fromEntries(['equal','notEqual','deepEqual','notDeepEqual','match','doesNotMatch'].map(name=>[name,(read,expected,message)=>settle(async()=>assert[name](await read(),expected,message))]));
 ui.ok=(read,message)=>settle(async()=>assert.ok(await read(),message));
 ui.until=settle;
-// Opens a <details> through its summary and waits until it is open; an open one is left alone.
+// Opens a <details> through its summary and waits until its content is displayed: before the first
+// rendered frame a field inside silently refuses the focus. An open one is left alone.
 ui.open=async details=>{
  if(!await details.evaluate(el=>el.open))await details.locator(':scope>summary').click();
  await ui.equal(()=>details.evaluate(el=>el.open),true,'section opened');
+ await ui.ok(()=>details.evaluate(el=>[...el.children].some(child=>child.tagName!=='SUMMARY'&&child.checkVisibility())),'section displayed');
+ await ui.painted(details.page());
 };
 // Two rendered frames: what the page had already received is now displayed.
 ui.painted=page=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));

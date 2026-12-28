@@ -52,7 +52,7 @@ try{
    await page.keyboard.press('Escape');assert.equal(await dialog.count(),1);await page.screenshot({path:join(out,name+'-'+photo+'-'+theme+'-'+width+'.png')});checks.push({name,theme,width,photoCase:photo,...state});
    await page.evaluate(session=>CDISession.accept(session),session);await dialog.waitFor({state:'detached'});
  };
- for(const view of ['dashboard','mouvements','salaries','cet','notesfrais','agenda','tamponnage','facturier','marches','budgetsprojets','parametres']){
+ for(const view of ['dashboard','mouvements','profil','cet','notesfrais','agenda','tamponnage','facturier','marches','budgetsprojets','parametres']){
    await page.evaluate(view=>setView(view),view);await page.waitForTimeout(180);
    assert.equal(await page.evaluate(()=>currentView),view);for(const theme of ['light','dark'])await inspect(view,theme);console.log('PASS section',view);
  }

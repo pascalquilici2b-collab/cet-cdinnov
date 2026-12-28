@@ -40,7 +40,7 @@ try{
  await page.getByRole('heading',{name:'Comptes & accès',exact:true}).waitFor();
  const staffRow=page.locator('tr').filter({hasText:users[1]});
  await staffRow.getByRole('button',{name:/^Accès de /}).click();
- const dialog=page.getByRole('dialog');await expect(dialog.getByRole('switch')).toHaveCount(9);
+ const dialog=page.getByRole('dialog');await expect(dialog.getByRole('switch')).toHaveCount(8);
  await page.screenshot({path:out+'/access-dark.png'});
  for(const control of await dialog.getByRole('switch').all())await control.uncheck();
  await dialog.getByRole('button',{name:'Enregistrer les accès'}).click();await expect(dialog).toHaveCount(0);
@@ -50,10 +50,10 @@ try{
  await expect(staff.getByText('Aucune rubrique n’est activée pour ce compte.')).toBeVisible();
  await expect(staff.locator('.nav-item[data-view="facturier"]')).toBeHidden();await expect(staff.locator('#cdiSheetsLink')).toBeHidden();
  await staff.evaluate(()=>setView('facturier'));await staff.getByText('Votre compte n’a pas accès à cette rubrique.',{exact:true}).waitFor();await ui.equal(()=>staff.locator('.bill-app').count(),0);
- await staffRow.getByRole('button',{name:/^Accès de /}).click();await dialog.getByRole('switch',{name:'Logiciel de facturation',exact:true}).check();await dialog.getByRole('switch',{name:'Salariés',exact:true}).check();
+ await staffRow.getByRole('button',{name:/^Accès de /}).click();await dialog.getByRole('switch',{name:'Logiciel de facturation',exact:true}).check();
  await page.evaluate(()=>CDITheme.set('light'));await page.screenshot({path:out+'/access-light.png'});await page.setViewportSize({width:390,height:844});await page.screenshot({path:out+'/access-mobile.png'});await ui.ok(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await dialog.getByRole('button',{name:'Enregistrer les accès'}).click();await expect(dialog).toHaveCount(0);
  await staff.evaluate(async()=>{await cloudLoad({discard:true});setView('facturier');});await expect(staff.locator('.bill-app')).toBeVisible();await expect(staff.locator('.nav-item[data-view="budgetsprojets"]')).toBeHidden();
- await staff.evaluate(()=>setView('salaries'));await expect(staff.locator('[data-react-personnel=salaries]')).toBeVisible();await expect(staff.getByRole('button',{name:'Nouveau salarié',exact:true})).toHaveCount(0);
+ await staff.evaluate(()=>setView('profil'));await expect(staff.locator('[data-react-personnel=profil]')).toBeVisible();await expect(staff.getByRole('button',{name:'Nouveau salarié',exact:true})).toHaveCount(0);
  assert.deepEqual(errors,[]);console.log('OK light/dark/mobile imported surfaces; all quote colors; static marks and loading shimmer; account grant/revoke UI, direct navigation and read-only employee scope');
 }finally{await browser.close();await preview.close();}

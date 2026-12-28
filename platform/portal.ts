@@ -56,8 +56,8 @@ export function portalView(p:Document,email:string):Document {
   // amounts, commercial progress or attachments of the billing record.
   const codesAffaires=access.facturier?p.codesAffaires||[]:access.notesfrais||access.budgetsprojets?
     (p.codesAffaires||[]).map((code:Document)=>pick(code,['id','code','code1','code2','label','client'])):[];
-  return {params:p.params,types:p.types,salaries:(p.salaries||[]).map((s:Document)=>own(s,mat)&&(access.salaries||access.mouvements||access.agenda)?s:pick(s,['matricule','nom','prenom','email','statut','photo'])),
-    mouvements:access.mouvements||access.agenda||access.salaries?(p.mouvements||[]).filter((r:Document)=>own(r,mat)):[],conges:access.agenda?(p.conges||[]).map((r:Document)=>own(r,mat)?r:pick(r,['id','matricule','date','half','type','statut','req'])):[],
+  return {params:p.params,types:p.types,salaries:(p.salaries||[]).map((s:Document)=>own(s,mat)?s:pick(s,['matricule','nom','prenom','email','statut','photo'])),
+    mouvements:access.mouvements||access.agenda?(p.mouvements||[]).filter((r:Document)=>own(r,mat)):[],conges:access.agenda?(p.conges||[]).map((r:Document)=>own(r,mat)?r:pick(r,['id','matricule','date','half','type','statut','req'])):[],
     notesFrais:access.notesfrais?(p.notesFrais||[]).filter((r:Document)=>own(r,mat)):[],codesAffaires,factures:access.facturier?p.factures||[]:[],facturxPartyMemory:access.facturier?p.facturxPartyMemory||{seller:[],buyer:[]}:{seller:[],buyer:[]},majAt:p.majAt,majBy:p.majBy,auth};
 }
 
@@ -126,6 +126,27 @@ function validatePortalFields(document:Document,previous:Document){
   };
   files(document,previous);
 }
+/** What a person sets on their own « Profil » page. Everything else in the record is managed by an administrator. */
+const profileFields=['photo','payslip','payslipName','coutJour','brutAnnuel','brutRefYear'];
+function mergeProfile(p:Document,view:Document,next:Document,mat:string|undefined){
+  const fixed=(r:Document)=>own(r,mat)?pick(r,Object.keys(r).filter(k=>!profileFields.includes(k))):r;
+  if(!same(next.salaries.map(fixed),view.salaries.map(fixed)))fail(403,'Vous ne pouvez modifier que votre profil.');
+  const mine=next.salaries.find((r:Document)=>own(r,mat)),before=view.salaries.find((r:Document)=>own(r,mat));
+  if(!mine||same(mine,before))return p.salaries;
+  const amount=(v:unknown,max:number)=>v===undefined||v===null||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=max;
+  // Old imports can hold other formats: only what this save changes is checked.
+  const changed=(key:string)=>!same(mine[key],before?.[key]);
+  for(const [key,max]of [['coutJour',1e5],['brutAnnuel',1e7],['brutRefYear',2200]] as const)if(changed(key)&&!amount(mine[key],max))fail(400,'Coût par jour invalide.');
+  for(const key of ['photo','payslip','payslipName'])if(changed(key)&&mine[key]!==undefined&&mine[key]!==null&&typeof mine[key]!=='string')fail(400,'Profil invalide.');
+  return p.salaries.map((r:Document)=>own(r,mat)?{...fixed(r),...pick(mine,profileFields)}:r);
+}
+/** Leave, movements and expense notes are attributed through the employee record: it stays as long as one refers to it.
+ * A restored backup is judged on its own content, since it also replaces those records. */
+function checkEmployees(before:Document,after:Document,references=[before,after]){
+  const kept=new Set((after.salaries||[]).map((r:Document)=>r?.matricule));
+  for(const s of before.salaries||[])if(!kept.has(s?.matricule)&&['conges','mouvements','notesFrais'].some(key=>references.some(p=>(p[key]||[]).some((r:Document)=>own(r,s.matricule)))))
+    fail(409,'Ce salarié a des congés, des mouvements ou des notes de frais. Passez son statut à « Sorti » au lieu de le supprimer.');
+}
 /** Highest expense number in use, for people who only receive their own notes. */
 const lastExpenseNumber=(p:Document)=>Math.max(0,...(p.notesFrais||[]).map((r:Document)=>Number(r?.numero)||0));
 function merge(p:Document,next:Document,email:string){
@@ -136,9 +157,10 @@ function merge(p:Document,next:Document,email:string){
   if(admin){result={...p,...next,auth:p.auth};}
   else {
     const access=accountAccess(p.auth?.accounts?.[email]?.access),modules={conges:'agenda',mouvements:'mouvements',notesFrais:'notesfrais'} as const;
-    const writable=new Set<string>(['majAt','majBy',...Object.entries(modules).filter(([,key])=>access[key]).map(([key])=>key),...(access.facturier?['factures','codesAffaires','facturxPartyMemory']:[])]);
+    const writable=new Set<string>(['majAt','majBy','salaries',...Object.entries(modules).filter(([,key])=>access[key]).map(([key])=>key),...(access.facturier?['factures','codesAffaires','facturxPartyMemory']:[])]);
     for(const key of new Set([...Object.keys(view),...Object.keys(next)]))if(!writable.has(key)&&!same(view[key],next[key]))fail(403,'Cette rubrique n’est pas autorisée pour votre compte.');
     result={...p};
+    result.salaries=mergeProfile(p,view,next,mat);
     if(access.facturier)for(const key of ['factures','codesAffaires','facturxPartyMemory'])result[key]=next[key];
     for(const key of ['conges','mouvements','notesFrais']){
       if(!writable.has(key))continue;
@@ -208,7 +230,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     for(let attempt=0;attempt<6;attempt++){
       const current=attempt?await readPortal(env):row,document=JSON.parse(current.payload);
       const next=applyRecordChanges(portalView(document,session.email),changes);
-      const result=merge(document,next,session.email);checkNewLeave(document,result);
+      const result=merge(document,next,session.email);checkEmployees(document,result);checkNewLeave(document,result);
       if(!portalAdmin(document,session.email))await checkNewFiles(env,document,result,session.email);
       if(!changes.length)return reply(200,{version:current.version});
       const saved=await saveRecordSource(env.BUDGETS_DB.withSession('first-primary'),'portal',document,result,current.version,session.email);
@@ -218,7 +240,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
   }
   if(path==='/api/v1/portal'&&request.method==='PUT'){
     const expected=version(request);if(expected!==row.version)fail(409,'Le portail a changé. Vos modifications locales sont conservées.');
-    const result=merge(p,await input(request),session.email);
+    const result=merge(p,await input(request),session.email);checkEmployees(p,result);
     if(!session.admin)await checkNewFiles(env,p,result,session.email);
     const v=await writePortal(env,result,expected,session.email);
     return reply(200,{version:v,majAt:result.majAt,majBy:result.majBy});
@@ -232,7 +254,7 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
     const restored={...p,...data,params:{...p.params,...data.params},auth:p.auth};
     // Old backups can contain accounts; restoring business data never revives revoked
     // accounts or invalidates the administrator performing the restore.
-    const result=merge(p,restored,session.email);return reply(200,{version:await writePortal(env,result,expected,session.email)});
+    const result=merge(p,restored,session.email);checkEmployees(p,result,[result]);return reply(200,{version:await writePortal(env,result,expected,session.email)});
   }
   if(path==='/api/v1/portal/accounts'&&request.method==='POST'){
     const data=await input(request),email=norm(data.email);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)fail(400,'Adresse invalide.');
@@ -243,8 +265,8 @@ export async function portalRoute(request:Request,env:Environment,reply:Reply):P
       if(!validAccess(data.access))fail(400,'Liste des accès invalide.');
       const target=p.auth.accounts[email]||p.auth.invitations[email];if(!target)fail(404,'Compte introuvable.');
       if(accountRole(email,target)==='admin')fail(409,'Les administrateurs disposent toujours de tous les accès.');
-      const previous=accountAccess(target.access);target.access=data.access;
-      p.auth.accessHistory??=[];p.auth.accessHistory.push({email,from:previous,to:data.access,by:session.email,at:new Date().toISOString()});
+      const previous=accountAccess(target.access);target.access=accountAccess(data.access);
+      p.auth.accessHistory??=[];p.auth.accessHistory.push({email,from:previous,to:target.access,by:session.email,at:new Date().toISOString()});
       return reply(200,{ok:true,version:await writePortal(env,p,expected,session.email)});
     }
     if(data.action==='role'){
@@ -299,12 +321,14 @@ export async function filesRoute(request:Request,env:Environment,headers:Headers
   }
   if(!['GET','DELETE'].includes(request.method))return reply(405,{error:'Méthode non autorisée.'});
   const p=JSON.parse((await readPortal(env)).payload),metadata=await bucket.head(key);
-  const canRead=session.admin||references(portalView(p,session.email),key)||(!references(p,key)&&metadata?.customMetadata?.owner===session.email);
+  // People may also delete their own payslip when an administrator had uploaded it.
+  const mat=employee(p,session.email),ownPayslip=request.method==='DELETE'&&!!mat&&key.startsWith('payslip-'+mat+'-');
+  const canRead=session.admin||ownPayslip||references(portalView(p,session.email),key)||(!references(p,key)&&metadata?.customMetadata?.owner===session.email);
   if(!canRead)return reply(403,{error:'Ce fichier ne fait pas partie de votre dossier.'});
   if(request.method==='DELETE'){
     // Referenced files are retained, including another user's copy of a receipt.
     if(references(p,key))return reply(409,{error:'Ce fichier est encore utilisé. Retirez d’abord sa référence et enregistrez.'});
-    if(!session.admin&&metadata?.customMetadata?.owner!==session.email)return reply(403,{error:'Suppression non autorisée.'});
+    if(!session.admin&&!ownPayslip&&metadata?.customMetadata?.owner!==session.email)return reply(403,{error:'Suppression non autorisée.'});
     await bucket.delete(key);return reply(200,{ok:true});
   }
   const file=await bucket.get(key);if(!file)return reply(404,{error:'Fichier introuvable.'});

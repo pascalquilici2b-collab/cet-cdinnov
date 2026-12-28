@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {billingPreview} from './billing-preview.mjs';
 import {users} from '../marches/test.mjs';
 const preview=await billingPreview(),{ctx,sessions:[admin,staff]}=preview;
-const keys=['dashboard','mouvements','salaries','notesfrais','agenda','tamponnage','facturier','budgetsprojets','sheets'];
+const keys=['dashboard','mouvements','notesfrais','agenda','tamponnage','facturier','budgetsprojets','sheets'];
 const denied=Object.fromEntries(keys.map(k=>[k,false]));
 const call=(s,path,body,version,method=body?'POST':'GET')=>ctx.worker.dispatchFetch('https://test'+path,{method,headers:{'X-CDInnov-Request':'1',Origin:'https://app.cdinnov.eu',Cookie:s.cookie,'Content-Type':'application/json',...(version!==undefined?{'If-Match':String(version)}:{})},...(body?{body:JSON.stringify(body)}:{})});
 const portal=async(s=admin)=>(await call(s,'/api/v1/portal')).json();
@@ -12,11 +12,12 @@ try{
  await preview.ctx.setPortal(JSON.stringify({params:{anneeSuivi:2026},types:[],mouvements:[],...portalSeed}));
  const original=JSON.parse((await ctx.db.prepare("SELECT payload FROM app_portal_workspace WHERE id='shared'").first()).payload);
  const initial=(await call(staff,'/api/v1/session').then(r=>r.json())).access;
- assert.deepEqual(initial,{dashboard:true,mouvements:true,salaries:false,notesfrais:true,agenda:true,tamponnage:false,facturier:false,budgetsprojets:true,sheets:true});
+ assert.deepEqual(initial,{dashboard:true,mouvements:true,notesfrais:true,agenda:true,tamponnage:false,facturier:false,budgetsprojets:true,sheets:true});
  const [reference]=(await portal(staff)).workspace.codesAffaires;
  assert.deepEqual(reference,{id:'code-test',code1:26,code2:10,label:'Accompagnement fictif',client:'Client fictif'});
  assert.equal((await set(denied,users[1],staff)).status,403);
  assert.equal((await set({...denied,secret:true})).status,400);
+ assert.equal((await set({...initial,salaries:true})).status,200,'a page opened before the change still works');assert.deepEqual((await call(staff,'/api/v1/session').then(r=>r.json())).access,initial);
  assert.equal((await set({...denied,agenda:'true'})).status,400);
  assert.equal((await set(denied,users[0])).status,409,'admins always have access');
  const version=(await portal()).version;assert.equal((await set(denied)).status,200);assert.equal((await set(initial,users[1],admin,version)).status,409);
@@ -24,7 +25,7 @@ try{
  for(const path of ['/api/v1/billing/context','/api/v1/billing/documents','/api/v1/stamping/batches','/api/v1/dashboard','/budgets/workspace','/api/v1/budget-records','/budgets/markets','/budgets/agenda','/sheets/state','/sheets/session','/api/v1/projects'])assert.equal((await call(staff,path)).status,403,path);
  for(const path of ['/budgets/workspace','/sheets/state'])for(const method of ['PUT','PATCH'])assert.equal((await call(staff,path,{changes:[]},1,method)).status,403,path+' '+method);
  let view=await portal(staff);for(const key of ['mouvements','conges','notesFrais','factures','codesAffaires'])assert.deepEqual(view.workspace[key],[],key);
- assert.equal(view.workspace.salaries.find(s=>s.matricule==='004')?.payslip,undefined);
+ assert.equal(view.workspace.salaries.find(s=>s.matricule==='001')?.payslip,undefined);
  assert.equal(view.workspace.auth.accessHistory,undefined);
  for(const key of ['mouvements','conges','notesFrais','factures']){
   const p=structuredClone(view.workspace);p[key].push({id:'forged',matricule:'004',statut:'En attente'});

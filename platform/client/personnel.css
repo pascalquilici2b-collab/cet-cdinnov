@@ -15,3 +15,4 @@
 .personnel .chip{padding:0;background:none;color:var(--ink);font-size:12.5px}
 .personnel .b-valid{color:var(--on-highlight)}
 .cdi-export-sections input{accent-color:#007aff;width:17px;height:17px}
+.personnel .profile-card{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:20px}.personnel .profile-card .avatar{width:64px;height:64px;flex:0 0 64px;font-size:20px}.personnel .profile-name{flex:1 1 180px;min-width:0}.personnel .profile-name h2{margin:0;font-size:18px;overflow-wrap:anywhere}.personnel .profile-name p{margin:4px 0 0;font-size:13px;color:var(--muted)}

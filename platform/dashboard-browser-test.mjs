@@ -80,7 +80,7 @@ try{
  await page.locator('[data-theme-toggle]').click();await ui.equal(()=>page.locator('html').getAttribute('data-theme'),'dark');
  await ui.equal(()=>page.locator('[data-theme-toggle]').getAttribute('aria-pressed'),'true');
  await page.screenshot({path:join(out,'dashboard-dark-1440.png'),fullPage:true});
- for(const view of ['salaries','mouvements','notesfrais','facturier','parametres']){
+ for(const view of ['profil','mouvements','notesfrais','facturier','parametres']){
   await page.evaluate(view=>setView(view),view);await ui.still(page.locator('#content'));
   await page.screenshot({path:join(out,view+'-dark-1440.png'),fullPage:true});
  }
@@ -110,7 +110,7 @@ try{
  await page.getByRole('button',{name:'Examiner',exact:true}).click();
  await page.getByRole('heading',{name:'Soldes et gestion des congés',exact:true}).waitFor();
  // Same heading in the other registers, one creation button each, and the ordinary heading elsewhere.
- for(const [view,root,title,create] of [['mouvements','.personnel','Mouvements CET','Nouveau mouvement'],['salaries','.personnel','Salariés','Nouveau salarié'],['notesfrais','.cdi-finance','Note de frais','Créer une note de frais'],['agenda','.agenda-shell','Congés et déplacements','Nouveau déplacement'],['cet','.personnel','Synthèse CET',null]]){
+ for(const [view,root,title,create] of [['mouvements','.personnel','Mouvements CET','Nouveau mouvement'],['profil','.personnel','Profil',null],['notesfrais','.cdi-finance','Note de frais','Créer une note de frais'],['agenda','.agenda-shell','Congés et déplacements','Nouveau déplacement'],['cet','.personnel','Synthèse CET',null]]){
   await page.evaluate(v=>setView(v),view);await page.locator('.content '+root).waitFor();
   await ui.equal(()=>page.locator('#pageTitle').innerText(),title);
   await ui.deepEqual(()=>plainHeading('.content '+root,initialSize.width),expectedHeading,view);
