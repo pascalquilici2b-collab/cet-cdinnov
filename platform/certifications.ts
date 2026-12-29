@@ -14,7 +14,7 @@ interface Account {email:string;sealed:string;session_sealed:string|null;session
 const fail=(status:number,message:string,code?:string):never=>{throw Object.assign(new Error(message),{status,code});};
 /** L'interface propose alors de se reconnecter à JEMS. */
 const jemsLoginNeeded='jems_login';
-const stored=(r:Row):StoredDossier=>({numero:'',finPeriode:'',dateLimite:'',...JSON.parse(r.data_json),jemsVuLe:r.seen_at,jemsVuPar:r.seen_by,jemsCompte:r.seen_account,id:r.id,version:r.version,updatedAt:r.updated_at,updatedBy:r.updated_by});
+const stored=(r:Row):StoredDossier=>({numero:'',finPeriode:'',dateLimite:'',...JSON.parse(r.data_json),jemsVuLe:r.seen_at,jemsVuPar:r.seen_by,/* Relevé d'un collègue, repris d'avant le suivi personnel : son compte JEMS reste privé. */jemsCompte:r.seen_by===r.updated_by?r.seen_account:'',id:r.id,version:r.version,updatedAt:r.updated_at,updatedBy:r.updated_by});
 
 /* Chiffrement : la clé reste un secret du Worker. L'adresse du titulaire est liée au
  * message, de sorte qu'une ligne recopiée sur un autre compte ne se déchiffre pas. */
@@ -34,15 +34,17 @@ async function body(request:Request,max=1000000):Promise<Record<string,unknown>>
  let value:unknown;const bytes=await boundedBody(request,max);try{value=JSON.parse(new TextDecoder().decode(bytes));}catch{return fail(400,'Données invalides.');}
  return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:fail(400,'Données invalides.');
 }
-const all=async(db:Database)=>(await db.prepare('SELECT * FROM cert_dossiers').all<Row>()).results.map(stored);
+/** Identifiant d'un dossier quand le sien est déjà pris dans le suivi d'un collègue : toujours le même pour une personne. */
+const ownId=(id:string,me:string)=>'p-'+createHash('sha256').update(me+' '+id).digest('hex').slice(0,40);
+/** Chacun a son propre suivi : updated_by est le titulaire, et toute lecture ou écriture s'y limite. */
+const all=async(db:Database,me:string)=>(await db.prepare('SELECT * FROM cert_dossiers WHERE updated_by=?').bind(me).all<Row>()).results.map(stored);
 /* Le dernier relevé JEMS est tenu dans ses propres colonnes : data_json et version ne changent qu'avec le contenu du dossier. */
 const content=({jemsVuLe:_a,jemsVuPar:_b,jemsCompte:_c,...d}:Dossier)=>JSON.stringify(d);
 /** Une référence JEMS ou un identifiant déjà pris n'ajoute rien et ne renvoie aucune ligne : l'appelant doit le vérifier. */
 const insert=(db:Database,id:string,d:Dossier,now:string,by:string)=>db.prepare('INSERT INTO cert_dossiers(id,version,data_json,updated_at,updated_by,seen_at,seen_by,seen_account) VALUES(?,1,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id').bind(id,content(d),now,by,d.jemsVuLe,d.jemsVuPar,d.jemsCompte);
-const update=(db:Database,id:string,version:number,d:Dossier,now:string,by:string)=>db.prepare('UPDATE cert_dossiers SET version=version+1,data_json=?,updated_at=?,updated_by=? WHERE id=? AND version=? RETURNING *').bind(content(d),now,by,id,version);
-const updateSeen=(db:Database,id:string,version:number,d:Dossier,now:string,by:string)=>db.prepare('UPDATE cert_dossiers SET version=version+1,data_json=?,updated_at=?,updated_by=?,seen_at=?,seen_by=?,seen_account=? WHERE id=? AND version=? RETURNING id').bind(content(d),now,by,d.jemsVuLe,d.jemsVuPar,d.jemsCompte,id,version);
-/** La première instruction inscrit l'auteur, repris par le déclencheur d'historique au moment de la suppression. */
-const remove=(db:Database,id:string,version:number,by:string)=>[db.prepare('UPDATE cert_dossiers SET updated_by=? WHERE id=? AND version=?').bind(by,id,version),db.prepare('DELETE FROM cert_dossiers WHERE id=? AND version=? RETURNING id').bind(id,version)];
+const update=(db:Database,id:string,version:number,d:Dossier,now:string,by:string)=>db.prepare('UPDATE cert_dossiers SET version=version+1,data_json=?,updated_at=? WHERE id=? AND version=? AND updated_by=? RETURNING *').bind(content(d),now,id,version,by);
+const updateSeen=(db:Database,id:string,version:number,d:Dossier,now:string,by:string)=>db.prepare('UPDATE cert_dossiers SET version=version+1,data_json=?,updated_at=?,seen_at=?,seen_by=?,seen_account=? WHERE id=? AND version=? AND updated_by=? RETURNING id').bind(content(d),now,d.jemsVuLe,d.jemsVuPar,d.jemsCompte,id,version,by);
+const remove=(db:Database,id:string,version:number,by:string)=>db.prepare('DELETE FROM cert_dossiers WHERE id=? AND version=? AND updated_by=? RETURNING id').bind(id,version,by);
 /** Un batch D1 est une seule transaction et une seule requête : tout est écrit, ou rien. */
 const write=async(db:Database,statements:Statement[])=>await db.batch(statements) as {results:Record<string,unknown>[]}[];
 const taken=(error:unknown)=>/UNIQUE/.test(String(error));
@@ -54,14 +56,14 @@ async function clientsOnly(db:Database,reading:JemsReading,dossiers:StoredDossie
  const wanted=(r:JemsReport)=>!masked.has(ownerOf(r.ref))||linked.has(r.ref)||dossiers.some(d=>!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));
  return {reading:{...reading,reports:reading.reports.filter(wanted),partners:reading.partners.filter(p=>!masked.has(p.ref+'/'))},aside:states.filter(p=>p.etat==='masque'&&reading.partners.some(x=>x.ref+'/'===p.owner)).map(({owner,client})=>({owner,client}))};
 }
-/** Enregistre un relevé complet en une transaction. Un dossier modifié par un collègue depuis la lecture du suivi
+/** Enregistre un relevé complet en une transaction. Un dossier modifié depuis la lecture du suivi
  * garde sa version et figure dans `busy` ; les autres sont à jour. Si une référence JEMS vient d'être prise, tout est
  * annulé puis recalculé une fois sur le suivi actuel. `since` : début de la lecture, inscrit comme date du relevé. */
 async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:Site|null){
  for(let retry=false;;retry=true){
-  const [rows,hidden]=await write(db,[db.prepare('SELECT * FROM cert_dossiers'),db.prepare('SELECT jems_ref FROM cert_dismissed')]);
+  const [rows,hidden]=await write(db,[db.prepare('SELECT * FROM cert_dossiers WHERE updated_by=?').bind(me),db.prepare('SELECT jems_ref FROM cert_hidden WHERE dismissed_by=?').bind(me)]);
   const dossiers=(rows.results as unknown as Row[]).map(stored),{reading:whole,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),{reading,aside}=await clientsOnly(db,whole,dossiers),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
-  for(const r of plan.removals)statements.push(...remove(db,r.id,r.version,me));
+  for(const r of plan.removals)statements.push(remove(db,r.id,r.version,me));
   const first=statements.length;for(const c of plan.changes)statements.push(updateSeen(db,c.id,c.version,c.d,now,me));
   const added=statements.length;for(const d of plan.inserts)statements.push(insert(db,randomUUID(),d,now,me));
   const end=statements.length;
@@ -81,32 +83,32 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
 }
 async function route(request:Request,env:Environment,reply:Reply):Promise<Response>{
  const session=await sessionIdentity(request,env);if(!session)return reply(401,{error:'Connexion requise.'});
- // Suivi commun : toute personne connectée à l'application le lit et le modifie.
+ // Toute personne connectée à l'application a son propre suivi.
  const db=env.BUDGETS_DB.withSession('first-primary'),path=new URL(request.url).pathname.slice('/api/v1/certifications'.length),method=request.method,now=new Date().toISOString(),me=session.email,started=Date.now(),today=parisDay(new Date());
 
  if(path===''&&method==='GET'){
-  const [dossiers,imports,resets,...accounts]=await Promise.all([all(db),db.prepare("SELECT d.id,(SELECT h.updated_by FROM cert_dossier_history h WHERE h.dossier_id=d.id AND h.version=1 AND h.action='insert' ORDER BY h.rowid DESC LIMIT 1) par FROM cert_dossiers d").all<{id:string;par:string|null}>(),db.prepare('SELECT reset_id id,reset_at at,reset_by by,label,count(*) dossiers FROM cert_trash WHERE version>0 GROUP BY reset_id ORDER BY reset_at DESC LIMIT 5').all<{id:string;at:string;by:string;label:string;dossiers:number}>(),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]} WHERE email=?`).bind(me).all<Account>())]);
-  const authors=new Map(imports.results.map(r=>[r.id,r.par||'']));
-  // Chacun ne voit que ses propres connexions JEMS, et le compte JEMS de ses seuls relevés.
+  const [dossiers,resets,...accounts]=await Promise.all([all(db,me),db.prepare('SELECT reset_id id,reset_at at,reset_by by,label,count(*) dossiers FROM cert_trash WHERE version>0 AND reset_by=? GROUP BY reset_id ORDER BY reset_at DESC LIMIT 5').bind(me).all<{id:string;at:string;by:string;label:string;dossiers:number}>(),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]} WHERE email=?`).bind(me).all<Account>())]);
   const jems=siteNames.map((site,i)=>{const a=accounts[i].results[0];return {site,connected:!!a,lastCheckAt:a?.last_check_at||null};});
-  return reply(200,{dossiers:dossiers.map(d=>({...d,importePar:authors.get(d.id)||'',jemsCompte:d.jemsVuPar===me?d.jemsCompte:''})),me,partenaires:await partnersOf(db,foundIn(dossiers,typedIn)),resets:resets.results,
+  return reply(200,{dossiers,me,partenaires:await partnersOf(db,foundIn(dossiers,typedIn)),resets:resets.results,
    // connected et lastCheckAt : Marittimo seul, pour les pages ouvertes avant l'arrivée d'Euro-MED.
    team:[{email:me,name:session.name,me:true,connected:jems[0].connected,lastCheckAt:jems[0].lastCheckAt,sites:jems}]});
  }
  if(path==='/import'&&method==='POST'){
   const data=await body(request,2000000),rows=data.dossiers;if(!Array.isArray(rows)||!rows.length||rows.length>500)return reply(400,{error:'Fichier d’import invalide.'});
+  // Un identifiant déjà pris dans le suivi d'un collègue devient propre à cette personne, et le reste aux imports suivants.
+  const holders=new Map((await db.prepare('SELECT id,updated_by FROM cert_dossiers').all<{id:string;updated_by:string}>()).results.map(r=>[r.id,r.updated_by])),idOf=(r:{id?:unknown},d:Dossier)=>{const id=importId(r,d),own=ownId(id,me);return holders.get(id)!==me&&(holders.has(id)||holders.has(own))?own:id;};
   // Tout est validé avant la première écriture ; un dossier déjà présent n'est jamais remplacé.
   const skipped:{dossier:string;raison:string}[]=[],check:string[]=[],valid=new Map<string,Dossier>();
   rows.forEach((r,i)=>{
    let d:Dossier;try{d=validateDossier(r);}catch(error){return fail(400,`Dossier ${i+1}${typeof r?.projet==='string'&&r.projet?' ('+r.projet.slice(0,120)+')':''} : ${(error as Error).message} Aucun dossier n’a été importé.`);}
-   const id=importId(r,d);if(valid.has(id)){skipped.push({dossier:label(d),raison:'présent plusieurs fois dans le fichier'});return;}valid.set(id,d);
+   const id=idOf(r,d);if(valid.has(id)){skipped.push({dossier:label(d),raison:'présent plusieurs fois dans le fichier'});return;}valid.set(id,d);
    if(d.historique.some((e,n)=>{const from=r.historique[n];return !!from?.date&&!e.date||!!from?.lien&&!e.lien;}))check.push(label(d));
   });
   // Un rapport déjà relevé sur JEMS est complété, jamais ajouté une seconde fois.
-  const existing=await all(db),targets=new Map<string,StoredDossier>();for(const [id,d] of valid){const found=existing.some(x=>x.id===id)?null:sameDossier(d,existing);if(found)targets.set(id,found);}
+  const existing=await all(db,me),targets=new Map<string,StoredDossier>();for(const [id,d] of valid){const found=existing.some(x=>x.id===id)?null:sameDossier(d,existing);if(found)targets.set(id,found);}
   const completed:string[]=[],merges:{d:Dossier;target:StoredDossier;next:Dossier}[]=[],times=new Map<string,number>();for(const t of targets.values())times.set(t.id,(times.get(t.id)||0)+1);
   for(const [id,target] of targets){const d=valid.get(id)!,next=times.get(target.id)===1?complete(strip(target),d):null;valid.delete(id);if(next)merges.push({d,target,next});else skipped.push({dossier:label(d),raison:times.get(target.id)===1?'déjà dans le suivi, rien à compléter':'plusieurs lignes du fichier décrivent ce rapport'});}
-  const entries=[...valid],results=await write(db,[db.prepare('SELECT id FROM cert_dossiers'),...entries.map(([id,d])=>insert(db,id,d,now,me)),...merges.map(({target,next})=>update(db,target.id,target.version,next,now,me))]),before=new Set(results[0].results.map(r=>r.id));
+  const entries=[...valid],results=await write(db,[db.prepare('SELECT id FROM cert_dossiers WHERE updated_by=?').bind(me),...entries.map(([id,d])=>insert(db,id,d,now,me)),...merges.map(({target,next})=>update(db,target.id,target.version,next,now,me))]),before=new Set(results[0].results.map(r=>r.id));
   merges.forEach(({d},i)=>{if(results[1+entries.length+i].results.length)completed.push(label(d));else skipped.push({dossier:label(d),raison:'modifié pendant l’import, relancez l’import'});});
   let added=0;entries.forEach(([id,d],i)=>{if(results[i+1].results.length)added++;else skipped.push({dossier:label(d),raison:before.has(id)?'déjà dans le suivi':'son rapport JEMS est déjà rattaché à un autre dossier'});});
   return reply(200,{added,completed:completed.length,skipped:skipped.length,refused:skipped,check});
@@ -116,33 +118,32 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
   const {choix}=await body(request,20000);if(!Array.isArray(choix)||!choix.length||choix.length>200||choix.some(c=>typeof c?.owner!=='string'||!/^(?:euromed-)?\d{1,12}\/\d{1,12}\/$/.test(c.owner)||typeof c.suivi!=='boolean'))return reply(400,{error:'Partenaire invalide.'});
   await write(db,(choix as {owner:string;suivi:boolean}[]).map(c=>db.prepare('INSERT OR REPLACE INTO cert_partners VALUES(?,?,?,?)').bind(c.owner,c.suivi?1:0,now,me)));return reply(200,{ok:true});
  }
- // Réinitialisation : tout le suivi, ou un projet. Les lignes passent à la corbeille dans la même transaction que leur retrait ; les comptes JEMS restent connectés.
+ // Réinitialisation : tout son suivi, ou un projet. Les lignes passent à la corbeille dans la même transaction que leur retrait ; les comptes JEMS restent connectés.
  if(path==='/reset'&&method==='POST'){
   const data=await body(request,2000),projet=data.projet;if(projet!==undefined&&(typeof projet!=='string'||!projet.trim()||projet.length>120))return reply(400,{error:'Projet invalide.'});
-  const rows=(await all(db)).filter(d=>projet===undefined||sameProject(d.projet,projet as string));if(!rows.length)return reply(404,{error:projet===undefined?'Le suivi est déjà vide.':'Ce projet n’a aucun dossier dans le suivi.'});
+  const rows=(await all(db,me)).filter(d=>projet===undefined||sameProject(d.projet,projet as string));if(!rows.length)return reply(404,{error:projet===undefined?'Le suivi est déjà vide.':'Ce projet n’a aucun dossier dans le suivi.'});
   // Le nombre confirmé à l'écran doit être celui qui sera retiré.
   if(data.dossiers!==rows.length)return reply(409,{error:'Le suivi a changé entre-temps. Rien n’a été retiré. Vérifiez et recommencez.',code:'conflict'});
   const id=randomUUID(),name=projet===undefined?'Tout le suivi':rows[0].projet,list=JSON.stringify(rows.map(d=>[d.id,d.version])),owners=JSON.stringify([...new Set(rows.filter(d=>d.jemsRef).map(d=>d.jemsRef.split('/')[0]+'/'))]);
-  const picked="(id,version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))",hidden=projet===undefined?'?1 IS NOT NULL':"EXISTS(SELECT 1 FROM json_each(?1) WHERE substr(jems_ref,1,length(value))=value)";
+  const picked="(id,version) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))",hidden='dismissed_by=?2 AND '+(projet===undefined?'?1 IS NOT NULL':"EXISTS(SELECT 1 FROM json_each(?1) WHERE substr(jems_ref,1,length(value))=value)");
   const done=await write(db,[
    db.prepare(`INSERT INTO cert_trash SELECT ?,?,?,?,id,version,data_json,updated_at,updated_by,seen_at,seen_by,seen_account FROM cert_dossiers WHERE ${picked}`).bind(id,now,me,name,list),
-   db.prepare(`INSERT INTO cert_trash SELECT ?2,?3,?4,?5,'masque:'||jems_ref,0,json_object('ref',jems_ref),dismissed_at,dismissed_by,'','','' FROM cert_dismissed WHERE ${hidden}`).bind(owners,id,now,me,name),
-   db.prepare(`DELETE FROM cert_dismissed WHERE ${hidden}`).bind(owners),
-   db.prepare(`UPDATE cert_dossiers SET updated_by=? WHERE ${picked}`).bind(me,list),
-   db.prepare(`DELETE FROM cert_dossiers WHERE ${picked} RETURNING id`).bind(list)]);
-  return reply(200,{id,label:name,removed:done[4].results.length});
+   db.prepare(`INSERT INTO cert_trash SELECT ?3,?4,?2,?5,'masque:'||jems_ref,0,json_object('ref',jems_ref),dismissed_at,dismissed_by,'','','' FROM cert_hidden WHERE ${hidden}`).bind(owners,me,id,now,name),
+   db.prepare(`DELETE FROM cert_hidden WHERE ${hidden}`).bind(owners,me),
+   db.prepare(`DELETE FROM cert_dossiers WHERE updated_by=? AND ${picked} RETURNING id`).bind(me,list)]);
+  return reply(200,{id,label:name,removed:done[3].results.length});
  }
  // Restauration : tout revient, ou rien. Un rapport relu entre-temps sur JEMS garde son relevé et retrouve ses notes.
  if(path==='/reset/undo'&&method==='POST'){
   const data=await body(request,2000),reset=typeof data.id==='string'?data.id:'';
   for(let retry=false;;retry=true){
-   const [trash,current]=await write(db,[db.prepare('SELECT * FROM cert_trash WHERE reset_id=? ORDER BY id').bind(reset),db.prepare('SELECT * FROM cert_dossiers')]);if(!trash.results.length)return reply(404,{error:'Ce suivi a déjà été restauré.'});
-   const existing=(current.results as unknown as Row[]).map(stored),merged=new Map<string,Dossier>(),statements:Statement[]=[];let restored=0;
+   const [trash,current,others]=await write(db,[db.prepare('SELECT * FROM cert_trash WHERE reset_id=? AND reset_by=? ORDER BY id').bind(reset,me),db.prepare('SELECT * FROM cert_dossiers WHERE updated_by=?').bind(me),db.prepare('SELECT id FROM cert_dossiers WHERE updated_by<>?').bind(me)]);if(!trash.results.length)return reply(404,{error:'Ce suivi a déjà été restauré.'});
+   const existing=(current.results as unknown as Row[]).map(stored),merged=new Map<string,Dossier>(),elsewhere=new Set(others.results.map(r=>r.id)),statements:Statement[]=[];let restored=0;
    for(const r of trash.results as unknown as Row[]){
-    if(!r.version){statements.push(db.prepare('INSERT OR IGNORE INTO cert_dismissed VALUES(?,?,?)').bind(JSON.parse(r.data_json).ref,r.updated_at,r.updated_by));continue;}
-    const old=stored(r),same=existing.find(d=>d.id===old.id)||sameReport(old,existing);
+    if(!r.version){statements.push(db.prepare('INSERT OR IGNORE INTO cert_hidden VALUES(?,?,?)').bind(JSON.parse(r.data_json).ref,r.updated_at,me));continue;}
+    const old=stored(r),same=existing.find(d=>d.id===old.id||d.id===ownId(old.id,me))||sameReport(old,existing);
     if(same){merged.set(same.id,recover(merged.get(same.id)||strip(same),strip(old),parisDay(new Date(r.reset_at!))));continue;}
-    statements.push(db.prepare('INSERT INTO cert_dossiers(id,version,data_json,updated_at,updated_by,seen_at,seen_by,seen_account) VALUES(?,?,?,?,?,?,?,?)').bind(r.id,r.version+1,r.data_json,now,me,r.seen_at,r.seen_by,r.seen_account));restored++;
+    statements.push(db.prepare('INSERT INTO cert_dossiers(id,version,data_json,updated_at,updated_by,seen_at,seen_by,seen_account) VALUES(?,?,?,?,?,?,?,?)').bind(elsewhere.has(r.id)?ownId(r.id,me):r.id,r.version+1,r.data_json,now,me,r.seen_at,r.seen_by,r.seen_account));restored++;
    }
    // Un dossier modifié depuis la lecture annule toute la restauration : la corbeille ne se vide que si chaque note est revenue.
    const guards=existing.filter(d=>merged.has(d.id)).map(d=>db.prepare("SELECT CASE WHEN (SELECT version FROM cert_dossiers WHERE id=?)=? THEN 1 ELSE json('modifié') END").bind(d.id,d.version));
@@ -157,14 +158,14 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  const one=path.match(/^\/dossiers\/([a-z0-9-]{1,80})$/);
  if(one&&(method==='PUT'||method==='DELETE')){
   const match=request.headers.get('if-match');if(!match||!/^\d+$/.test(match))return reply(428,{error:'Rechargez les données avant de les enregistrer.'});
-  const version=Number(match),conflict=()=>reply(409,{error:'Ce dossier vient d’être modifié par un collègue. Rechargez-le avant d’enregistrer.',code:'conflict'});
+  const version=Number(match),conflict=()=>reply(409,{error:'Ce dossier vient d’être modifié sur un autre écran. Rechargez-le avant d’enregistrer.',code:'conflict'});
   if(method==='DELETE'){
    // Un rapport JEMS supprimé à la main ne revient pas seul au contrôle suivant.
-   const done=await write(db,[db.prepare("INSERT OR REPLACE INTO cert_dismissed SELECT json_extract(data_json,'$.jemsRef'),?,? FROM cert_dossiers WHERE id=? AND version=? AND json_extract(data_json,'$.jemsRef')<>''").bind(now,me,one[1],version),...remove(db,one[1],version,me)]);
-   return done[2].results.length?reply(200,{ok:true}):conflict();
+   const done=await write(db,[db.prepare("INSERT OR REPLACE INTO cert_hidden SELECT json_extract(data_json,'$.jemsRef'),?,? FROM cert_dossiers WHERE id=? AND version=? AND updated_by=? AND json_extract(data_json,'$.jemsRef')<>''").bind(now,me,one[1],version,me),remove(db,one[1],version,me)]);
+   return done[1].results.length?reply(200,{ok:true}):conflict();
   }
   const d=validateDossier(await body(request));
-  try{const saved=await update(db,one[1],version,d,now,me).first<Row>();return saved?reply(200,{dossier:{...stored(saved),...(saved.seen_by===me?{}:{jemsCompte:''})}}):conflict();}
+  try{const saved=await update(db,one[1],version,d,now,me).first<Row>();return saved?reply(200,{dossier:stored(saved)}):conflict();}
   catch(error){if(taken(error))return reply(409,{error:'Ce rapport JEMS est déjà rattaché à un autre dossier.'});throw error;}
  }
  if(path==='/jems/account'){
@@ -219,7 +220,7 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  if(path==='/jems/link'&&method==='POST'){
   const data=await body(request,4000),r=data.report as JemsReport|undefined;if(!r||typeof r.ref!=='string'||!r.ref)return reply(400,{error:'Rapport invalide.'});
   const account=typeof data.account==='string'?data.account.slice(0,254):'',id=typeof data.dossierId==='string'?data.dossierId:'';
-  const used=()=>reply(409,{error:'Ce rapport est déjà rattaché à un dossier. Relancez le contrôle.'}),dossiers=await all(db);if(dossiers.some(x=>x.jemsRef===r.ref&&x.id!==id))return used();
+  const used=()=>reply(409,{error:'Ce rapport est déjà rattaché à un dossier. Relancez le contrôle.'}),dossiers=await all(db,me);if(dossiers.some(x=>x.jemsRef===r.ref&&x.id!==id))return used();
   try{
    if(id){
     const current=dossiers.find(x=>x.id===id);if(!current)return reply(404,{error:'Dossier introuvable.'});

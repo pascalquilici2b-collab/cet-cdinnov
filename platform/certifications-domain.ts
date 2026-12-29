@@ -20,8 +20,7 @@ export interface Dossier {
  numero:string;finPeriode:string;dateLimite:string;
  jemsRef:string;jemsVuLe:string;jemsVuPar:string;jemsCompte:string;
 }
-/** importePar : qui a fait entrer ce dossier dans le suivi. */
-export interface StoredDossier extends Dossier {id:string;version:number;updatedAt:string;updatedBy:string;importePar?:string}
+export interface StoredDossier extends Dossier {id:string;version:number;updatedAt:string;updatedBy:string}
 /** Rapport partenaire lu sur JEMS, réduit aux seules informations utiles au suivi. */
 export interface JemsReport {ref:string;projet:string;client:string;numero:number;periode:number|null;statut:Status;envoyeLe:string;certifieLe:string;finPeriode?:string;dateLimite?:string;/** Période de la ligne du calendrier qui couvre ce rapport. */ligne?:number}
 
@@ -181,16 +180,18 @@ export function expectedReports(deadlines:Deadline[],reports:{numero:number;peri
 /** La CCI de Corse est devenue l'EPCIC : JEMS en fait deux partenaires du même projet. */
 const chamber=(client:string)=>{const name=normal(client).split(' ').filter(w=>!/^(?:pp\d+|de|la|du|corse|c)$/.test(w)).join('');return ['cci','ccic'].includes(name)?'cci':['epci','epcic'].includes(name)?'epcic':'';};
 const filed=(d:Dossier)=>d.statut!=='brouillon'&&d.statut!=='a_creer';
-/** Brouillons laissés de côté sur JEMS, où ils ne peuvent plus être supprimés : le même partenaire a déposé depuis un rapport pour cette période
- * ou une suivante, ou l'EPCIC a pris la suite de la CCI. Un brouillon avec une demande du pôle en cours reste affiché. */
+/** Rapports qui ne seront jamais remplis : brouillons laissés de côté sur JEMS, où ils ne peuvent plus être supprimés, et rapports encore attendus.
+ * Le même partenaire a déposé depuis un rapport pour cette période ou une suivante, ou l'EPCIC a pris la suite de la CCI. Une demande du pôle en cours garde le rapport affiché. */
 export function abandoned(dossiers:StoredDossier[]):Set<string>{
  const out=new Set<string>(),done=dossiers.filter(filed),last=(list:Dossier[])=>list.reduce((m,d)=>d.finPeriode>m?d.finPeriode:m,'');
- for(const d of dossiers)if(d.statut==='brouillon'&&!openRequest(d)){
+ for(const d of dossiers)if(!filed(d)&&!openRequest(d)){
   const mine=done.filter(o=>d.jemsRef&&o.jemsRef?ownerOf(o.jemsRef)===ownerOf(d.jemsRef):sameProject(o.projet,d.projet)&&sameClient(o.client,d.client));
   // Déposé depuis : numéro suivant, et jamais pour une période plus ancienne. Un brouillon créé après coup pour une période oubliée reste donc affiché.
   const passed=mine.some(o=>{const dated=!!o.finPeriode&&!!d.finPeriode;return o.numero&&d.numero?Number(o.numero)>Number(d.numero)&&!(dated&&o.finPeriode<d.finPeriode):dated&&o.finPeriode>d.finPeriode;});
-  const heir=chamber(d.client)==='cci'?last(done.filter(o=>sameProject(o.projet,d.projet)&&chamber(o.client)==='epcic')):'';
-  if(passed||(heir&&heir>last(mine)&&heir>=d.finPeriode))out.add(d.id);
+  const heir=chamber(d.client)==='cci'?last(dossiers.filter(o=>(filed(o)||(d.statut==='a_creer'&&o.statut==='brouillon'))&&sameProject(o.projet,d.projet)&&chamber(o.client)==='epcic')):'';
+  // Après la reprise, JEMS attend encore des rapports de la CCI pour les périodes suivantes : aucun ne sera créé, sauf si elle en prépare un pour une période que l'EPCIC n'a pas.
+  const active=dossiers.some(o=>o.statut==='brouillon'&&o.finPeriode>heir&&chamber(o.client)==='cci'&&sameProject(o.projet,d.projet));
+  if(passed||(heir&&mine.every(o=>o.finPeriode)&&heir>last(mine)&&(d.statut==='a_creer'?!active:heir>=d.finPeriode)))out.add(d.id);
  }
  return out;
 }
