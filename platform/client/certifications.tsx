@@ -317,7 +317,8 @@ function Certifications({baseUrl,user,isActive,getSession,send=fetch}:Certificat
   const value=await response.json().catch(()=>({}));if(!response.ok)throw new ApiError(value.error||'Une erreur est survenue. Réessayez.',response.status,value.code);return value;},[baseUrl,send,getSession]);
  // La connexion Outlook reste en mémoire tant que la rubrique est ouverte.
  const [mailing,setMailing]=useState(false),mailbox=useMemo(()=>mailTransport({baseUrl,getSession,send}),[baseUrl,getSession,send]);
- const load=useCallback(async()=>{try{const next=await api('');if(isActive()){setData(next);setError('');}}catch(e){if(isActive())setError((e as Error).message);}},[api,isActive]);
+ // Deux lectures peuvent se croiser : seule la dernière demandée compte.
+ const reads=useRef(0),load=useCallback(async()=>{const turn=++reads.current,latest=()=>isActive()&&turn===reads.current;try{const next=await api('');if(latest()){setData(next);setError('');}}catch(e){if(latest())setError((e as Error).message);}},[api,isActive]);
  useEffect(()=>{void load();const seen=()=>{if(document.visibilityState==='visible')void load();};document.addEventListener('visibilitychange',seen);window.addEventListener('cdinnov-session-restored',seen);return()=>{document.removeEventListener('visibilitychange',seen);window.removeEventListener('cdinnov-session-restored',seen);};},[load]);
  // Le message ne s'efface pas pendant que l'onglet est caché.
  useEffect(()=>{if(!message)return;let t:ReturnType<typeof setTimeout>;const run=()=>{clearTimeout(t);if(document.visibilityState==='visible')t=setTimeout(()=>setMessage(''),message.length>60?12000:6000);};run();document.addEventListener('visibilitychange',run);return()=>{clearTimeout(t);document.removeEventListener('visibilitychange',run);};},[message]);
