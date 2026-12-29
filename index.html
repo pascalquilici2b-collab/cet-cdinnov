@@ -6632,9 +6632,8 @@ function isAdmin(email){
 function accountModules(email=AUTH_USER){return CDIPlatform.accountAccess(state.auth?.accounts?.[email]?.access,isAdmin(email));}
 function canAccess(view){
  if(!AUTH_USER)return false;
- if(view==='profil')return true;
+ if(view==='profil'||view==='certifications')return true;
  if(view==='parametres'||view==='cet')return isAdmin(AUTH_USER);
- if(view==='certifications')return CDIPlatform.inCertificationTeam(AUTH_USER);
  const key=({marches:'facturier',rh:'facturier',missions:'facturier',conges:'agenda'})[view]||view;
  return accountModules()[key]===true;
 }
@@ -7234,10 +7233,10 @@ function renderCertifications(){
  if(certificationsMounted&&document.getElementById('certificationsRoot'))return;
  certificationsForget();const epoch=++certificationsEpoch,user=AUTH_USER;
  if(!user||!canAccess('certifications')){$('#content').innerHTML='<div class="card card-pad" role="alert">Votre compte n’a pas accès au suivi des certifications.</div>';return;}
- if(!document.getElementById('certificationsStyle')){const css=document.createElement('link');css.id='certificationsStyle';css.rel='stylesheet';css.href='platform/certifications.css?v=revue-20261225';document.head.append(css);}
+ if(!document.getElementById('certificationsStyle')){const css=document.createElement('link');css.id='certificationsStyle';css.rel='stylesheet';css.href='platform/certifications.css?v=equipe-20261229';document.head.append(css);}
  $('#content').innerHTML='<div id="certificationsRoot">'+loadingMarkup('Chargement du suivi des certifications…')+'</div>';
  const element=document.getElementById('certificationsRoot'),active=()=>epoch===certificationsEpoch&&AUTH_USER===user&&currentView==='certifications'&&element.isConnected;
- import('./platform/certifications.js?v=revue-20261225').then(module=>{if(active())certificationsMounted=module.mountCertifications(element,{baseUrl:location.origin,user,isActive:active,getSession:async()=>(await budgetsEnsureSession()).sessionId});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans la rubrique pour réessayer.</div>';});
+ import('./platform/certifications.js?v=equipe-20261229').then(module=>{if(active())certificationsMounted=module.mountCertifications(element,{baseUrl:location.origin,user,isActive:active,getSession:async()=>(await budgetsEnsureSession()).sessionId,portrait:agendaPortrait});}).catch(()=>{if(active())element.innerHTML='<div role="alert">Chargement impossible. Revenez dans la rubrique pour réessayer.</div>';});
 }
 
 setView('dashboard');

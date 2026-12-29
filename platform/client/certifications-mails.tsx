@@ -78,7 +78,7 @@ export function MailRequests({Dialog,transport,api,refresh,close}:{Dialog:(props
   try{await reload();}catch(e){halted=(e as Failure).message;}
   for(const list of groups.values()){
    if(halted){refuse(list,halted);continue;}
-   // Le binôme a pu enregistrer le même mail pendant la vérification.
+   // Un collègue a pu enregistrer le même mail pendant la vérification.
    const left=list.filter(x=>!alreadyRecorded(x.r,latest));for(const x of list)if(!left.includes(x))result.notes.push(title(x.r)+'\u00a0: déjà enregistrée entre-temps.');
    if(left.length)try{
     const fields=cleanFields(left[0]),isNew=left[0].target==='new';
@@ -90,7 +90,7 @@ export function MailRequests({Dialog,transport,api,refresh,close}:{Dialog:(props
       catch(e){const status=(e as Failure).status;if(retry||status!==409&&status!==0)throw e;await reload();continue;}
      result.saved+=left.length;result.files++;if(isNew)result.created++;result.notes.push(...notes.map(n=>`${dossier.projet}, ${dossier.client}\u00a0: ${n}`));break;
     }
-   }catch(e){const {message,status}=e as Failure;refuse(left,status===409?'modifiée au même moment par votre binôme. Recommencez.':message);if([401,403,503].includes(status||0))halted=message;}
+   }catch(e){const {message,status}=e as Failure;refuse(left,status===409?'modifiée au même moment par un collègue. Recommencez.':message);if([401,403,503].includes(status||0))halted=message;}
    if(live.current)setSaving(s=>({...s,done:s.done+1}));
   }
   await refresh();if(!live.current)return;setOutcome(result);setStep('done');

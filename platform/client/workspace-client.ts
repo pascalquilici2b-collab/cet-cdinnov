@@ -1,7 +1,6 @@
 import './action-feedback.ts';
 export {createBusinessCodeAssignmentAPI} from './billing-code-assignment-api.ts';
 export {accountAccess,accessModules} from '../access.ts';
-export {inCertificationTeam} from '../certification-access.ts';
 type Snapshot = {workspace: Record<string, unknown>;version: number;updatedAt?: string;updatedBy?: string};
 type Session = {email: string;sessionId: string};
 import {recordChanges} from '../record-changes.ts';

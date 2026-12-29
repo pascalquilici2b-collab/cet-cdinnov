@@ -3,7 +3,6 @@ import {Buffer} from 'node:buffer';
 import type {Database,Environment,Reply,Statement} from './contracts';
 import {sessionIdentity} from './identity';
 import {boundedBody} from './portal';
-import {certificationTeam,inCertificationTeam} from './certification-access';
 import {applyReport,complete,fresh,isExpected,normal,ownerOf,parisDay,planCheck,recover,sameClient,sameDossier,sameProject,sameReport,sites,strip,typedIn,validateDossier,withoutOlder} from './certifications-domain';
 import type {Dossier,JemsReport,Site,StoredDossier} from './certifications-domain';
 import {foundIn,partnersOf} from './certifications-clients';
@@ -26,7 +25,7 @@ export function unseal<T>(value:string,owner:string,env:Environment):T|null{cons
 /** Un site JEMS a ses propres comptes. Une ligne recopiée d'un site à l'autre ne se déchiffre pas non plus. */
 const tables:Record<Site,string>={maritime:'cert_jems_accounts',euromed:'cert_jems_accounts_euromed'},siteNames=Object.keys(sites) as Site[];
 const holder=(site:Site,email:string)=>site==='maritime'?email:site+':'+email;
-/** Sans indication, Maritime : une page ouverte avant l'arrivée d'Euro-MED continue de fonctionner. */
+/** Sans indication, Marittimo : une page ouverte avant l'arrivée d'Euro-MED continue de fonctionner. */
 const siteFrom=(value:unknown):Site=>value===undefined||value===null?'maritime':typeof value==='string'&&Object.hasOwn(sites,value)?value as Site:fail(400,'Site JEMS inconnu.');
 const secret=(data:Record<string,unknown>):string=>typeof data.password==='string'&&data.password&&data.password.length<=500?data.password:fail(400,'Indiquez le mot de passe JEMS.');
 const address=(value:unknown):string=>{const v=typeof value==='string'?value.trim():'';return v&&v.length<=254?v:fail(400,'Indiquez l’adresse e-mail du compte JEMS.');};
@@ -55,7 +54,7 @@ async function clientsOnly(db:Database,reading:JemsReading,dossiers:StoredDossie
  const wanted=(r:JemsReport)=>!masked.has(ownerOf(r.ref))||linked.has(r.ref)||dossiers.some(d=>!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));
  return {reading:{...reading,reports:reading.reports.filter(wanted),partners:reading.partners.filter(p=>!masked.has(p.ref+'/'))},aside:states.filter(p=>p.etat==='masque'&&reading.partners.some(x=>x.ref+'/'===p.owner)).map(({owner,client})=>({owner,client}))};
 }
-/** Enregistre un relevé complet en une transaction. Un dossier modifié par le binôme depuis la lecture du suivi
+/** Enregistre un relevé complet en une transaction. Un dossier modifié par un collègue depuis la lecture du suivi
  * garde sa version et figure dans `busy` ; les autres sont à jour. Si une référence JEMS vient d'être prise, tout est
  * annulé puis recalculé une fois sur le suivi actuel. `since` : début de la lecture, inscrit comme date du relevé. */
 async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:Site|null){
@@ -82,16 +81,17 @@ export async function certificationsRoute(request:Request,env:Environment,reply:
 }
 async function route(request:Request,env:Environment,reply:Reply):Promise<Response>{
  const session=await sessionIdentity(request,env);if(!session)return reply(401,{error:'Connexion requise.'});
- if(!inCertificationTeam(session.email))return reply(403,{error:'Votre compte n’a pas accès à cette rubrique.'});
+ // Suivi commun : toute personne connectée à l'application le lit et le modifie.
  const db=env.BUDGETS_DB.withSession('first-primary'),path=new URL(request.url).pathname.slice('/api/v1/certifications'.length),method=request.method,now=new Date().toISOString(),me=session.email,started=Date.now(),today=parisDay(new Date());
 
  if(path===''&&method==='GET'){
-  const [dossiers,resets,...accounts]=await Promise.all([all(db),db.prepare('SELECT reset_id id,reset_at at,reset_by by,label,count(*) dossiers FROM cert_trash WHERE version>0 GROUP BY reset_id ORDER BY reset_at DESC LIMIT 5').all<{id:string;at:string;by:string;label:string;dossiers:number}>(),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]}`).all<Account>())]);
-  const names=new Map<string,string>([[me,session.name]]);
-  return reply(200,{dossiers,me,partenaires:await partnersOf(db,foundIn(dossiers,typedIn)),resets:resets.results,team:certificationTeam.map(email=>{
-   const jems=siteNames.map((site,i)=>{const a=accounts[i].results.find(x=>x.email===email);return {site,connected:!!a,lastCheckAt:a?.last_check_at||null};});
-   // connected et lastCheckAt : Maritime seul, pour les pages ouvertes avant l'arrivée d'Euro-MED.
-   return {email,name:names.get(email)||'',me:email===me,connected:jems[0].connected,lastCheckAt:jems[0].lastCheckAt,sites:jems};})});
+  const [dossiers,imports,resets,...accounts]=await Promise.all([all(db),db.prepare("SELECT d.id,(SELECT h.updated_by FROM cert_dossier_history h WHERE h.dossier_id=d.id AND h.version=1 AND h.action='insert' ORDER BY h.rowid DESC LIMIT 1) par FROM cert_dossiers d").all<{id:string;par:string|null}>(),db.prepare('SELECT reset_id id,reset_at at,reset_by by,label,count(*) dossiers FROM cert_trash WHERE version>0 GROUP BY reset_id ORDER BY reset_at DESC LIMIT 5').all<{id:string;at:string;by:string;label:string;dossiers:number}>(),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]} WHERE email=?`).bind(me).all<Account>())]);
+  const authors=new Map(imports.results.map(r=>[r.id,r.par||'']));
+  // Chacun ne voit que ses propres connexions JEMS, et le compte JEMS de ses seuls relevés.
+  const jems=siteNames.map((site,i)=>{const a=accounts[i].results[0];return {site,connected:!!a,lastCheckAt:a?.last_check_at||null};});
+  return reply(200,{dossiers:dossiers.map(d=>({...d,importePar:authors.get(d.id)||'',jemsCompte:d.jemsVuPar===me?d.jemsCompte:''})),me,partenaires:await partnersOf(db,foundIn(dossiers,typedIn)),resets:resets.results,
+   // connected et lastCheckAt : Marittimo seul, pour les pages ouvertes avant l'arrivée d'Euro-MED.
+   team:[{email:me,name:session.name,me:true,connected:jems[0].connected,lastCheckAt:jems[0].lastCheckAt,sites:jems}]});
  }
  if(path==='/import'&&method==='POST'){
   const data=await body(request,2000000),rows=data.dossiers;if(!Array.isArray(rows)||!rows.length||rows.length>500)return reply(400,{error:'Fichier d’import invalide.'});
@@ -157,14 +157,14 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  const one=path.match(/^\/dossiers\/([a-z0-9-]{1,80})$/);
  if(one&&(method==='PUT'||method==='DELETE')){
   const match=request.headers.get('if-match');if(!match||!/^\d+$/.test(match))return reply(428,{error:'Rechargez les données avant de les enregistrer.'});
-  const version=Number(match),conflict=()=>reply(409,{error:'Ce dossier vient d’être modifié par votre binôme. Rechargez-le avant d’enregistrer.',code:'conflict'});
+  const version=Number(match),conflict=()=>reply(409,{error:'Ce dossier vient d’être modifié par un collègue. Rechargez-le avant d’enregistrer.',code:'conflict'});
   if(method==='DELETE'){
-   // Un rapport attendu supprimé à la main ne revient pas au contrôle suivant.
-   const done=await write(db,[db.prepare("INSERT OR REPLACE INTO cert_dismissed SELECT json_extract(data_json,'$.jemsRef'),?,? FROM cert_dossiers WHERE id=? AND version=? AND json_extract(data_json,'$.jemsRef') GLOB '*/*/P*'").bind(now,me,one[1],version),...remove(db,one[1],version,me)]);
+   // Un rapport JEMS supprimé à la main ne revient pas seul au contrôle suivant.
+   const done=await write(db,[db.prepare("INSERT OR REPLACE INTO cert_dismissed SELECT json_extract(data_json,'$.jemsRef'),?,? FROM cert_dossiers WHERE id=? AND version=? AND json_extract(data_json,'$.jemsRef')<>''").bind(now,me,one[1],version),...remove(db,one[1],version,me)]);
    return done[2].results.length?reply(200,{ok:true}):conflict();
   }
   const d=validateDossier(await body(request));
-  try{const saved=await update(db,one[1],version,d,now,me).first<Row>();return saved?reply(200,{dossier:stored(saved)}):conflict();}
+  try{const saved=await update(db,one[1],version,d,now,me).first<Row>();return saved?reply(200,{dossier:{...stored(saved),...(saved.seen_by===me?{}:{jemsCompte:''})}}):conflict();}
   catch(error){if(taken(error))return reply(409,{error:'Ce rapport JEMS est déjà rattaché à un autre dossier.'});throw error;}
  }
  if(path==='/jems/account'){

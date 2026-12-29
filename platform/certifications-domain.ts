@@ -6,9 +6,9 @@ export type JemsStatus=keyof typeof jemsStatuses;
 export const statuses={a_creer:'Rapport pas encore créé',...jemsStatuses} as const;
 export type Status=keyof typeof statuses;
 /** Sites JEMS suivis : chaque programme a le sien, avec ses propres comptes et ses propres numéros. */
-export const sites={maritime:{name:'Maritime'},euromed:{name:'Euro-MED'}} as const;
+export const sites={maritime:{name:'Marittimo'},euromed:{name:'Euro-MED'}} as const;
 export type Site=keyof typeof sites;
-/** Les références Maritime gardent leur forme d'origine ; les autres commencent par le nom du site, car deux sites réutilisent les mêmes numéros. */
+/** Les références Marittimo gardent leur forme d'origine ; les autres commencent par le nom du site, car deux sites réutilisent les mêmes numéros. */
 export const refPrefix=(site:Site)=>site==='maritime'?'':site+'-';
 export const siteOf=(ref:string):Site|null=>!ref?null:ref.startsWith('euromed-')?'euromed':'maritime';
 export interface Exchange {date:string;/** « 14:32 », heure de Paris, quand le mail est connu. */heure?:string;qui:string;texte:string;lien?:string}
@@ -20,7 +20,8 @@ export interface Dossier {
  numero:string;finPeriode:string;dateLimite:string;
  jemsRef:string;jemsVuLe:string;jemsVuPar:string;jemsCompte:string;
 }
-export interface StoredDossier extends Dossier {id:string;version:number;updatedAt:string;updatedBy:string}
+/** importePar : qui a fait entrer ce dossier dans le suivi. */
+export interface StoredDossier extends Dossier {id:string;version:number;updatedAt:string;updatedBy:string;importePar?:string}
 /** Rapport partenaire lu sur JEMS, réduit aux seules informations utiles au suivi. */
 export interface JemsReport {ref:string;projet:string;client:string;numero:number;periode:number|null;statut:Status;envoyeLe:string;certifieLe:string;finPeriode?:string;dateLimite?:string;/** Période de la ligne du calendrier qui couvre ce rapport. */ligne?:number}
 
@@ -129,24 +130,30 @@ export function planCheck(reading:{reports:JemsReport[];partners:{ref:string;sur
  const take=(d:StoredDossier,report:JemsReport)=>{const next=applyReport(strip(d),report,now,by,account);handled.set(d.id,next);if(changed(d,next))plan.changes.push({id:d.id,version:d.version,d:next});else plan.seen.push({id:d.id,version:d.version});};
  for(const {report,dossier} of matchReports(reading.reports,dossiers)){if(dossier)take(dossier,report);else loose.push(report);}
  const refs=new Set(reading.reports.map(r=>r.ref)),expected=reading.reports.filter(r=>isExpected(r.ref));
+ const sure=new Set(reading.partners.filter(p=>p.sure).map(p=>p.ref+'/')),manual=dossiers.filter(d=>!d.jemsRef),waiting=new Map<string,StoredDossier[]>(),names=new Map<string,string>();
+ for(const d of dossiers)if(d.jemsRef){const owner=ownerOf(d.jemsRef);if(!names.has(owner))names.set(owner,d.client);if(isExpected(d.jemsRef))waiting.set(owner,[...waiting.get(owner)||[],d]);}
+ // Un nouveau rapport entre au suivi sans demander, sauf s'il a été supprimé à la main ou s'il peut être l'un des dossiers déjà là : saisi à la main,
+ // ou rapport attendu annoté, ou que ce compte ne peut pas vérifier faute de lire le calendrier. La personne choisit alors.
+ const free=(r:JemsReport)=>{const owner=ownerOf(r.ref);return !candidates(r,[...manual,...waiting.get(owner)||[]]).some(d=>!handled.has(d.id)&&(!d.jemsRef||typedIn(d)||!sure.has(owner)));},enter=(r:JemsReport,client:string)=>plan.inserts.push(applyReport(fresh(r,client),r,now,by,account));
  for(const r of loose){
-  if(!isExpected(r.ref)){plan.proposed.push(r);continue;}
+  if(!isExpected(r.ref)){if(!dismissed.has(r.ref)&&free(r))enter(r,names.get(ownerOf(r.ref))||r.client);else plan.proposed.push(r);continue;}
   const owner=ownerOf(r.ref);
   // Brouillon supprimé sur JEMS : son dossier redevient « à créer », avec ses notes, sur la période qui était la sienne.
   const ghost=dossiers.find(d=>{if(d.statut!=='brouillon'||!d.jemsRef.startsWith(owner)||isExpected(d.jemsRef)||refs.has(d.jemsRef)||handled.has(d.id))return false;
    const own=periodOf(d);return own===null?d.numero===String(r.numero):expected.find(x=>x.ref.startsWith(owner)&&x.periode!>=own)===r;});
   if(ghost){take(ghost,r);continue;}
   if(dismissed.has(r.ref))continue;
-  // Client déjà suivi sur ce projet : le rapport attendu entre au suivi sans demander. Sinon, il est proposé.
+  // Client déjà suivi sur ce projet, ou nouveau partenaire : le rapport attendu entre au suivi. Un doute le laisse proposé.
   const same=dossiers.filter(d=>{const next=handled.get(d.id);return (next||d).jemsRef.startsWith(owner)||(!next&&!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));});
-  if(same.length&&same.every(d=>d.jemsRef||handled.has(d.id)))plan.inserts.push(applyReport(fresh(r,(same.find(d=>d.jemsRef)||same[0]).client),r,now,by,account));
+  if(same.length?same.every(d=>d.jemsRef||handled.has(d.id)):free(r))enter(r,(same.find(d=>d.jemsRef)||same[0]||r).client);
   else plan.proposed.push(r);
  }
  // Un rapport attendu que JEMS n'attend plus est retiré s'il n'a reçu aucune saisie ; l'historique le conserve.
- const sure=reading.partners.filter(p=>p.sure).map(p=>p.ref+'/');
- for(const d of dossiers)if(d.statut==='a_creer'&&isExpected(d.jemsRef)&&!handled.has(d.id)&&sure.some(ref=>d.jemsRef.startsWith(ref))&&!d.note&&!d.prochaineAction&&!d.demandeLe&&!d.echeance&&!d.reponduLe&&!d.certificateur&&!d.pointsDemandes.length&&!d.historique.length)plan.removals.push({id:d.id,version:d.version});
+ for(const d of dossiers)if(d.statut==='a_creer'&&isExpected(d.jemsRef)&&!handled.has(d.id)&&sure.has(ownerOf(d.jemsRef))&&!d.note&&!d.prochaineAction&&!d.demandeLe&&!d.echeance&&!d.reponduLe&&!d.certificateur&&!d.pointsDemandes.length&&!d.historique.length)plan.removals.push({id:d.id,version:d.version});
  return plan;
 }
+/** Dossiers que ce rapport peut être : saisis à la main sur le même projet, ou en attente de ce partenaire. */
+export const candidates=(r:JemsReport,dossiers:StoredDossier[]):StoredDossier[]=>dossiers.filter(d=>(!d.jemsRef&&sameProject(d.projet,r.projet))||(isExpected(d.jemsRef)&&!isExpected(r.ref)&&ownerOf(d.jemsRef)===ownerOf(r.ref)));
 /** Nouveau dossier à partir d'un rapport JEMS. */
 export const fresh=(r:JemsReport,client:string):Dossier=>validateDossier({projet:r.projet,client,rapport:r.periode?'P'+r.periode:'R'+r.numero,statut:'envoye'});
 export const strip=({id:_id,version:_v,updatedAt:_a,updatedBy:_b,...d}:StoredDossier):Dossier=>d;
@@ -170,6 +177,22 @@ export function expectedReports(deadlines:Deadline[],reports:{numero:number;peri
  // Un brouillon sans période choisie occupe la première place libre.
  const free=deadlines.filter(d=>d.periode>last&&!d.closed).slice(reports.filter(r=>r.periode===null&&r.numero>Math.max(0,...reports.filter(x=>x.periode!==null).map(x=>x.numero))).length);
  const current=free.findIndex(d=>d.fin>=today);return (current<0?free:free.slice(0,current+1)).map((deadline,i)=>({numero:next+i,deadline}));
+}
+/** La CCI de Corse est devenue l'EPCIC : JEMS en fait deux partenaires du même projet. */
+const chamber=(client:string)=>{const name=normal(client).split(' ').filter(w=>!/^(?:pp\d+|de|la|du|corse|c)$/.test(w)).join('');return ['cci','ccic'].includes(name)?'cci':['epci','epcic'].includes(name)?'epcic':'';};
+const filed=(d:Dossier)=>d.statut!=='brouillon'&&d.statut!=='a_creer';
+/** Brouillons laissés de côté sur JEMS, où ils ne peuvent plus être supprimés : le même partenaire a déposé depuis un rapport pour cette période
+ * ou une suivante, ou l'EPCIC a pris la suite de la CCI. Un brouillon avec une demande du pôle en cours reste affiché. */
+export function abandoned(dossiers:StoredDossier[]):Set<string>{
+ const out=new Set<string>(),done=dossiers.filter(filed),last=(list:Dossier[])=>list.reduce((m,d)=>d.finPeriode>m?d.finPeriode:m,'');
+ for(const d of dossiers)if(d.statut==='brouillon'&&!openRequest(d)){
+  const mine=done.filter(o=>d.jemsRef&&o.jemsRef?ownerOf(o.jemsRef)===ownerOf(d.jemsRef):sameProject(o.projet,d.projet)&&sameClient(o.client,d.client));
+  // Déposé depuis : numéro suivant, et jamais pour une période plus ancienne. Un brouillon créé après coup pour une période oubliée reste donc affiché.
+  const passed=mine.some(o=>{const dated=!!o.finPeriode&&!!d.finPeriode;return o.numero&&d.numero?Number(o.numero)>Number(d.numero)&&!(dated&&o.finPeriode<d.finPeriode):dated&&o.finPeriode>d.finPeriode;});
+  const heir=chamber(d.client)==='cci'?last(done.filter(o=>sameProject(o.projet,d.projet)&&chamber(o.client)==='epcic')):'';
+  if(passed||(heir&&heir>last(mine)&&heir>=d.finPeriode))out.add(d.id);
+ }
+ return out;
 }
 /** Demande de compléments du pôle encore sans réponse. */
 export const openRequest=(d:Dossier):boolean=>d.statut!=='certifie'&&(d.reponduLe?d.demandeLe>d.reponduLe:!!(d.demandeLe||d.echeance));

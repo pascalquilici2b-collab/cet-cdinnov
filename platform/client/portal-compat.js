@@ -145,9 +145,8 @@ function isAdmin(email){
 function accountModules(email=AUTH_USER){return CDIPlatform.accountAccess(state.auth?.accounts?.[email]?.access,isAdmin(email));}
 function canAccess(view){
  if(!AUTH_USER)return false;
- if(view==='profil')return true;
+ if(view==='profil'||view==='certifications')return true;
  if(view==='parametres'||view==='cet')return isAdmin(AUTH_USER);
- if(view==='certifications')return CDIPlatform.inCertificationTeam(AUTH_USER);
  const key=({marches:'facturier',rh:'facturier',missions:'facturier',conges:'agenda'})[view]||view;
  return accountModules()[key]===true;
 }

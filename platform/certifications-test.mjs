@@ -5,7 +5,7 @@ import {migrateCertifications as migrateTracking} from './certifications-schema.
 import {migrateBilling} from './billing-schema.mjs';
 import {seedBusinessDocument} from './business-migration.mjs';
 import {classify,sameBody} from './certifications-clients.ts';
-import {applyReport,expectedReports,fresh,sameReport,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
+import {abandoned,applyReport,expectedReports,fresh,sameReport,openRequest,toWrite,upcoming,urgency,matchReport,matchReports,reportKey,sameClient,sameProject,validateDossier} from './certifications-domain.ts';
 
 delete process.env.MARCHES_TEST_WORKER;process.env.MARCHES_TEST_COMPATIBILITY_DATE='2026-06-09';
 // La rubrique lit aussi la base clients et les affaires, installées avant elle.
@@ -58,6 +58,24 @@ await check('Rapports attendus d’après le calendrier du projet',()=>{
  assert.deepEqual(['2027-01-31','2027-02-01','2027-03-05','2027-04-05','2027-05-01'].map(t=>urgency(d,t)),[null,'calm','warn','critical','critical']);assert.throws(()=>validateDossier({...base,numero:'x'}));
 });
 
+await check('Brouillons dépassés : écartés seulement quand un rapport plus récent est déposé',()=>{
+ const d=(id,projet,client,partenaire,statut,numero,finPeriode='',more={})=>({...validateDossier({projet,client,statut,numero,finPeriode,rapport:'R'+numero,...more}),jemsRef:partenaire&&`9/${partenaire}/${id}`,id:String(id),version:1,updatedAt:'',updatedBy:''}),see=list=>[...abandoned(list)].sort();
+ // Même partenaire : période suivante, même période au numéro suivant, période inconnue.
+ assert.deepEqual(see([d(1,'A','X',1,'brouillon','1','2026-01-31'),d(2,'A','X',1,'envoye','2','2026-07-31')]),['1']);
+ assert.deepEqual(see([d(1,'A','X',1,'brouillon','3','2026-02-28'),d(2,'A','X',1,'certifie','4','2026-02-28')]),['1']);
+ assert.deepEqual(see([d(1,'A','X',1,'brouillon','2'),d(2,'A','X',1,'rouvert','3','2026-07-31')]),['1']);
+ // La période en cours reste, même numérotée avant ; un rapport d'un autre partenaire, un brouillon ou un rapport à créer n'écartent rien.
+ assert.deepEqual(see([d(1,'A','X',1,'certifie','2','2026-01-31'),d(2,'A','X',1,'brouillon','3'),d(3,'A','X',1,'brouillon','1','2026-07-31'),d(4,'A','Y',2,'certifie','9','2027-01-31'),d(5,'A','X',1,'a_creer','4','2027-01-31'),d(6,'A','X',1,'brouillon','4','2026-07-31')]),[]);
+ assert.deepEqual(see([d(1,'A','X',1,'brouillon','1','2026-01-31',{demandeLe:'2026-08-01'}),d(2,'A','X',1,'envoye','2','2026-07-31')]),[],'demande du pôle en cours');
+ assert.deepEqual(see([d(1,'A','X',1,'envoye','4','2026-07-31'),d(2,'A','X',1,'brouillon','5','2026-01-31')]),[],'période oubliée, rattrapée après coup');
+ // L'EPCIC a pris la suite de la CCI dans ce projet, et dans ce projet seulement.
+ const heir=[d(1,'A','CCI de Corse',1,'certifie','4','2026-02-28'),d(2,'A','CCI de Corse',1,'brouillon','5'),d(3,'A','PP6 EPCIC',2,'envoye','1','2026-08-31')];
+ assert.deepEqual(see(heir),['2']);assert.deepEqual(see(heir.slice(0,2)),[]);assert.deepEqual(see([...heir.slice(0,2),{...heir[2],projet:'B'}]),[]);assert.deepEqual(see([heir[1],heir[2]]),['2'],'rien de déposé par la CCI');
+ assert.deepEqual(see([{...heir[0],finPeriode:'2026-08-31'},heir[1],heir[2]]),[],'la CCI a déposé la même période');assert.deepEqual(see([heir[0],{...heir[1],finPeriode:'2027-02-28'},heir[2]]),[],'période que l’EPCIC n’a pas encore déposée');assert.deepEqual(see([heir[0],{...heir[1],client:'CCI du Var'},heir[2]]),[]);
+ // Dossiers saisis à la main, sans référence JEMS.
+ assert.deepEqual(see([d(1,'A','X',0,'brouillon','1','2026-01-31'),d(2,'a','x',0,'envoye','2','2026-07-31')]),['1']);
+});
+
 const pm='vincenti.paulmichel@cdinnov.com';
 // Faux JEMS : aucune requête ne sort de la machine.
 const remote={calls:[],password:'secret-fictif',session:1,status:'Submitted',down:false};
@@ -80,10 +98,9 @@ try{
  await ctx.setPortal(JSON.stringify({auth:{accounts,allowed:Object.keys(accounts)}}));
  const [a,b,c,admin]=await Promise.all([users[0],pm,users[1],'boulanger.albert@cdinnov.com'].map(e=>ctx.login(e)));
  const call=(who,path='',method='GET',body,version)=>ctx.worker.dispatchFetch('https://test/api/v1/certifications'+path,{method,headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1',...(who?{Cookie:who.cookie}:{}),...(body?{'Content-Type':'application/json'}:{}),...(version?{'If-Match':String(version)}:{})},body:body&&JSON.stringify(body)});
- await check('Accès réservé au binôme, administrateurs compris',async()=>{
-  assert.equal((await call(null)).status,401);
-  for(const who of [c,admin])for(const [p,m,x] of [['','GET'],['/dossiers','POST',base],['/import','POST',{dossiers:[base]}],['/jems/account','PUT',{username:'x',password:'y'}],['/jems/check','POST',{projet:'Alpha'}],['/jems/session','POST',{username:'x',password:'y'}],['/jems/projects','POST',{}]])assert.equal((await call(who,p,m,x)).status,403,p);
-  for(const who of [a,b])assert.equal((await call(who)).status,200);
+ await check('Suivi ouvert à toute personne connectée, et à elle seule',async()=>{
+  for(const [p,m,x] of [['','GET'],['/dossiers','POST',base],['/import','POST',{dossiers:[base]}],['/jems/account','PUT',{username:'x',password:'y'}],['/jems/check','POST',{projet:'Alpha'}],['/jems/session','POST',{username:'x',password:'y'}],['/jems/projects','POST',{}],['/reset','POST',{dossiers:0}]])assert.equal((await call(null,p,m,x)).status,401,p);
+  for(const who of [a,b,c,admin]){const r=await call(who);assert.equal(r.status,200);assert.deepEqual((await r.json()).team.map(t=>[t.email,t.me]),[[who.email||(await (await call(who)).json()).me,true]],'chacun ne voit que lui');}
  });
  let d;
  await check('Dossiers partagés et modifications simultanées',async()=>{
@@ -108,10 +125,10 @@ try{
   assert.equal((await account(a,remote.password)).status,200);
   const row=await ctx.db.prepare('SELECT * FROM cert_jems_accounts').first(),raw=JSON.stringify(row);assert.ok(!raw.includes('secret-fictif')&&!raw.includes('jems.invalid')&&!raw.includes('JSESSIONID'));
   const seen=await(await call(b)).text();assert.ok(!seen.includes('sealed')&&!seen.includes('jems.invalid')&&!seen.includes(row.sealed));
-  assert.equal((await check1(b)).status,409,'le binôme ne peut pas utiliser ce compte');
+  assert.equal((await check1(b)).status,409,'un collègue ne peut pas utiliser ce compte');
   // Une ligne recopiée sur l'autre compte ne se déchiffre pas.
   await ctx.db.prepare('INSERT INTO cert_jems_accounts VALUES(?,?,?,?,?,NULL)').bind(pm,row.sealed,row.session_sealed,row.session_expires,row.connected_at).run();assert.equal((await check1(b)).status,409);
-  await call(b,'/jems/account','DELETE');assert.equal((await(await call(a)).json()).team.filter(t=>t.connected).length,1);
+  await call(b,'/jems/account','DELETE');assert.equal((await(await call(a)).json()).team[0].connected,true);const other=(await(await call(b)).json()).team;assert.deepEqual([other.length,other[0].email,other[0].connected],[1,pm,false],'la connexion d’un collègue n’est pas visible');
  });
  await check('Le contrôle met à jour le bon dossier et laisse le doute à la personne',async()=>{
   const r=await(await check1(a)).json();assert.equal(r.found,true);assert.equal(r.updated,1);assert.deepEqual(r.partners.map(p=>[p.client,p.reports]),[['Client Demo',2]]);assert.equal(r.calendar,false);assert.deepEqual(r.unlinked.map(u=>u.numero),[9]);
@@ -139,7 +156,7 @@ try{
   remote.second=true;const c=await(await check1(b,'Alpha',r.token)).json();assert.equal(c.account,'autre@jems.invalid');assert.deepEqual(c.partners.map(p=>p.client),['Client Demo','Autre']);assert.deepEqual(c.unlinked.map(u=>[u.client,u.statut]),[['Autre','rouvert']]);
   assert.equal((await call(b,'/jems/link','POST',{report:c.unlinked[0],account:c.account})).status,201);
   const taken=(await(await call(a)).json()).dossiers.find(d=>d.client==='Autre');assert.equal((await call(b,'/jems/link','POST',{report:{...c.unlinked[0],ref:'autre-ref'},dossierId:taken.id,account:c.account})).status,409,'un dossier déjà rattaché n’est pas écrasé');
-  assert.ok((await(await call(a)).json()).dossiers.some(d=>d.client==='Autre'&&d.jemsCompte==='autre@jems.invalid'));
+  for(const [who,seen] of [[b,'autre@jems.invalid'],[a,'']]){const d=(await(await call(who)).json()).dossiers.find(d=>d.client==='Autre');assert.deepEqual([d.jemsCompte,d.jemsVuPar,d.importePar],[seen,pm,pm],'compte JEMS visible de son seul titulaire');}
  });
  await check('Rapport à créer ajouté seul, puis repris quand il est créé sur JEMS',async()=>{
   remote.plan=true;assert.equal((await account(a,remote.password)).status,200);
@@ -252,23 +269,30 @@ try{
   await reset();calendar();await call(a,'/dossiers','POST',D);J.reports[20]=[rep(30,1,'Certified',3)];await run();const [p4]=(await list()).filter(d=>d.jemsRef==='10/20/P4');
   assert.equal((await call(b,'/dossiers/'+p4.id,'DELETE',undefined,p4.version+1)).status,409);assert.deepEqual(await rows('SELECT * FROM cert_dismissed'),[]);assert.equal((await call(b,'/dossiers/'+p4.id,'DELETE',undefined,p4.version)).status,200);
   assert.deepEqual(await rows("SELECT updated_by FROM cert_dossier_history WHERE action='delete'"),[{updated_by:pm}]);const r=await run();assert.equal(r.created,0);assert.ok(!r.unlinked.some(u=>u.ref==='10/20/P4'));assert.ok(!(await list()).some(d=>d.jemsRef==='10/20/P4'));
-  J.reports[20].push(rep(33,2,'Draft',4));assert.ok((await run()).unlinked.some(u=>u.ref==='10/20/33'),'le vrai rapport est bien proposé');
+  J.reports[20].push(rep(33,2,'Draft',4));assert.equal((await run()).created,1);const real=(await list()).find(d=>d.jemsRef==='10/20/33');assert.ok(real,'le vrai rapport entre au suivi');
+  // Un vrai rapport supprimé à la main ne revient pas seul : il est proposé.
+  assert.equal((await call(b,'/dossiers/'+real.id,'DELETE',undefined,real.version)).status,200);const later=await run();assert.deepEqual([later.created,later.unlinked.map(u=>u.ref)],[0,['10/20/33']]);assert.equal((await call(a,'/jems/link','POST',{report:later.unlinked[0]})).status,201);
+ });
+ await check('Compte sans accès au calendrier : le rapport attendu n’est pas doublé',async()=>{
+  // La ligne P4 du calendrier couvre P3 et P4 ; un compte qui ne la lit pas ne peut pas savoir que ce rapport en prend la suite.
+  await reset();calendar();await run();const waiting=(await list()).filter(d=>d.jemsRef.startsWith('10/20/P'));assert.ok(waiting.length);
+  J.plan=undefined;J.reports[20]=[rep(33,1,'Submitted',2)];const r=await run();assert.deepEqual([r.created,r.unlinked.map(u=>u.ref)],[0,['10/20/33']]);assert.equal((await list()).length,waiting.length);
  });
  await check('Contrôles simultanés sans doublon',async()=>{
   await reset();calendar();await call(a,'/dossiers','POST',D);J.reports[20]=[rep(30,1,'Certified',3)];const both=await Promise.all([run(a),run(b)]);assert.deepEqual(both.map(r=>r.status),[200,200]);assert.deepEqual((await list()).map(d=>d.jemsRef).sort(),['10/20/30','10/20/P4','10/20/P5']);
  });
  await check('Partenaires non clients : ni ajoutés, ni proposés, et réversibles',async()=>{
   await reset();const code=(id,client,label)=>({id,code1:26,code2:Number(id.slice(1)),label,client,montantHT:1}),names=async()=>{const x=await(await call(a)).json();return [x.dossiers.map(d=>d.client).sort(),Object.fromEntries(x.partenaires.map(p=>[p.client,p.etat]))];};
-  J.partners=[{id:20,abbreviation:'Client Demo'},{id:21,abbreviation:'PARCO ALTO'},{id:22,abbreviation:'CD Nord'},{id:23,abbreviation:'PARCO BASSO'}];for(const id of [20,21,22,23])J.reports[id]=[rep(id*10,1,'Submitted',3)];
-  // Base clients vide : rien ne permet de trancher, tout est proposé comme avant.
-  assert.equal((await run()).unlinked.length,4);await call(a,'/dossiers','POST',{...D,client:'PARCO ALTO',jemsRef:'10/21/210'});assert.deepEqual((await(await call(a)).json()).partenaires,[]);
+  const four=()=>{J.partners=[{id:20,abbreviation:'Client Demo'},{id:21,abbreviation:'PARCO ALTO'},{id:22,abbreviation:'CD Nord'},{id:23,abbreviation:'PARCO BASSO'}];for(const id of [20,21,22,23])J.reports[id]=[rep(id*10,1,'Submitted',3)];};four();
+  // Base clients vide : rien ne permet de trancher, tout est importé.
+  let r=await run();assert.deepEqual([r.created,r.unlinked.length],[4,0]);await reset();four();await call(a,'/dossiers','POST',{...D,client:'PARCO ALTO',jemsRef:'10/21/210'});assert.deepEqual((await(await call(a)).json()).partenaires,[]);
   await seedBusinessDocument(two.db,'budgets',{clients:[{id:'c1',name:'Client Demo'},{id:'c2',name:'Conseil Départemental du Nord'}]},1);await two.setPortal(JSON.stringify({auth:{accounts,allowed:Object.keys(accounts)},codesAffaires:[code('c1','Client Demo','AMO ALPHA')]}));
   assert.deepEqual(await names(),[['PARCO ALTO'],{'PARCO ALTO':'masque'}],'gardé en base, masqué à l’écran');J.reports[21]=[rep(210,1,'Certified',3)];
-  let r=await run();assert.deepEqual(r.unlinked.map(x=>x.client),['Client Demo','CD Nord']);assert.deepEqual(r.aside.map(p=>p.client).sort(),['PARCO ALTO','PARCO BASSO']);assert.equal((await list())[0].statut,'certifie','un dossier masqué reste à jour');
-  await call(a,'/jems/link','POST',{report:r.unlinked[0],dossierId:'',account:''});await call(a,'/jems/link','POST',{report:r.unlinked[1],dossierId:'',account:''});assert.deepEqual((await names())[1],{'PARCO ALTO':'masque','Client Demo':'suivi','CD Nord':'verifier'});
+  r=await run();assert.deepEqual([r.created,r.unlinked],[2,[]]);assert.deepEqual((await list()).map(d=>d.client).sort(),['CD Nord','Client Demo','PARCO ALTO']);assert.deepEqual(r.aside.map(p=>p.client).sort(),['PARCO ALTO','PARCO BASSO']);assert.equal((await list()).find(d=>d.client==='PARCO ALTO').statut,'certifie','un dossier masqué reste à jour');
+  assert.deepEqual((await names())[1],{'PARCO ALTO':'masque','Client Demo':'suivi','CD Nord':'verifier'});
   const choose=(choix,who=a)=>call(who,'/partners','POST',{choix});for(const bad of [[],null,[{owner:'10/21',suivi:true}],[{owner:'10/21/',suivi:1}],[{owner:"x'/1/",suivi:true}]])assert.equal((await choose(bad)).status,400);
   const lines=await history();assert.equal((await choose([{owner:'10/22/',suivi:false},{owner:'10/23/',suivi:true}],b)).status,200);assert.equal(await history(),lines,'aucun dossier modifié');assert.equal((await names())[1]['CD Nord'],'masque','choix commun à l’équipe');
-  r=await run();assert.deepEqual(r.unlinked.map(x=>x.client),['PARCO BASSO']);assert.deepEqual(r.aside.map(p=>p.client).sort(),['CD Nord','PARCO ALTO']);
+  r=await run();assert.equal(r.created,1);assert.ok((await list()).some(d=>d.client==='PARCO BASSO'));assert.deepEqual(r.aside.map(p=>p.client).sort(),['CD Nord','PARCO ALTO']);
   // Un rapport attendu d'un partenaire masqué n'entre pas au suivi ; une fois suivi de nouveau, il y entre.
   calendar();r=await run();assert.ok(!(await list()).some(d=>d.jemsRef.startsWith('10/22/P')));await choose([{owner:'10/22/',suivi:true}]);await run();assert.ok((await list()).some(d=>d.jemsRef.startsWith('10/22/P')));
   // Annoté par l'équipe : on demande, on ne masque pas.
@@ -305,18 +329,18 @@ try{
  await check('Deux sites JEMS : chaque compte est connecté, refusé et retiré séparément',async()=>{
   assert.equal((await connect('ailleurs','x')).status,400);assert.equal((await connect('maritime')).status,200);assert.deepEqual((await mine()).sites,[{site:'maritime',connected:true,lastCheckAt:null},{site:'euromed',connected:false,lastCheckAt:null}]);
   let r=await checkOn('euromed');assert.equal(r.status,409);assert.match((await r.json()).error,/Euro-MED/);
-  S.logins=[];assert.equal((await connect('euromed',S.password.maritime)).status,422);assert.deepEqual(S.logins,['euromed'],'un seul essai, sur le bon site');assert.ok((await mine()).sites[0].connected,'Maritime reste connecté');
+  S.logins=[];assert.equal((await connect('euromed',S.password.maritime)).status,422);assert.deepEqual(S.logins,['euromed'],'un seul essai, sur le bon site');assert.ok((await mine()).sites[0].connected,'Marittimo reste connecté');
   assert.equal((await connect('euromed')).status,200);assert.ok((await mine()).sites.every(s=>s.connected));
-  // Une connexion Maritime recopiée dans la table Euro-MED ne se déchiffre pas.
+  // Une connexion Marittimo recopiée dans la table Euro-MED ne se déchiffre pas.
   await three.db.prepare('INSERT INTO cert_jems_accounts_euromed SELECT ?,sealed,session_sealed,session_expires,connected_at,last_check_at FROM cert_jems_accounts WHERE email=?').bind(pm,users[0]).run();assert.equal((await checkOn('euromed',{},b)).status,409);await call(b,'/jems/account?site=euromed','DELETE');
  });
  await check('Deux sites JEMS : projets et rapports de mêmes numéros jamais confondus',async()=>{
   const projects=async site=>(await(await call(a,'/jems/projects','POST',{site})).json()).projects.map(p=>p.projet);assert.deepEqual(await projects('maritime'),['ALPHA','SEUL MARITIME']);assert.deepEqual(await projects('euromed'),['ALPHA','SEUL EUROMED']);
   const m=await(await checkOn('maritime')).json(),e=await(await checkOn('euromed')).json();assert.deepEqual([m.site,e.site],['maritime','euromed']);
-  assert.deepEqual([m,e].map(r=>r.unlinked.map(u=>u.ref)),[['10/20/31','10/20/P4'],['euromed-10/20/31','euromed-10/20/P4']]);
-  for(const r of [m,e])assert.equal((await call(a,'/jems/link','POST',{report:r.unlinked[0]})).status,201);
+  // Tout entre au suivi sans rien demander, chaque rapport au nom de qui l'a importé.
+  assert.deepEqual([m,e].map(r=>[r.created,r.unlinked.length]),[[2,0],[2,0]]);assert.ok((await list()).every(d=>d.importePar===users[0]));
   // Le rapport attendu entre au suivi du bon site, et un nouveau contrôle ne change que le sien.
-  assert.equal((await(await checkOn('euromed')).json()).created,1);assert.deepEqual((await list()).map(d=>[d.jemsRef,d.statut]).sort(),[['10/20/31','envoye'],['euromed-10/20/31','certifie'],['euromed-10/20/P4','a_creer']]);
+  assert.equal((await(await checkOn('euromed')).json()).created,0);assert.deepEqual((await list()).map(d=>[d.jemsRef,d.statut]).sort(),[['10/20/31','envoye'],['10/20/P4','a_creer'],['euromed-10/20/31','certifie'],['euromed-10/20/P4','a_creer']]);
   S.status.euromed='ReOpenCertified';assert.equal((await(await checkOn('euromed')).json()).updated,1);assert.equal((await list()).find(d=>d.jemsRef==='10/20/31').statut,'envoye');
   const {sites}=await mine();assert.ok(sites[1].lastCheckAt>=sites[0].lastCheckAt);
   const expected=(await list()).find(d=>d.jemsRef==='euromed-10/20/P4');assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/dossiers/'+expected.id,{method:'DELETE',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1',Cookie:a.cookie,'If-Match':String(expected.version)}})).status,200);assert.equal((await(await checkOn('euromed')).json()).created,0,'supprimé à la main, pas recréé');
@@ -362,7 +386,7 @@ try{
  await check('Réinitialiser tout, relire JEMS, puis restaurer : aucun doublon, aucune saisie perdue',async()=>{
   const before=await list(),linked=before.find(d=>d.jemsRef==='10/20/31');assert.ok(linked.note);
   const done=await(await call(b,'/reset','POST',{dossiers:before.length})).json();assert.equal(done.removed,before.length);assert.deepEqual(await list(),[]);assert.equal((await call(a,'/reset','POST',{dossiers:0})).status,404);
-  const found=(await(await checkOn('maritime')).json()).unlinked;for(const report of found)await call(a,'/jems/link','POST',{report});
+  assert.ok((await(await checkOn('maritime')).json()).created);
   const again=(await list()).find(d=>d.jemsRef==='10/20/31');assert.equal(again.note,'');const {id:_i,version,updatedAt:_a,updatedBy:_b,...body}=again;
   assert.equal((await three.worker.dispatchFetch('https://test/api/v1/certifications/dossiers/'+again.id,{method:'PUT',headers:{Origin:'https://app.cdinnov.eu','X-CDInnov-Request':'1','Content-Type':'application/json','If-Match':String(version),Cookie:a.cookie},body:JSON.stringify({...body,note:'note récente'})})).status,200);
   const back=await(await call(a,'/reset/undo','POST',{id:done.id})).json();assert.ok(back.completed>=1);
