@@ -51,8 +51,8 @@ const taken=(error:unknown)=>/UNIQUE/.test(String(error));
 const label=(d:Dossier)=>[d.projet,d.client,d.rapport].filter(Boolean).join(', ');
 
 /** Chef de file, le compte lit aussi les rapports de partenaires qui ne sont pas clients : ils ne sont ni ajoutés ni proposés. Ceux déjà suivis restent à jour. */
-async function clientsOnly(db:Database,reading:JemsReading,dossiers:StoredDossier[]){
- const states=await partnersOf(db,[...foundIn(dossiers.filter(d=>sameProject(d.projet,reading.projet)),typedIn),...reading.partners.map(p=>({ref:p.ref+'/',projet:reading.projet,client:p.client}))]),masked=new Set(states.filter(p=>p.etat==='masque').map(p=>p.owner)),linked=new Set(dossiers.map(d=>d.jemsRef));
+async function clientsOnly(db:Database,me:string,reading:JemsReading,dossiers:StoredDossier[]){
+ const states=await partnersOf(db,me,[...foundIn(dossiers.filter(d=>sameProject(d.projet,reading.projet)),typedIn),...reading.partners.map(p=>({ref:p.ref+'/',projet:reading.projet,client:p.client}))]),masked=new Set(states.filter(p=>p.etat==='masque').map(p=>p.owner)),linked=new Set(dossiers.map(d=>d.jemsRef));
  const wanted=(r:JemsReport)=>!masked.has(ownerOf(r.ref))||linked.has(r.ref)||dossiers.some(d=>!d.jemsRef&&sameProject(d.projet,r.projet)&&sameClient(d.client,r.client));
  return {reading:{...reading,reports:reading.reports.filter(wanted),partners:reading.partners.filter(p=>!masked.has(p.ref+'/'))},aside:states.filter(p=>p.etat==='masque'&&reading.partners.some(x=>x.ref+'/'===p.owner)).map(({owner,client})=>({owner,client}))};
 }
@@ -62,7 +62,7 @@ async function clientsOnly(db:Database,reading:JemsReading,dossiers:StoredDossie
 async function applyCheck(db:Database,read:JemsReading,since:string,now:string,me:string,account:string,main:Site|null){
  for(let retry=false;;retry=true){
   const [rows,hidden]=await write(db,[db.prepare('SELECT * FROM cert_dossiers WHERE updated_by=?').bind(me),db.prepare('SELECT jems_ref FROM cert_hidden WHERE dismissed_by=?').bind(me)]);
-  const dossiers=(rows.results as unknown as Row[]).map(stored),{reading:whole,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),{reading,aside}=await clientsOnly(db,whole,dossiers),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
+  const dossiers=(rows.results as unknown as Row[]).map(stored),{reading:whole,kept:newer}=withoutOlder(read,dossiers,since,new Date().toISOString()),{reading,aside}=await clientsOnly(db,me,whole,dossiers),plan=planCheck(reading,dossiers,new Set(hidden.results.map(r=>String(r.jems_ref))),since,me,account),statements:Statement[]=[];
   for(const r of plan.removals)statements.push(remove(db,r.id,r.version,me));
   const first=statements.length;for(const c of plan.changes)statements.push(updateSeen(db,c.id,c.version,c.d,now,me));
   const added=statements.length;for(const d of plan.inserts)statements.push(insert(db,randomUUID(),d,now,me));
@@ -89,7 +89,7 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
  if(path===''&&method==='GET'){
   const [dossiers,resets,...accounts]=await Promise.all([all(db,me),db.prepare('SELECT reset_id id,reset_at at,reset_by by,label,count(*) dossiers FROM cert_trash WHERE version>0 AND reset_by=? GROUP BY reset_id ORDER BY reset_at DESC LIMIT 5').bind(me).all<{id:string;at:string;by:string;label:string;dossiers:number}>(),...siteNames.map(site=>db.prepare(`SELECT email,last_check_at FROM ${tables[site]} WHERE email=?`).bind(me).all<Account>())]);
   const jems=siteNames.map((site,i)=>{const a=accounts[i].results[0];return {site,connected:!!a,lastCheckAt:a?.last_check_at||null};});
-  return reply(200,{dossiers,me,partenaires:await partnersOf(db,foundIn(dossiers,typedIn)),resets:resets.results,
+  return reply(200,{dossiers,me,partenaires:await partnersOf(db,me,foundIn(dossiers,typedIn)),resets:resets.results,
    // connected et lastCheckAt : Marittimo seul, pour les pages ouvertes avant l'arrivée d'Euro-MED.
    team:[{email:me,name:session.name,me:true,connected:jems[0].connected,lastCheckAt:jems[0].lastCheckAt,sites:jems}]});
  }
@@ -113,10 +113,10 @@ async function route(request:Request,env:Environment,reply:Reply):Promise<Respon
   let added=0;entries.forEach(([id,d],i)=>{if(results[i+1].results.length)added++;else skipped.push({dossier:label(d),raison:before.has(id)?'déjà dans le suivi':'son rapport JEMS est déjà rattaché à un autre dossier'});});
   return reply(200,{added,completed:completed.length,skipped:skipped.length,refused:skipped,check});
  }
- // Suivre ou masquer un partenaire : un choix de l'équipe, qui l'emporte sur la base clients. Aucun dossier n'est modifié.
+ // Suivre ou masquer un partenaire : un choix propre à chacun, qui l'emporte sur la base clients. Aucun dossier n'est modifié.
  if(path==='/partners'&&method==='POST'){
   const {choix}=await body(request,20000);if(!Array.isArray(choix)||!choix.length||choix.length>200||choix.some(c=>typeof c?.owner!=='string'||!/^(?:euromed-)?\d{1,12}\/\d{1,12}\/$/.test(c.owner)||typeof c.suivi!=='boolean'))return reply(400,{error:'Partenaire invalide.'});
-  await write(db,(choix as {owner:string;suivi:boolean}[]).map(c=>db.prepare('INSERT OR REPLACE INTO cert_partners VALUES(?,?,?,?)').bind(c.owner,c.suivi?1:0,now,me)));return reply(200,{ok:true});
+  await write(db,(choix as {owner:string;suivi:boolean}[]).map(c=>db.prepare('INSERT OR REPLACE INTO cert_partner_choices(person,owner,followed,decided_at) VALUES(?,?,?,?)').bind(me,c.owner,c.suivi?1:0,now)));return reply(200,{ok:true});
  }
  // Réinitialisation : tout son suivi, ou un projet. Les lignes passent à la corbeille dans la même transaction que leur retrait ; les comptes JEMS restent connectés.
  if(path==='/reset'&&method==='POST'){

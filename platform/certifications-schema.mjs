@@ -11,8 +11,11 @@ export const certificationsSchema=[
  `CREATE UNIQUE INDEX IF NOT EXISTS cert_dossier_person_jems ON cert_dossiers(updated_by,json_extract(data_json,'$.jemsRef')) WHERE json_extract(data_json,'$.jemsRef')<>''`,
  // Rapports supprimés à la main : un contrôle ne les remet pas dans le suivi de cette personne.
  `CREATE TABLE IF NOT EXISTS cert_hidden(jems_ref TEXT NOT NULL,dismissed_at TEXT NOT NULL,dismissed_by TEXT NOT NULL,PRIMARY KEY(jems_ref,dismissed_by))`,
- // Partenaires JEMS que l'équipe a choisi de suivre (1) ou de masquer (0). Sans ligne, la base clients et les affaires décident.
+ // Ancien choix commun à l'équipe, qui n'est plus lu : chacun retrouve les siens dans cert_partner_choices.
  `CREATE TABLE IF NOT EXISTS cert_partners(owner TEXT PRIMARY KEY,followed INTEGER NOT NULL CHECK(followed IN (0,1)),decided_at TEXT NOT NULL,decided_by TEXT NOT NULL)`,
+ // Partenaires JEMS que chaque personne a choisi de suivre (1) ou de masquer (0). Sans ligne, la base clients et les affaires décident.
+ `CREATE TABLE IF NOT EXISTS cert_partner_choices(person TEXT NOT NULL,owner TEXT NOT NULL,followed INTEGER NOT NULL CHECK(followed IN (0,1)),decided_at TEXT NOT NULL,PRIMARY KEY(person,owner))`,
+ `INSERT OR IGNORE INTO cert_partner_choices(person,owner,followed,decided_at) SELECT decided_by,owner,followed,decided_at FROM cert_partners`,
  // Corbeille des réinitialisations : lignes retirées, recopiées telles quelles. version 0 : référence de cert_hidden.
  `CREATE TABLE IF NOT EXISTS cert_trash(reset_id TEXT NOT NULL,reset_at TEXT NOT NULL,reset_by TEXT NOT NULL,label TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,data_json TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,seen_at TEXT NOT NULL,seen_by TEXT NOT NULL,seen_account TEXT NOT NULL,PRIMARY KEY(reset_id,id))`,
  // Une ligne par personne. Identifiant, mot de passe et session JEMS sont chiffrés ensemble.

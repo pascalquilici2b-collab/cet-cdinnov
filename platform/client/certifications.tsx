@@ -269,7 +269,7 @@ function PartnersDialog({data,close,choose}:{data:Data;close:()=>void;choose:(ow
  const rows=(list:Partner[],actions:(p:Partner)=>React.ReactNode)=>[...new Set(list.map(p=>p.projet))].sort((a,b)=>a.localeCompare(b)).map(projet=><section key={projet} className="cert-partners"><h4>{projet}</h4><ul className="cert-plain">{list.filter(p=>p.projet===projet).sort((a,b)=>a.client.localeCompare(b.client)).map(p=><li key={p.owner}><span><Client name={p.client}/> <small className="muted">{plural(data.dossiers.filter(d=>d.jemsRef.startsWith(p.owner)).length,'rapport')}</small></span><span>{actions(p)}</span></li>)}</ul></section>);
  const ask=all.filter(p=>p.etat==='verifier'),masked=all.filter(p=>p.etat==='masque'),kept=all.filter(p=>p.etat==='suivi');
  return <Dialog title="Partenaires suivis" busy={!!busy} onClose={close}><div className="cert-body" ref={body} tabIndex={-1}>
-  <p className="muted">Chef de file, vous voyez sur JEMS les rapports de tous les partenaires. Seuls vos clients sont gardés ici, d’après votre base clients, vos codes d’affaires et vos factures. Vos choix valent pour toute l’équipe.</p>
+  <p className="muted">Chef de file, vous voyez sur JEMS les rapports de tous les partenaires. Seuls vos clients sont gardés ici, d’après votre base clients, vos codes d’affaires et vos factures. Vos choix ne valent que pour vous.</p>
   {error&&<p className="cert-error" role="alert">{error}</p>}
   {!!ask.length&&<section><h3>À vérifier</h3><p className="muted">Présents dans votre base clients ou dans vos notes, mais aucune affaire à leur nom ne cite ce projet.</p>{rows(ask,p=><>{button(p,true,'Suivre')}{button(p,false,'Masquer')}</>)}</section>}
   {!!masked.length&&<section><h3>Masqués</h3>{rows(masked,p=>button(p,true,'Suivre'))}</section>}

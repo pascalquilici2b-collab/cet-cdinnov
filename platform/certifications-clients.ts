@@ -44,8 +44,8 @@ export function classify(partners:{owner:string;projet:string;client:string;sais
 }
 
 const list=(value:unknown)=>{try{const v=JSON.parse(String(value??'[]'));return Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'&&!!x.trim()):[];}catch{return [];}};
-/** Lecture seule de la base clients, des affaires et des choix de l'équipe. */
-export async function partnersOf(db:Database,found:Found[]):Promise<Partner[]>{
+/** Lecture seule de la base clients, des affaires et des choix de cette personne. */
+export async function partnersOf(db:Database,me:string,found:Found[]):Promise<Partner[]>{
  const partners=new Map<string,{owner:string;projet:string;client:string;saisi:boolean}>();
  for(const d of found)if(d.ref){const owner=ownerOf(d.ref),known=partners.get(owner);if(!known)partners.set(owner,{owner,projet:d.projet,client:d.client,saisi:!!d.saisi});else known.saisi||=!!d.saisi;}
  if(!partners.size)return [];
@@ -57,7 +57,7 @@ export async function partnersOf(db:Database,found:Found[]):Promise<Partner[]>{
   db.prepare("SELECT DISTINCT json_extract(data_json,'$.client') client,json_extract(data_json,'$.project') text FROM portal_invoices WHERE json_extract(data_json,'$.dateFacture')>='2022'").all<Deal>(),
   db.prepare("SELECT json_extract(data_json,'$.buyer.name') client,json_extract(data_json,'$.title') text FROM billing_documents d WHERE NOT EXISTS(SELECT 1 FROM billing_document_trash t WHERE t.document_id=d.id)").all<Deal>(),
   db.prepare("SELECT json_extract(payload,'$.clientName') client,coalesce(json_extract(payload,'$.title'),json_extract(payload,'$.name')) text FROM markets").all<Deal>(),
-  db.prepare('SELECT owner,followed FROM cert_partners').all<{owner:string;followed:number}>()]);
+  db.prepare('SELECT owner,followed FROM cert_partner_choices WHERE person=?').bind(me).all<{owner:string;followed:number}>()]);
  const clients=new Map<string,Client>();
  for(const c of base.results)if(c.id&&c.name)clients.set(c.id,{names:[c.name,...list(c.aliases),...list(c.more)]});
  for(const c of directory.results)if(c.name){const known=clients.get(c.id);if(known)known.names.push(c.name);else clients.set(c.id,{names:[c.name]});}
