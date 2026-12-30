@@ -3054,7 +3054,7 @@ let modalReturnFocus=null;
 // Escape and a click outside never discard typed input without asking.
 function modalDismiss(){ if(!$('#overlay').dataset.dirty||window.confirm('Fermer et perdre la saisie en cours ?'))closeModal(); }
 function closeModal(){ agendaEditorForget();financeEditorForget();personnelEditorForget(); facturxCloseViewer(); $('#portalApp').inert=false; $('#overlay').removeAttribute('data-protected'); $('#overlay').classList.remove('show'); $('#overlay').innerHTML=''; if(typeof _facturxSession!=='undefined') _facturxSession=null; if(typeof _fvPdfFile!=='undefined') _fvPdfFile=null; const back=modalReturnFocus;modalReturnFocus=null;if(back?.isConnected&&(!document.activeElement||document.activeElement===document.body))back.focus({preventScroll:true}); }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#overlay').classList.contains('show')&&!$('#overlay').hasAttribute('data-protected')) modalDismiss(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!e.defaultPrevented&&$('#overlay').classList.contains('show')&&!$('#overlay').hasAttribute('data-protected')) modalDismiss(); });
 document.addEventListener('click', ()=>{ if(typeof $$==='function') $$('.salpick-list').forEach(l=>l.style.display='none'); });
 
 /* --- Mouvement form --- */
@@ -3833,7 +3833,7 @@ const agendaState={trips:[],leaves:null,members:[],loaded:false,loading:false,er
 let agendaTimer=null,agendaConfirmationTimer=null,agendaEditing=null,agendaFocus=null;
 let agendaPickers={},agendaSharedProjects=[];
 let agendaModeExplicit=false,agendaPromise=null,agendaMounted=null,agendaRenderEpoch=0,agendaEditorDispose=null,agendaEditorEpoch=0;
-function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=feries-20261225').catch(error=>{agendaPromise=null;throw error;});}
+function agendaModule(){return agendaPromise||=import('./platform/agenda.js?v=conge-20261230').catch(error=>{agendaPromise=null;throw error;});}
 function agendaStyleSheet(){if(!$('#agendaReactStyle')){const link=document.createElement('link');link.id='agendaReactStyle';link.rel='stylesheet';link.href='platform/agenda.css?v=revue-20261225';document.head.append(link);}}
 function agendaReactForget(){agendaRenderEpoch++;if(agendaMounted){agendaMounted.dispose();agendaMounted=null;}$('#agendaRoot')?.remove();}
 function agendaEditorForget(){agendaEditorEpoch++;if(agendaEditorDispose){agendaEditorDispose();agendaEditorDispose=null;}agendaPickers={};}
@@ -3852,9 +3852,9 @@ async function agendaOpenEditor(kind,t,day,mat){
  try{const module=await agendaModule();if(!active())return;
   agendaSharedProjects=[];
   const emails=kind==='trip'?agendaUnique([t.owner||user,...agendaState.members.map(m=>m.email),...agendaParticipants(t)]):[];
-  agendaEditorDispose=module.mountAgendaEditor(element,{kind,trip:t,day,viewer:user,people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),employees:congesSalList().map(s=>({id:s.matricule,name:[s.nom,s.prenom].filter(Boolean).join(' ')})),selectedEmployee:congesAdmin()?mat||'':congesMyMat()||'',admin:congesAdmin(),leaveTypes:CONGES_TYPES,close:()=>{if(active())agendaClose();},saveTrip:e=>{if(active())return agendaSaveTrip(e);},saveLeave:()=>{if(active())saveConge();},leaveDays:congePeriodeJours,leaveDeducted:congePeriodeDecompte,init:()=>{if(kind==='trip')agendaInitTripForm(t);}});
+  agendaEditorDispose=module.mountAgendaEditor(element,{kind,trip:t,day,viewer:user,people:emails.map(id=>({id,name:agendaName(id),photo:agendaPortrait(id)})),employees:congesSalList().map(s=>{const email=salEmail(s.matricule);return {id:s.matricule,name:[s.nom,s.prenom].filter(Boolean).join(' '),photo:photoURL(s.photo||'')||(email?agendaPortrait(email):'')};}),selectedEmployee:congesAdmin()?mat||'':congesMyMat()||'',admin:congesAdmin(),leaveTypes:CONGES_TYPES,close:()=>{if(active())agendaClose();},saveTrip:e=>{if(active())return agendaSaveTrip(e);},saveLeave:()=>{if(active())saveConge();},leaveDays:congePeriodeJours,leaveDeducted:congePeriodeDecompte,init:()=>{if(kind==='trip')agendaInitTripForm(t);}});
   if(kind==='trip')void portalFetch(budgetsApi().replace(/\/budgets\/?$/,'')+'/api/v1/projects').then(r=>r.json()).then(r=>{if(active()){agendaSharedProjects=(r.projects||[]).filter(p=>!p.archived).map(p=>({...p,activity:module.projectActivity(p)}));agendaPickers.project?.refresh();}}).catch(()=>{});
-  if(kind==='leave')element.querySelector('select:not([disabled]),input:not([disabled])')?.focus();
+  if(kind==='leave')element.querySelector('.cdi-select-trigger,select:not([disabled],[hidden]),input:not([disabled])')?.focus();
  }catch(error){if(active()){element.textContent='Le formulaire ne peut pas être chargé. Fermez-le et réessayez.';toast(error.message);}}
 }
 function agendaValues(trip,field){return Array.isArray(trip[field+'s'])?trip[field+'s']:trip[field]?[trip[field]]:[];}

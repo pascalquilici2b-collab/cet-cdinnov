@@ -52,7 +52,7 @@ try{
  console.log('OK Unsaved input is never discarded silently');
 
  // Public holidays: one Thursday before a Friday holiday deducts three days, other holidays none.
- const leaveForm=async(from,to,type='Congés payés')=>{await page.evaluate(()=>openConge());await page.locator('#cgD1').waitFor();await page.selectOption('#cgSal',mine);
+ const leaveForm=async(from,to,type='Congés payés')=>{await page.evaluate(()=>openConge());await page.locator('#cgD1').waitFor();await page.locator('#cgSalChoice').click();await page.locator(`.cdi-select-option[data-value="${mine}"]`).click();await ui.equal(()=>page.locator('#cgSal').inputValue(),mine);
   await page.fill('#cgD2',to);await page.fill('#cgD1',from);await page.fill('#cgD2',to);await page.selectOption('#cgType',type);return page.locator('#cgPrev').textContent();};
  const taken=year=>page.evaluate(([mat,year])=>cpPris(mat,year),[mine,year]);
  assert.match(await leaveForm('2026-12-31','2026-12-31','Maladie'),/^1 jour\(s\) ouvré\(s\) seront posés\. /);

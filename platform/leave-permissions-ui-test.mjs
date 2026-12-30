@@ -21,8 +21,8 @@ try{
  await page.goto(preview.base+'/?consultant=1');
  await page.evaluate(async()=>{cloudEnabled=()=>true;cloudURL=()=>location.origin+'/api/v1/portal';portalClean='';await cloudLoad({discard:true});setView('agenda');});
  await page.locator('[data-react-agenda]').waitFor();
- await page.evaluate(()=>agendaNewLeave('2026-11-02'));await page.locator('#cgSal').waitFor();
- assert.equal(await page.locator('#cgSal').inputValue(),'005');assert.ok(await page.locator('#cgSal').isDisabled());
+ await page.evaluate(()=>agendaNewLeave('2026-11-02'));await page.locator('.ag-editor-person').waitFor();
+ assert.equal(await page.locator('#cgSal').inputValue(),'005');assert.ok(await page.locator('#cgSal').isDisabled());assert.equal(await page.locator('.agenda-editor .cdi-select-trigger').count(),0,'une seule personne possible');assert.ok(!(await page.locator('.agenda-editor').innerText()).includes('005'),'aucun matricule');
  await page.locator('#cgD2').fill('2026-11-03');
  await page.getByRole('button',{name:'Ajouter',exact:true}).click();
  const saved=await page.evaluate(()=>cloudPush());
